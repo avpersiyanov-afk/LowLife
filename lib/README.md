@@ -202,10 +202,15 @@ LowLife как пара WPF-`GeometryGroup` (обычные буквы, акце
 ## generic_model_lines.py
 Преобразование выбранных линейных экземпляров «Обобщённые модели» в `DetailCurve` на активном виде.
 `list_line_style_options(doc, keep_source_label)` возвращает поисковые варианты стилей линий из проекта.
+`list_generic_model_type_options(doc)` возвращает поисковые варианты загруженных линейных типов
+обобщённых моделей через общий `scs_settings.list_generic_model_symbols`.
 `convert_to_detail_lines(doc, view, elements, target_style)` использует `LocationCurve` экземпляра,
 создаёт линии в транзакции вызывающей кнопки, удаляет только успешно преобразованные исходные элементы
 и возвращает `converted`, `skipped`, `skipped_details` и `errors` для отчёта кнопки. Если `target_style`
 не задан, сохраняется стиль исходной линии.
+`convert_detail_lines_to_generic_models(doc, view, elements, symbol)` создаёт экземпляры выбранного типа
+по геометрии линий детализации на абсолютной отметке 3000 мм, удаляет только успешно преобразованные
+исходные линии и возвращает тот же отчёт.
 
 ## params.py
 Чтение/запись параметров элемента по списку возможных имён (когда параметр
