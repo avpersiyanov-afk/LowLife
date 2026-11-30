@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 __title__ = u"Линия\n— обобщённая модель"
-__doc__ = u"Преобразует выбранные линии детализации в выбранный тип линейной обобщённой модели на отметке 3000 мм."
+__doc__ = u"Преобразует выбранные линии детализации в выбранный тип линейной обобщённой модели на 3000 мм выше отметки вида."
 __author__ = "Pipers"
 
 from pyrevit import revit, forms
@@ -54,6 +54,14 @@ message = tr(
     u"Преобразовано линий: {}\nПропущено элементов: {}",
     u"Lines converted: {}\nElements skipped: {}").format(
         result["converted"], result["skipped"])
+if result["created_details"]:
+    message += tr(u"\n\nСозданные элементы:", u"Created elements:")
+    for detail in result["created_details"][:50]:
+        message += tr(
+            u"\nID {} — тип «{}», уровень «{}», отметка {:.0f} мм",
+            u'\nID {} — type "{}", level "{}", elevation {:.0f} mm').format(
+                detail["id"], detail["type"], detail["level"],
+                float(detail["elevation_mm"]))
 if result["skipped_details"]:
     message += tr(u"\n\nОтчёт по пропущенным элементам:",
                   u"\n\nReport for skipped elements:")

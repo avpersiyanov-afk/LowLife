@@ -8,7 +8,7 @@ except NameError:
 
 from Autodesk.Revit import DB
 
-from lowlife.geometry import find_level_for_elevation, get_curve_data, get_document_levels
+from lowlife.geometry import get_curve_data
 from lowlife.i18n import tr
 from lowlife.json_snapshot_common import safe_name, category_name
 from lowlife.scs_settings import TypeOption, list_generic_model_symbols
@@ -159,11 +159,27 @@ def convert_to_detail_lines(doc, view, elements, target_style=None):
 
 
 def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
-    """Create line-based Generic Model instances at the fixed 3000 mm elevation."""
+    """Create line-based Generic Model instances 3000 mm above the view level."""
     from Autodesk.Revit.DB.Structure import StructuralType
 
-    result = {"converted": 0, "skipped": 0, "skipped_details": [], "errors": []}
+    result = {
+        "converted": 0,
+        "skipped": 0,
+        "skipped_details": [],
+        "created_details": [],
+        "errors": [],
+    }
     source_ids = []
+    view_level = getattr(view, "GenLevel", None)
+    if view_level is None:
+        reason = tr(
+            u"у вида нет уровня, относительно которого можно задать отметку +3000 мм",
+            u"the view has no level for the +3000 mm elevation")
+        for element in elements:
+            _skip(result, element, reason)
+        return result
+    else:
+        target_elevation_ft = view_level.Elevation + GENERIC_MODEL_ELEVATION_FT
     for element in elements:
         try:
             is_detail_line = isinstance(element, DB.DetailCurve)
@@ -186,14 +202,11 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
         try:
             start_z = curve.GetEndPoint(0).Z
             curve = curve.CreateTransformed(DB.Transform.CreateTranslation(
-                DB.XYZ(0, 0, GENERIC_MODEL_ELEVATION_FT - start_z)))
+                DB.XYZ(0, 0, target_elevation_ft - start_z)))
             if not getattr(symbol, "IsActive", True):
                 symbol.Activate()
                 doc.Regenerate()
-            levels = get_document_levels(doc)
-            level = find_level_for_elevation(GENERIC_MODEL_ELEVATION_FT, levels)
-            if level is None:
-                level = getattr(view, "GenLevel", None)
+            level = view_level
             if level is None:
                 raise RuntimeError(tr(
                     u"не найден уровень для размещения",
@@ -206,6 +219,16 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
                     u"Revit returned no created element"))
             source_ids.append(element.Id)
             result["converted"] += 1
+            location = created.Location
+            created_curve = location.Curve if isinstance(location, DB.LocationCurve) else None
+            created_z_mm = (created_curve.GetEndPoint(0).Z * MM_IN_FOOT
+                            if created_curve is not None else target_elevation_ft * MM_IN_FOOT)
+            result["created_details"].append({
+                "id": created.Id.IntegerValue,
+                "type": unicode(safe_name(symbol) or u""),
+                "level": unicode(safe_name(level) or u""),
+                "elevation_mm": created_z_mm,
+            })
         except Exception as error:
             reason = tr(
                 u"Revit не создал обобщённую модель: {}",
