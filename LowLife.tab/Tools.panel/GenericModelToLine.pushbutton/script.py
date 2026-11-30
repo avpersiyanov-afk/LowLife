@@ -58,10 +58,12 @@ if result["created_details"]:
     message += tr(u"\n\nСозданные элементы:", u"Created elements:")
     for detail in result["created_details"][:50]:
         message += tr(
-            u"\nID {} — тип «{}», уровень «{}», отметка {:.0f} мм",
-            u'\nID {} — type "{}", level "{}", elevation {:.0f} mm').format(
+            u"\nID {} — тип «{}», уровень «{}», рабочая плоскость {:.0f} мм, цель {:.0f} мм, высота: {}",
+            u'\nID {} — type "{}", level "{}", work plane {:.0f} mm, target {:.0f} mm, height: {}').format(
                 detail["id"], detail["type"], detail["level"],
-                float(detail["elevation_mm"]))
+                float(detail["elevation_mm"]), float(detail["target_elevation_mm"]),
+                (detail["height_parameter"] if detail["height_written"]
+                 else tr(u"не записана", u"not written")))
 if result["skipped_details"]:
     message += tr(u"\n\nОтчёт по пропущенным элементам:",
                   u"\n\nReport for skipped elements:")

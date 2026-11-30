@@ -107,6 +107,27 @@ def _skip(result, element, reason):
     })
 
 
+def _set_elevation_parameter(element, elevation_ft):
+    """Set a writable numeric elevation/offset parameter when the family exposes one."""
+    tokens = (u"отмет", u"высот", u"elev", u"height", u"offset")
+    try:
+        parameters = list(element.Parameters)
+    except Exception:
+        parameters = []
+    for parameter in parameters:
+        try:
+            name = unicode(parameter.Definition.Name or u"")
+            lowered = name.lower()
+            if (parameter.IsReadOnly or parameter.StorageType != DB.StorageType.Double or
+                    not any(token in lowered for token in tokens)):
+                continue
+            if parameter.Set(float(elevation_ft)):
+                return name
+        except Exception:
+            continue
+    return None
+
+
 def _line_curve(element, view):
     """Return the placement curve, while rejecting the bounding-box fallback."""
     try:
@@ -160,8 +181,6 @@ def convert_to_detail_lines(doc, view, elements, target_style=None):
 
 def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
     """Create line-based Generic Model instances 3000 mm above the view level."""
-    from Autodesk.Revit.DB.Structure import StructuralType
-
     result = {
         "converted": 0,
         "skipped": 0,
@@ -180,6 +199,7 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
         return result
     else:
         target_elevation_ft = view_level.Elevation + GENERIC_MODEL_ELEVATION_FT
+    type_elevation_parameter = _set_elevation_parameter(symbol, GENERIC_MODEL_ELEVATION_FT)
     for element in elements:
         try:
             is_detail_line = isinstance(element, DB.DetailCurve)
@@ -202,7 +222,7 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
         try:
             start_z = curve.GetEndPoint(0).Z
             curve = curve.CreateTransformed(DB.Transform.CreateTranslation(
-                DB.XYZ(0, 0, target_elevation_ft - start_z)))
+                DB.XYZ(0, 0, view_level.Elevation - start_z)))
             if not getattr(symbol, "IsActive", True):
                 symbol.Activate()
                 doc.Regenerate()
@@ -212,13 +232,15 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
                     u"не найден уровень для размещения",
                     u"no level was found for placement"))
             created = doc.Create.NewFamilyInstance(
-                curve, symbol, level, StructuralType.NonStructural)
+                level.GetPlaneReference(), curve, symbol)
             if created is None:
                 raise RuntimeError(tr(
                     u"Revit не вернул созданный элемент",
                     u"Revit returned no created element"))
             source_ids.append(element.Id)
             result["converted"] += 1
+            instance_elevation_parameter = _set_elevation_parameter(
+                created, GENERIC_MODEL_ELEVATION_FT)
             location = created.Location
             created_curve = location.Curve if isinstance(location, DB.LocationCurve) else None
             created_z_mm = (created_curve.GetEndPoint(0).Z * MM_IN_FOOT
@@ -228,6 +250,9 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
                 "type": unicode(safe_name(symbol) or u""),
                 "level": unicode(safe_name(level) or u""),
                 "elevation_mm": created_z_mm,
+                "height_parameter": instance_elevation_parameter or type_elevation_parameter or u"",
+                "height_written": bool(instance_elevation_parameter or type_elevation_parameter),
+                "target_elevation_mm": target_elevation_ft * MM_IN_FOOT,
             })
         except Exception as error:
             reason = tr(
