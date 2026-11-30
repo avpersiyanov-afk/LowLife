@@ -1,0 +1,4 @@
+title: "Линия\n— обобщённая модель"
+tooltip: Преобразует выбранные линии детализации в выбранный тип линейной обобщённой модели на отметке 3000 мм. Тип выбирается в списке с поиском.
+title_en: "Line to\ngeneric model"
+tooltip_en: Converts selected detail lines into the selected line-based Generic Model type at 3000 mm elevation. Choose the type from the searchable list.

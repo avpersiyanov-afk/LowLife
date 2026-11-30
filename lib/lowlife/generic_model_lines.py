@@ -8,9 +8,14 @@ except NameError:
 
 from Autodesk.Revit import DB
 
-from lowlife.geometry import get_curve_data
+from lowlife.geometry import find_level_for_elevation, get_curve_data, get_document_levels
 from lowlife.i18n import tr
 from lowlife.json_snapshot_common import safe_name, category_name
+from lowlife.scs_settings import TypeOption, list_generic_model_symbols
+
+MM_IN_FOOT = 304.8
+GENERIC_MODEL_ELEVATION_MM = 3000.0
+GENERIC_MODEL_ELEVATION_FT = GENERIC_MODEL_ELEVATION_MM / MM_IN_FOOT
 
 
 class LineStyleOption(object):
@@ -37,6 +42,28 @@ def list_line_style_options(doc, keep_source_label=None):
                 options.append(LineStyleOption(style))
     except Exception:
         return options
+    return sorted(options, key=lambda option: option.name.lower())
+
+
+def _is_curve_based_symbol(symbol):
+    """Whether a Generic Model family type can be placed by a curve."""
+    try:
+        placement = symbol.Family.FamilyPlacementType
+        value = unicode(placement)
+        lowered = value.lower()
+        return (u"curvebased" in lowered or u"curvedriven" in lowered or
+                u"linebased" in lowered or u"curve-based" in lowered or
+                u"curve-driven" in lowered)
+    except Exception:
+        return False
+
+
+def list_generic_model_type_options(doc):
+    """Return searchable options for loaded line-based Generic Model types."""
+    options = []
+    for symbol in list_generic_model_symbols(doc):
+        if _is_curve_based_symbol(symbol):
+            options.append(TypeOption(symbol))
     return sorted(options, key=lambda option: option.name.lower())
 
 
@@ -128,4 +155,63 @@ def convert_to_detail_lines(doc, view, elements, target_style=None):
         # convert a native Python list to the ICollection<ElementId> overload.
         for element_id in to_delete:
             doc.Delete(element_id)
+    return result
+
+
+def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
+    """Create line-based Generic Model instances at the fixed 3000 mm elevation."""
+    from Autodesk.Revit.DB.Structure import StructuralType
+
+    result = {"converted": 0, "skipped": 0, "skipped_details": [], "errors": []}
+    source_ids = []
+    for element in elements:
+        try:
+            is_detail_line = isinstance(element, DB.DetailCurve)
+        except Exception:
+            is_detail_line = False
+        if not is_detail_line:
+            _skip(result, element, tr(
+                u"элемент не является линией детализации",
+                u"the element is not a detail line"))
+            continue
+        try:
+            curve = element.GeometryCurve
+        except Exception:
+            curve = None
+        if curve is None:
+            _skip(result, element, tr(
+                u"у линии нет геометрической кривой",
+                u"the detail line has no geometry curve"))
+            continue
+        try:
+            start_z = curve.GetEndPoint(0).Z
+            curve = curve.CreateTransformed(DB.Transform.CreateTranslation(
+                DB.XYZ(0, 0, GENERIC_MODEL_ELEVATION_FT - start_z)))
+            if not getattr(symbol, "IsActive", True):
+                symbol.Activate()
+                doc.Regenerate()
+            levels = get_document_levels(doc)
+            level = find_level_for_elevation(GENERIC_MODEL_ELEVATION_FT, levels)
+            if level is None:
+                level = getattr(view, "GenLevel", None)
+            if level is None:
+                raise RuntimeError(tr(
+                    u"не найден уровень для размещения",
+                    u"no level was found for placement"))
+            created = doc.Create.NewFamilyInstance(
+                curve, symbol, level, StructuralType.NonStructural)
+            if created is None:
+                raise RuntimeError(tr(
+                    u"Revit не вернул созданный элемент",
+                    u"Revit returned no created element"))
+            source_ids.append(element.Id)
+            result["converted"] += 1
+        except Exception as error:
+            reason = tr(
+                u"Revit не создал обобщённую модель: {}",
+                u"Revit could not create the Generic Model: {}").format(unicode(error))
+            _skip(result, element, reason)
+            result["errors"].append(reason)
+    for element_id in source_ids:
+        doc.Delete(element_id)
     return result
