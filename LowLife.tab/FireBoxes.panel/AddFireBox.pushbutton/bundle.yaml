@@ -1,4 +1,4 @@
 title: "Короб на\nлотки"
 title_en: "Enclosure on\ntrays"
-tooltip: Выберите кабельные лотки. Создать вокруг них короб по сохранённым настройкам, используя их фактические размеры, и сразу отметить лотки и соединительные детали параметром Да/Нет ОКК.
-tooltip_en: Select cable trays. Create a fire enclosure from the saved settings using their actual dimensions, then mark the trays and connected fittings with the configured Yes/No OKK parameter.
+tooltip: При первом запуске выберите параметр Да/Нет для отметки в ОКК в окне с поиском. Затем выберите кабельные лотки. Команда создаст вокруг них короб по настройкам и отметит лотки и соединительные детали.
+tooltip_en: On first use, select a Yes/No parameter for marking trays inside the enclosure from a searchable list. Then select the cable trays. The command creates an enclosure around them using the settings and marks the trays and fittings.

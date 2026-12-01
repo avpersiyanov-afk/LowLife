@@ -247,32 +247,40 @@ def test_model_settings_ok_starts_with_edited_values_cancel_and_shift_do_not(con
     assert models == ([edited] if accepted and not config_mode else [])
 
 
-def test_box_settings_are_shown_before_tray_selection():
+@pytest.mark.parametrize('saved_flag,chosen_flag,expected', [
+    ('Existing flag', None, ['settings', 'trays']),
+    ('', 'Chosen flag', ['parameter', 'settings', 'trays']),
+    ('', None, ['parameter']),
+])
+def test_box_settings_are_shown_before_tray_selection(saved_flag, chosen_flag, expected):
     source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'run']
     function = tree.body[0]
     function.body = [node for node in function.body if not isinstance(node, (ast.Import, ast.ImportFrom))]
-    saved = dict(box_type_uid='valid', product='OSK', rating=180)
-    edited = dict(saved, product='FIREBOX', rating=90)
-    dialogs, picked = [], []
+    saved = dict(box_type_uid='valid', product='OSK', rating=180, inside_flag_param=saved_flag)
+    calls = []
+
+    def choose_flag(doc):
+        calls.append('parameter')
+        return chosen_flag
 
     def show(doc, values=None):
-        dialogs.append(values)
-        return edited
+        calls.append('settings')
+        assert values['inside_flag_param'] == (saved_flag or chosen_flag)
+        return dict(values, product='FIREBOX', rating=90)
 
     def pick_elements(*args, **kwargs):
-        picked.append(True)
+        calls.append('trays')
         return []
 
     scope = dict(EXEC_PARAMS=NS(config_mode=False), cfg=NS(load=lambda: saved),
-                 fire_boxes_ui=NS(show=show), pick=pick_elements,
+                 _choose_inside_flag=choose_flag, fire_boxes_ui=NS(show=show), pick=pick_elements,
                  forms=NS(alert=lambda *args: None), tr=lambda ru, en: en,
                  script=NS(get_logger=lambda: NS(exception=lambda: None)))
     exec(compile(tree, str(source), 'exec'), scope)
     scope['run'](object(), object(), 'box')
-    assert dialogs == [saved]
-    assert picked == [True]
+    assert calls == expected
 
 
 def reusable_adapter():

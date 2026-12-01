@@ -194,16 +194,42 @@ def note(element, settings):
     parameter.Set(core.merge_note(parameter.AsString(), core.description(settings)))
 
 
+def _is_writable_inside_flag(parameter):
+    if parameter is None or parameter.IsReadOnly or parameter.StorageType != DB.StorageType.Integer:
+        return False
+    try:
+        return parameter.Definition.GetDataType() == DB.SpecTypeId.Boolean.YesNo
+    except AttributeError:
+        return parameter.Definition.ParameterType == DB.ParameterType.YesNo
+
+
+def _choose_inside_flag(doc):
+    from lowlife import select_list
+
+    categories = List[DB.BuiltInCategory]([
+        DB.BuiltInCategory.OST_CableTray, DB.BuiltInCategory.OST_CableTrayFitting])
+    elements = (DB.FilteredElementCollector(doc)
+                .WherePasses(DB.ElementMulticategoryFilter(categories))
+                .WhereElementIsNotElementType())
+    names = {param.Definition.Name for element in elements for param in element.Parameters
+             if _is_writable_inside_flag(param)}
+    if not names:
+        forms.alert(tr(u'У лотков и соединительных деталей в модели нет доступных для записи '
+                       u'параметров экземпляра Да/Нет. Добавьте параметр для отметки в ОКК.',
+                       u'The model has no writable Yes/No instance parameters on cable trays '
+                       u'or fittings. Add a parameter to mark them as inside an enclosure.'))
+        return None
+    return select_list.SelectFromList.show(
+        sorted(names, key=lambda name: name.lower()), multiselect=False,
+        title=tr(u'Выберите параметр Да/Нет для отметки в ОКК',
+                 u'Select a Yes/No parameter to mark trays inside the enclosure'),
+        button_name=u'Выбрать')
+
+
 def mark(element, settings):
     name = settings.get('inside_flag_param', '').strip()
     parameter = element.LookupParameter(name) if name else None
-    is_bool = False
-    if parameter is not None:
-        try:
-            is_bool = parameter.Definition.GetDataType() == DB.SpecTypeId.Boolean.YesNo
-        except AttributeError:
-            is_bool = parameter.Definition.ParameterType == DB.ParameterType.YesNo
-    if (parameter is None or parameter.IsReadOnly or parameter.StorageType != DB.StorageType.Integer or not is_bool):
+    if not _is_writable_inside_flag(parameter):
         raise ValueError(tr(u'У элемента {} нет доступного параметра экземпляра Да/Нет «{}».',
                             u'Element {} has no writable instance Yes/No parameter "{}".').format(eid(element.Id), name))
     if not parameter.Set(1):
@@ -920,7 +946,7 @@ def draw(doc, uidoc, settings):
 
 def run(doc, uidoc, action):
     from pyrevit import EXEC_PARAMS
-    from lowlife import fire_boxes_ui, select_list
+    from lowlife import fire_boxes_ui
     settings = cfg.load()
     try:
         if EXEC_PARAMS.config_mode:
@@ -929,6 +955,11 @@ def run(doc, uidoc, action):
                 return
             fire_boxes_ui.show(doc)
             return
+        if action == 'box' and not settings.get('inside_flag_param', '').strip():
+            flag_name = _choose_inside_flag(doc)
+            if not flag_name:
+                return
+            settings['inside_flag_param'] = flag_name
         if action in ('draw', 'box') or (action == 'add' and
                                  (not settings.get('box_type_uid') or doc.GetElement(settings['box_type_uid']) is None)):
             settings = fire_boxes_ui.show(doc, settings)
