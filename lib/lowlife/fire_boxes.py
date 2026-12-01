@@ -830,8 +830,8 @@ def add_boxes(doc, elements, fallback):
                             u'Use straight tray segments connected by fittings.'))
     element_type = doc.GetElement(fallback.get('box_type_uid')) if fallback.get('box_type_uid') else None
     if element_type is None or not isinstance(element_type, (CableTrayType, DuctType)):
-        raise ValueError(tr(u'Выберите тип короба в настройках.',
-                            u'Select an enclosure type in settings.'))
+        raise ValueError(tr(u'Выберите тип короба в настройках (Shift+клик).',
+                            u'Select an enclosure type in settings (Shift+click).'))
     system_type = doc.GetElement(fallback.get('system_type_uid')) if fallback.get('system_type_uid') else None
     created = []
     components = _curve_components(curves, fittings)
@@ -959,8 +959,10 @@ def run(doc, uidoc, action):
             flag_name = _choose_inside_flag(doc)
             if not flag_name:
                 return
+            if not cfg.STORE.update({'inside_flag_param': flag_name}):
+                return
             settings['inside_flag_param'] = flag_name
-        if action in ('draw', 'box') or (action == 'add' and
+        if action == 'draw' or (action == 'add' and
                                  (not settings.get('box_type_uid') or doc.GetElement(settings['box_type_uid']) is None)):
             settings = fire_boxes_ui.show(doc, settings)
             if settings is None:
