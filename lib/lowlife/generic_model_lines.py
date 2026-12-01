@@ -139,6 +139,85 @@ def _line_curve(element, view):
     return curve
 
 
+def _curve_elevation(element):
+    """Return the Z coordinate of a curve-based instance when available."""
+    try:
+        location = element.Location
+        curve = location.Curve if isinstance(location, DB.LocationCurve) else None
+        if curve is not None:
+            return curve.GetEndPoint(0).Z
+    except Exception:
+        pass
+    return None
+
+
+def _sketch_plane_for_curve(doc, element, view, curve):
+    """Create a work plane containing the converted curve."""
+    normal = None
+    try:
+        source_plane = getattr(element, "SketchPlane", None)
+        if source_plane is not None:
+            normal = source_plane.GetPlane().Normal
+    except Exception:
+        normal = None
+    if normal is None:
+        try:
+            normal = view.ViewDirection
+        except Exception:
+            normal = DB.XYZ.BasisZ
+    return DB.SketchPlane.Create(
+        doc,
+        DB.Plane.CreateByNormalAndOrigin(normal, curve.GetEndPoint(0)))
+
+
+def _create_generic_model_instance(doc, view, element, curve, base_curve,
+                                   symbol, level):
+    """Place a line-based family while keeping its curve on the host plane."""
+    from Autodesk.Revit.DB.Structure import StructuralType
+
+    errors = []
+
+    def attempt(make):
+        transaction = DB.SubTransaction(doc)
+        transaction.Start()
+        try:
+            created = make()
+            if created is None:
+                transaction.RollBack()
+                return None
+            transaction.Commit()
+            return created
+        except Exception as error:
+            errors.append(error)
+            if transaction.GetStatus() == DB.TransactionStatus.Started:
+                transaction.RollBack()
+            return None
+
+    attempts = (
+        lambda: doc.Create.NewFamilyInstance(
+            curve, symbol, level, StructuralType.NonStructural),
+        lambda: doc.Create.NewFamilyInstance(
+            level.GetPlaneReference(), base_curve, symbol),
+    )
+    for make in attempts:
+        created = attempt(make)
+        if created is not None:
+            return created, False, errors
+
+    # Detail lines in elevations and sections are on a vertical view plane,
+    # so a level reference cannot host their converted curve. Use a sketch
+    # plane that is derived from the source detail line instead.
+    def make_on_sketch_plane():
+        sketch_plane = _sketch_plane_for_curve(doc, element, view, curve)
+        return doc.Create.NewFamilyInstance(
+            sketch_plane.GetPlaneReference(), curve, symbol)
+
+    created = attempt(make_on_sketch_plane)
+    if created is not None:
+        return created, True, errors
+    return None, False, errors
+
+
 def convert_to_detail_lines(doc, view, elements, target_style=None):
     """Создаёт DetailCurve для линейных Generic Model и удаляет исходные."""
     result = {"converted": 0, "skipped": 0, "skipped_details": [], "errors": []}
@@ -199,7 +278,6 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
         return result
     else:
         target_elevation_ft = view_level.Elevation + GENERIC_MODEL_ELEVATION_FT
-    type_elevation_parameter = _set_elevation_parameter(symbol, GENERIC_MODEL_ELEVATION_FT)
     for element in elements:
         try:
             is_detail_line = isinstance(element, DB.DetailCurve)
@@ -221,8 +299,10 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
             continue
         try:
             start_z = curve.GetEndPoint(0).Z
-            curve = curve.CreateTransformed(DB.Transform.CreateTranslation(
+            base_curve = curve.CreateTransformed(DB.Transform.CreateTranslation(
                 DB.XYZ(0, 0, view_level.Elevation - start_z)))
+            target_curve = base_curve.CreateTransformed(DB.Transform.CreateTranslation(
+                DB.XYZ(0, 0, GENERIC_MODEL_ELEVATION_FT)))
             if not getattr(symbol, "IsActive", True):
                 symbol.Activate()
                 doc.Regenerate()
@@ -231,27 +311,42 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
                 raise RuntimeError(tr(
                     u"не найден уровень для размещения",
                     u"no level was found for placement"))
-            created = doc.Create.NewFamilyInstance(
-                level.GetPlaneReference(), curve, symbol)
+            created, sketch_plane_used, placement_errors = _create_generic_model_instance(
+                doc, view, element, target_curve, base_curve, symbol, level)
             if created is None:
+                if placement_errors:
+                    raise placement_errors[-1]
                 raise RuntimeError(tr(
                     u"Revit не вернул созданный элемент",
                     u"Revit returned no created element"))
             source_ids.append(element.Id)
             result["converted"] += 1
-            instance_elevation_parameter = _set_elevation_parameter(
-                created, GENERIC_MODEL_ELEVATION_FT)
-            location = created.Location
-            created_curve = location.Curve if isinstance(location, DB.LocationCurve) else None
-            created_z_mm = (created_curve.GetEndPoint(0).Z * MM_IN_FOOT
-                            if created_curve is not None else target_elevation_ft * MM_IN_FOOT)
+            created_z = _curve_elevation(created)
+            instance_elevation_parameter = None
+            type_elevation_parameter = None
+            if (created_z is not None and
+                    abs(created_z - target_elevation_ft) > 1e-6 and
+                    not sketch_plane_used):
+                instance_elevation_parameter = _set_elevation_parameter(
+                    created, target_elevation_ft - created_z)
+                created_z = _curve_elevation(created) or created_z
+                if instance_elevation_parameter is None:
+                    type_elevation_parameter = _set_elevation_parameter(
+                        symbol, target_elevation_ft - created_z)
+                    if type_elevation_parameter:
+                        doc.Regenerate()
+                        created_z = _curve_elevation(created) or created_z
+            created_z_mm = (created_z * MM_IN_FOOT
+                            if created_z is not None else target_elevation_ft * MM_IN_FOOT)
             result["created_details"].append({
                 "id": created.Id.IntegerValue,
                 "type": unicode(safe_name(symbol) or u""),
                 "level": unicode(safe_name(level) or u""),
                 "elevation_mm": created_z_mm,
-                "height_parameter": instance_elevation_parameter or type_elevation_parameter or u"",
-                "height_written": bool(instance_elevation_parameter or type_elevation_parameter),
+                "height_parameter": (instance_elevation_parameter or
+                                     type_elevation_parameter or u""),
+                "height_written": bool(instance_elevation_parameter or
+                                        type_elevation_parameter),
                 "target_elevation_mm": target_elevation_ft * MM_IN_FOOT,
             })
         except Exception as error:
