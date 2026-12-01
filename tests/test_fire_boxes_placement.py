@@ -247,6 +247,7 @@ def test_model_settings_ok_starts_with_edited_values_cancel_and_shift_do_not(con
     assert models == ([edited] if accepted and not config_mode else [])
 
 
+@pytest.mark.parametrize('action', ['box', 'mark'])
 @pytest.mark.parametrize('config_mode,saved_flag,chosen_flag,save_ok,expected', [
     (False, 'Existing flag', None, True, ['trays']),
     (False, '', 'Chosen flag', True, ['parameter', 'save', 'trays']),
@@ -254,7 +255,7 @@ def test_model_settings_ok_starts_with_edited_values_cancel_and_shift_do_not(con
     (False, '', 'Chosen flag', False, ['parameter', 'save']),
     (True, '', None, True, ['settings']),
 ])
-def test_box_requests_only_missing_parameter(config_mode, saved_flag, chosen_flag, save_ok, expected):
+def test_enclosure_commands_request_only_missing_parameter(action, config_mode, saved_flag, chosen_flag, save_ok, expected):
     source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'run']
@@ -278,6 +279,7 @@ def test_box_requests_only_missing_parameter(config_mode, saved_flag, chosen_fla
     def pick_elements(*args, **kwargs):
         calls.append('trays')
         assert saved['inside_flag_param'] == (saved_flag or chosen_flag)
+        assert kwargs['cable_trays_only'] == (action == 'box')
         return []
 
     scope = dict(EXEC_PARAMS=NS(config_mode=config_mode),
@@ -286,7 +288,7 @@ def test_box_requests_only_missing_parameter(config_mode, saved_flag, chosen_fla
                  forms=NS(alert=lambda *args: None), tr=lambda ru, en: en,
                  script=NS(get_logger=lambda: NS(exception=lambda: None)))
     exec(compile(tree, str(source), 'exec'), scope)
-    scope['run'](object(), object(), 'box')
+    scope['run'](object(), object(), action)
     assert calls == expected
 
 

@@ -955,7 +955,7 @@ def run(doc, uidoc, action):
                 return
             fire_boxes_ui.show(doc)
             return
-        if action == 'box' and not settings.get('inside_flag_param', '').strip():
+        if action in ('box', 'mark') and not settings.get('inside_flag_param', '').strip():
             flag_name = _choose_inside_flag(doc)
             if not flag_name:
                 return
@@ -967,7 +967,7 @@ def run(doc, uidoc, action):
             settings = fire_boxes_ui.show(doc, settings)
             if settings is None:
                 return
-        if action in ('add', 'mark') and not settings.get('inside_flag_param'):
+        if action == 'add' and not settings.get('inside_flag_param'):
             settings = fire_boxes_ui.show(doc)
             if settings is None:
                 return
