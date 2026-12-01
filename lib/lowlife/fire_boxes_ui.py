@@ -168,7 +168,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
                 self.boxes[key] = self.field(label, self.values[key])
             self.fields = self.pages[2]
             for key, label in [
-                ('inside_flag_param', tr(u'Параметр Да/Нет: элемент в ОКК', u'Yes/No parameter: inside enclosure')),
+                ('inside_flag_param', tr(u'Параметр отметки: элемент в ОКК', u'Marking parameter: inside enclosure')),
                 ('enclosure_note_param', tr(u'Параметр примечания (пусто — штатные Комментарии)', u'Note parameter (blank — built-in Comments)'))]:
                 self.boxes[key] = self.field(label, self.values[key])
             param_autocomplete.attach_by_keys(self.boxes, param_autocomplete.NameSource(doc))

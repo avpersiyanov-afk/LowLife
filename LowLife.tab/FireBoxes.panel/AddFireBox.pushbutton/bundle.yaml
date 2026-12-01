@@ -1,4 +1,4 @@
 title: "Короб на\nлотки"
 title_en: "Enclosure on\ntrays"
-tooltip: Если параметр Да/Нет для отметки в ОКК ещё не задан, выберите его в окне с поиском. Затем выберите кабельные лотки. Команда создаст вокруг них короб по сохранённым настройкам и отметит лотки и соединительные детали. Shift+клик открывает настройки ОКК.
-tooltip_en: If the Yes/No parameter for marking trays inside the enclosure is missing, choose it from the searchable list. Then select the cable trays. The command creates an enclosure using the saved settings and marks the trays and fittings. Shift+click opens the enclosure settings.
+tooltip: Если параметр отметки ещё не задан, введите часть его имени в поле поиска, выберите параметр и нажмите OK. Затем выберите кабельные лотки. Команда создаст вокруг них короб по сохранённым настройкам и отметит лотки и соединительные детали. Shift+клик открывает настройки ОКК.
+tooltip_en: If the marking parameter is missing, enter part of its name in the search field, select it and click OK. Then select the cable trays. The command creates an enclosure using the saved settings and marks the trays and fittings. Shift+click opens the enclosure settings.
