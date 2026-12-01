@@ -194,13 +194,22 @@ def note(element, settings):
     parameter.Set(core.merge_note(parameter.AsString(), core.description(settings)))
 
 
-def _is_writable_inside_flag(parameter):
-    if parameter is None or parameter.IsReadOnly or parameter.StorageType != DB.StorageType.Integer:
-        return False
+def _inside_mark_value(parameter):
+    """Return the marker in the parameter's storage type, or None if unsupported."""
+    if parameter is None or parameter.IsReadOnly:
+        return None
+    storage = parameter.StorageType
+    if storage == DB.StorageType.String:
+        return u'1'
+    if storage == DB.StorageType.Integer:
+        return 1
+    if storage != DB.StorageType.Double:
+        return None
     try:
-        return parameter.Definition.GetDataType() == DB.SpecTypeId.Boolean.YesNo
+        is_number = parameter.Definition.GetDataType() == DB.SpecTypeId.Number
     except AttributeError:
-        return parameter.Definition.ParameterType == DB.ParameterType.YesNo
+        is_number = parameter.Definition.ParameterType == DB.ParameterType.Number
+    return 1.0 if is_number else None
 
 
 def _choose_inside_flag(doc):
@@ -212,27 +221,30 @@ def _choose_inside_flag(doc):
                 .WherePasses(DB.ElementMulticategoryFilter(categories))
                 .WhereElementIsNotElementType())
     names = {param.Definition.Name for element in elements for param in element.Parameters
-             if _is_writable_inside_flag(param)}
+             if _inside_mark_value(param) is not None}
     if not names:
-        forms.alert(tr(u'У лотков и соединительных деталей в модели нет доступных для записи '
-                       u'параметров экземпляра Да/Нет. Добавьте параметр для отметки в ОКК.',
-                       u'The model has no writable Yes/No instance parameters on cable trays '
-                       u'or fittings. Add a parameter to mark them as inside an enclosure.'))
+        forms.alert(tr(u'У лотков и соединительных деталей нет доступного для записи '
+                       u'текстового, числового или логического параметра экземпляра для отметки в ОКК.',
+                       u'Cable trays and fittings have no writable text, numeric or Yes/No '
+                       u'instance parameter to mark them as inside an enclosure.'))
         return None
     return select_list.SelectFromList.show(
-        sorted(names, key=lambda name: name.lower()), multiselect=False,
-        title=tr(u'Выберите параметр Да/Нет для отметки в ОКК',
-                 u'Select a Yes/No parameter to mark trays inside the enclosure'),
-        button_name=u'Выбрать')
+        sorted(names, key=lambda name: name.lower()), multiselect=False, min_search_chars=2,
+        title=tr(u'Выберите параметр для отметки в ОКК',
+                 u'Select a parameter to mark trays inside the enclosure'),
+        message=tr(u'Введите не менее двух символов имени параметра.',
+                   u'Enter at least two characters of the parameter name.'),
+        button_name=u'OK')
 
 
 def mark(element, settings):
     name = settings.get('inside_flag_param', '').strip()
     parameter = element.LookupParameter(name) if name else None
-    if not _is_writable_inside_flag(parameter):
-        raise ValueError(tr(u'У элемента {} нет доступного параметра экземпляра Да/Нет «{}».',
-                            u'Element {} has no writable instance Yes/No parameter "{}".').format(eid(element.Id), name))
-    if not parameter.Set(1):
+    value = _inside_mark_value(parameter)
+    if value is None:
+        raise ValueError(tr(u'У элемента {} нет доступного для записи параметра отметки «{}».',
+                            u'Element {} has no writable marking parameter "{}".').format(eid(element.Id), name))
+    if not parameter.Set(value):
         raise ValueError(tr(u'Не удалось отметить элемент {}.', u'Could not mark element {}.').format(eid(element.Id)))
 
 

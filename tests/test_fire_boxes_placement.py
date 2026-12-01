@@ -292,6 +292,39 @@ def test_enclosure_commands_request_only_missing_parameter(action, config_mode, 
     assert calls == expected
 
 
+@pytest.mark.parametrize('storage,spec,readonly,expected', [
+    ('Integer', 'YesNo', False, 1),
+    ('Integer', 'Integer', False, 1),
+    ('String', 'Text', False, '1'),
+    ('Double', 'Number', False, 1.0),
+    ('Double', 'Length', False, None),
+    ('ElementId', 'Reference', False, None),
+    ('String', 'Text', True, None),
+])
+def test_inside_mark_writes_value_in_parameter_storage_type(storage, spec, readonly, expected):
+    source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    names = {'_inside_mark_value', 'mark'}
+    tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+    writes = []
+    param = NS(IsReadOnly=readonly, StorageType=storage,
+               Definition=NS(GetDataType=lambda: spec),
+               Set=lambda value: writes.append(value) or True)
+    element = NS(Id=1, LookupParameter=lambda name: param)
+    db = NS(StorageType=NS(Integer='Integer', String='String', Double='Double'),
+            SpecTypeId=NS(Number='Number'))
+    scope = dict(DB=db, eid=int, tr=lambda ru, en: en)
+    exec(compile(tree, str(source), 'exec'), scope)
+    if expected is None:
+        with pytest.raises(ValueError, match='no writable marking parameter'):
+            scope['mark'](element, {'inside_flag_param': 'Flag'})
+        assert writes == []
+    else:
+        scope['mark'](element, {'inside_flag_param': 'Flag'})
+        assert writes == [expected]
+        assert type(writes[0]) is type(expected)
+
+
 def reusable_adapter():
     a = adapter()
     a.doc.ActiveView.GenLevel = NS(Id=5)

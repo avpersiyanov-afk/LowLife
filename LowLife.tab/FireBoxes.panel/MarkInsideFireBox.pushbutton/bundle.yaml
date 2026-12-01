@@ -1,4 +1,4 @@
 title: "Отметить в\nОКК"
 title_en: "Mark inside\nenclosure"
-tooltip: Если параметр Да/Нет для отметки в ОКК ещё не задан, выберите его в окне с поиском. Затем выберите короб или явно укажите лотки и соединительные детали. При выборе короба отмечаются элементы, полностью находящиеся внутри него. Shift+клик открывает настройки ОКК.
-tooltip_en: If the Yes/No parameter for marking trays inside the enclosure is missing, choose it from the searchable list. Then select an enclosure or explicitly select cable trays and fittings. Selecting an enclosure marks elements fully contained within it. Shift+click opens the enclosure settings.
+tooltip: Если параметр отметки ещё не задан, введите часть его имени в поле поиска, выберите параметр и нажмите OK. Затем выберите короб или явно укажите лотки и соединительные детали. При выборе короба отмечаются элементы, полностью находящиеся внутри него. Shift+клик открывает настройки ОКК.
+tooltip_en: If the marking parameter is missing, enter part of its name in the search field, select it and click OK. Then select an enclosure or explicitly select cable trays and fittings. Selecting an enclosure marks elements fully contained within it. Shift+click opens the enclosure settings.

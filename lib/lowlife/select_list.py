@@ -31,6 +31,7 @@ def _translated(kwargs):
 
 class SelectFromList(forms.SelectFromList):
     def __init__(self, *args, **kwargs):
+        self._min_search_chars = kwargs.pop("min_search_chars", 0)
         super(SelectFromList, self).__init__(*args, **kwargs)
         from lowlife import ui_theme
         ui_theme.apply(self)
@@ -40,6 +41,9 @@ class SelectFromList(forms.SelectFromList):
         return super(SelectFromList, cls).show(context, *args, **_translated(kwargs))
 
     def _list_options(self, option_filter=None):
+        if len((option_filter or u"").strip()) < self._min_search_chars:
+            self.list_lb.ItemsSource = None
+            return
         # базовый метод заодно переключает подписи кнопок «Отметить все»/«Отметить»
         forms.SelectFromList._list_options(self, option_filter)
         if not option_filter or self.use_regex:
