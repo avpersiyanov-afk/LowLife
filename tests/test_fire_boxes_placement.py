@@ -247,12 +247,14 @@ def test_model_settings_ok_starts_with_edited_values_cancel_and_shift_do_not(con
     assert models == ([edited] if accepted and not config_mode else [])
 
 
-@pytest.mark.parametrize('saved_flag,chosen_flag,expected', [
-    ('Existing flag', None, ['settings', 'trays']),
-    ('', 'Chosen flag', ['parameter', 'settings', 'trays']),
-    ('', None, ['parameter']),
+@pytest.mark.parametrize('config_mode,saved_flag,chosen_flag,save_ok,expected', [
+    (False, 'Existing flag', None, True, ['trays']),
+    (False, '', 'Chosen flag', True, ['parameter', 'save', 'trays']),
+    (False, '', None, True, ['parameter']),
+    (False, '', 'Chosen flag', False, ['parameter', 'save']),
+    (True, '', None, True, ['settings']),
 ])
-def test_box_settings_are_shown_before_tray_selection(saved_flag, chosen_flag, expected):
+def test_box_requests_only_missing_parameter(config_mode, saved_flag, chosen_flag, save_ok, expected):
     source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'run']
@@ -267,14 +269,19 @@ def test_box_settings_are_shown_before_tray_selection(saved_flag, chosen_flag, e
 
     def show(doc, values=None):
         calls.append('settings')
-        assert values['inside_flag_param'] == (saved_flag or chosen_flag)
-        return dict(values, product='FIREBOX', rating=90)
+
+    def update(values):
+        calls.append('save')
+        assert values == {'inside_flag_param': chosen_flag}
+        return save_ok
 
     def pick_elements(*args, **kwargs):
         calls.append('trays')
+        assert saved['inside_flag_param'] == (saved_flag or chosen_flag)
         return []
 
-    scope = dict(EXEC_PARAMS=NS(config_mode=False), cfg=NS(load=lambda: saved),
+    scope = dict(EXEC_PARAMS=NS(config_mode=config_mode),
+                 cfg=NS(load=lambda: saved, STORE=NS(update=update)),
                  _choose_inside_flag=choose_flag, fire_boxes_ui=NS(show=show), pick=pick_elements,
                  forms=NS(alert=lambda *args: None), tr=lambda ru, en: en,
                  script=NS(get_logger=lambda: NS(exception=lambda: None)))
