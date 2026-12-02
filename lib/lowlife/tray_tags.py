@@ -92,6 +92,11 @@ def is_sloped(tray, max_deg):
 
 def resolve_trays(doc, picked):
     """Выбранное → уникальные лотки (марки → их лотки)."""
+    return resolve_tagged_selection(doc, picked, is_tray)
+
+
+def resolve_tagged_selection(doc, picked, matches):
+    """Return unique matching elements, resolving local tags to their targets."""
     result, seen = [], set()
     for el in picked:
         if isinstance(el, IndependentTag):
@@ -99,7 +104,7 @@ def resolve_trays(doc, picked):
         else:
             targets = [el]
         for t in targets:
-            if t is None or not is_tray(t) or id_int(t.Id) in seen:
+            if t is None or not matches(t) or id_int(t.Id) in seen:
                 continue
             seen.add(id_int(t.Id))
             result.append(t)

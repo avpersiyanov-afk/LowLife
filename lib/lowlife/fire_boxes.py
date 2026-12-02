@@ -250,8 +250,11 @@ def mark(element, settings):
 
 def size(element, width_mm, height_mm):
     is_tray = isinstance(element, CableTray)
-    pairs = [(DB.BuiltInParameter.RBS_CABLETRAY_WIDTH_PARAM if is_tray else DB.BuiltInParameter.RBS_CURVE_WIDTH_PARAM, width_mm),
-             (DB.BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM if is_tray else DB.BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, height_mm)]
+    if height_mm is None and isinstance(element, Duct):
+        pairs = [(DB.BuiltInParameter.RBS_CURVE_DIAMETER_PARAM, width_mm)]
+    else:
+        pairs = [(DB.BuiltInParameter.RBS_CABLETRAY_WIDTH_PARAM if is_tray else DB.BuiltInParameter.RBS_CURVE_WIDTH_PARAM, width_mm),
+                 (DB.BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM if is_tray else DB.BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, height_mm)]
     for key, value in pairs:
         parameter = element.get_Parameter(key)
         if parameter is None or parameter.IsReadOnly or not parameter.Set(float(value) / 304.8):
@@ -266,6 +269,7 @@ def dimensions(element):
 
 
 def create_curve(doc, element_type, system_type, level_id, start, end, width, height):
+    """Create a route segment. For round ducts pass the diameter as width and height=None."""
     if start.DistanceTo(end) < doc.Application.ShortCurveTolerance:
         raise ValueError(tr(u'Участок слишком короткий.', u'Route segment is too short.'))
     if isinstance(element_type, CableTrayType):
@@ -275,14 +279,34 @@ def create_curve(doc, element_type, system_type, level_id, start, end, width, he
             raise ValueError(tr(u'Выберите систему воздуховода в настройках.', u'Select a duct system in settings.'))
         result = Duct.Create(doc, system_type.Id, element_type.Id, level_id, start, end)
     else:
-        raise ValueError(tr(u'Нужен прямоугольный тип воздуховода или кабельного лотка.',
-                            u'Select a rectangular duct or cable tray type.'))
+        raise ValueError(tr(u'Нужен тип воздуховода или кабельного лотка.',
+                            u'Select a duct or cable tray type.'))
     size(result, width, height)
     return result
 
 
 def nearest_connector(element, point):
     return min(connectors(element), key=lambda c: c.Origin.DistanceTo(point))
+
+
+def reference_level_id(curve):
+    level = getattr(curve, "ReferenceLevel", None)
+    if level is not None:
+        return level.Id
+    return getattr(curve, "LevelId", DB.ElementId.InvalidElementId)
+
+
+def connector_dimensions(connector):
+    """Return the connector dimensions in feet."""
+    if connector.Shape == DB.ConnectorProfileType.Round:
+        return (2.0 * connector.Radius,)
+    return (connector.Width, connector.Height)
+
+
+def matching_sections(first, second):
+    return (first.Shape == second.Shape and
+            all(abs(a - b) <= 1e-6 for a, b in
+                zip(connector_dimensions(first), connector_dimensions(second))))
 
 
 def _connector_axis(connector):
@@ -337,7 +361,7 @@ def join(doc, curves, point):
     if len(ports) == 2:
         parallel = abs(_connector_axis_dot(ports[0], ports[1])) > 0.9999
         if parallel:
-            if ports[0].Origin.DistanceTo(ports[1].Origin) < 1e-5 and abs(ports[0].Width - ports[1].Width) < 1e-6 and abs(ports[0].Height - ports[1].Height) < 1e-6:
+            if ports[0].Origin.DistanceTo(ports[1].Origin) < 1e-5 and matching_sections(*ports):
                 ports[0].ConnectTo(ports[1])
                 doc.Regenerate()
                 for ref in ports[0].AllRefs:
@@ -352,9 +376,11 @@ def join(doc, curves, point):
 
 
 class RouteFilter(ISelectionFilter):
-    def __init__(self, trays_only=False, cable_trays_only=False):
+    def __init__(self, trays_only=False, cable_trays_only=False, curves_only=False):
         if cable_trays_only:
             self.cats = (DB.BuiltInCategory.OST_CableTray,)
+        elif curves_only:
+            self.cats = CURVE_CATS
         else:
             self.cats = ((DB.BuiltInCategory.OST_CableTray, DB.BuiltInCategory.OST_CableTrayFitting)
                          if trays_only else CURVE_CATS + FITTING_CATS)

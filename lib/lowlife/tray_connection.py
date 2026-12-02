@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Create a reproducible fixed-angle connection between two cable trays."""
+"""Connect two cable trays or two ducts with a fixed-angle segment."""
 
 from lowlife.i18n import tr
 from lowlife import fire_boxes, tray_connection_core
 
 from Autodesk.Revit import DB
 from Autodesk.Revit.DB.Electrical import CableTray
+from Autodesk.Revit.DB.Mechanical import Duct, MechanicalSystemType
 
 
 _POINT_TOLERANCE = 1e-6
@@ -33,15 +34,7 @@ def _horizontal_direction(connector):
 
 def _free(connector):
     """Return whether an end connector can accept a new fitting."""
-    try:
-        if connector.IsConnected:
-            return False
-    except Exception:
-        pass
-    try:
-        return not any(ref.Owner.Id != connector.Owner.Id for ref in connector.AllRefs)
-    except Exception:
-        return True
+    return not connector.IsConnected
 
 
 def _end_pair(first, second):
@@ -49,8 +42,8 @@ def _end_pair(first, second):
     second_ports = [c for c in fire_boxes.connectors(second) if _free(c)]
     if not first_ports or not second_ports:
         raise ValueError(tr(
-            u"У выбранных лотков нет двух свободных торцевых соединений.",
-            u"The selected trays do not have two free end connectors."
+            u"У выбранных участков нет двух свободных торцевых соединителей.",
+            u"The selected segments do not have two free end connectors."
         ))
     pairs = [(a, b) for a in first_ports for b in second_ports]
     pairs.sort(key=lambda pair: _point(pair[0]).DistanceTo(_point(pair[1])))
@@ -58,30 +51,33 @@ def _end_pair(first, second):
         if abs(_point(first_port).Z - _point(second_port).Z) > _POINT_TOLERANCE:
             return first_port, second_port
     raise ValueError(tr(
-        u"Выберите лотки с концами на разных уровнях.",
-        u"Select trays with ends at different elevations."
+        u"Выберите участки с концами на разных отметках.",
+        u"Select segments with ends at different elevations."
     ))
 
 
-def _same_size(first, second):
-    return (abs(first.Width - second.Width) <= _POINT_TOLERANCE and
-            abs(first.Height - second.Height) <= _POINT_TOLERANCE)
+def _duct_system_type(doc, first, second):
+    parameter = DB.BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM
+    first_system = first.get_Parameter(parameter)
+    second_system = second.get_Parameter(parameter)
+    if first_system is not None and second_system is not None:
+        system_id = first_system.AsElementId()
+        if system_id != DB.ElementId.InvalidElementId and system_id == second_system.AsElementId():
+            system_type = doc.GetElement(system_id)
+            if isinstance(system_type, MechanicalSystemType):
+                return system_type
+    raise ValueError(tr(
+        u"У обоих воздуховодов должен быть задан один и тот же тип системы.",
+        u"Both ducts must have the same assigned system type."
+    ))
 
 
-def _level_id(tray):
-    level_id = getattr(tray, "LevelId", None)
-    if level_id is None:
-        return DB.ElementId.InvalidElementId
-    return level_id
-
-
-def _type(doc, tray):
-    return doc.GetElement(tray.GetTypeId())
-
-
-def _create_segments(doc, source, points, end_level_id):
-    element_type = _type(doc, source)
-    width, height = fire_boxes.dimensions(source)
+def _create_segments(doc, source_port, points, end_level_id, system_type):
+    source = source_port.Owner
+    element_type = doc.GetElement(source.GetTypeId())
+    dimensions_mm = [value * 304.8 for value in fire_boxes.connector_dimensions(source_port)]
+    width = dimensions_mm[0]
+    height = dimensions_mm[1] if len(dimensions_mm) == 2 else None
     segments = []
     point_pairs = list(zip(points[:-1], points[1:]))
     for index, (start, end) in enumerate(point_pairs):
@@ -90,9 +86,9 @@ def _create_segments(doc, source, points, end_level_id):
                 u"Получился слишком короткий участок соединения.",
                 u"The planned connection contains a segment that is too short."
             ))
-        level_id = _level_id(source) if index == 0 else end_level_id
+        level_id = fire_boxes.reference_level_id(source) if index == 0 else end_level_id
         segment = fire_boxes.create_curve(
-            doc, element_type, None, level_id, start, end, width, height
+            doc, element_type, system_type, level_id, start, end, width, height
         )
         segments.append(segment)
         if getattr(doc, "IsWorkshared", False):
@@ -106,29 +102,32 @@ def _create_segments(doc, source, points, end_level_id):
 
 
 def create_connection(doc, first, second, angle_deg):
-    """Create the planned tray pieces and connect every endpoint with fittings.
+    """Create the planned segments and connect every endpoint with fittings.
 
     The angle is measured from horizontal on the first, sloped piece.  The
-    selected trays remain in place.  A horizontal tail is added when the ends
+    selected segments remain in place.  A horizontal tail is added when the ends
     have more plan distance than the requested slope requires.
     """
-    if not isinstance(first, CableTray) or not isinstance(second, CableTray):
+    is_duct_pair = isinstance(first, Duct) and isinstance(second, Duct)
+    is_tray_pair = isinstance(first, CableTray) and isinstance(second, CableTray)
+    if not (is_tray_pair or is_duct_pair):
         raise ValueError(tr(
-            u"Нужно выбрать два кабельных лотка.",
-            u"Select two cable trays."
+            u"Выберите два кабельных лотка или два воздуховода.",
+            u"Select two cable trays or two ducts."
         ))
     if first.Id == second.Id:
         raise ValueError(tr(
-            u"Нужно выбрать два разных лотка.",
-            u"Select two different trays."
+            u"Нужно выбрать два разных участка.",
+            u"Select two different segments."
         ))
-    if not _same_size(first, second):
+    first_port, second_port = _end_pair(first, second)
+    if not fire_boxes.matching_sections(first_port, second_port):
         raise ValueError(tr(
-            u"У лотков должны совпадать ширина и высота.",
-            u"The trays must have the same width and height."
+            u"У выбранных участков должны совпадать форма и размеры сечения.",
+            u"The selected segments must have the same cross-section shape and size."
         ))
 
-    first_port, second_port = _end_pair(first, second)
+    system_type = _duct_system_type(doc, first, second) if is_duct_pair else None
     start = _point(first_port)
     end = _point(second_port)
     point_values = tray_connection_core.plan_points(
@@ -136,7 +135,9 @@ def create_connection(doc, first, second, angle_deg):
         direction=_horizontal_direction(first_port)
     )
     points = [DB.XYZ(*values) for values in point_values]
-    segments = _create_segments(doc, first, points, _level_id(second))
+    segments = _create_segments(
+        doc, first_port, points, fire_boxes.reference_level_id(second), system_type
+    )
     doc.Regenerate()
 
     fire_boxes.join(doc, [first, segments[0]], points[0])
