@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Geometry planning for the fixed-angle cable-tray connection button.
+"""Geometry planning for a fixed-angle tray or duct connection.
 
 The Revit adapter creates the planned straight pieces and native fittings.  Keeping
 the point calculation here makes the geometric contract testable without Revit.
@@ -33,7 +33,7 @@ def plan_points(start, end, angle_deg, direction=None, tolerance=GEOMETRY_TOLERA
 
     ``ValueError`` is raised when the ends are on the same level, the requested
     angle is outside the range supported by the command, or the requested
-    slope cannot reach the second end without moving an existing tray.
+    slope cannot reach the second end without moving an existing segment.
     """
     a = tuple(_number(v) for v in start)
     b = tuple(_number(v) for v in end)
@@ -44,7 +44,7 @@ def plan_points(start, end, angle_deg, direction=None, tolerance=GEOMETRY_TOLERA
 
     dz = b[2] - a[2]
     if abs(dz) <= tolerance:
-        raise ValueError("tray ends must have different elevations")
+        raise ValueError("the ends must have different elevations")
 
     run = abs(dz) / math.tan(math.radians(angle))
     distance = horizontal_distance(a, b)

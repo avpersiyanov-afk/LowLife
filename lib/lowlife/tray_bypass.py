@@ -170,13 +170,6 @@ def find_linked_crossings(doc, tray):
     return result
 
 
-def _level_id(tray):
-    level = getattr(tray, "ReferenceLevel", None)
-    if level is not None:
-        return level.Id
-    return getattr(tray, "LevelId", DB.ElementId.InvalidElementId)
-
-
 def _neighbors(tray):
     result = []
     seen = set()
@@ -267,7 +260,8 @@ def _create_segments(doc, tray, points):
     result = []
     for first, second in zip(points[:-1], points[1:]):
         segment = fire_boxes.create_curve(
-            doc, tray_type, None, _level_id(tray), DB.XYZ(*first), DB.XYZ(*second),
+            doc, tray_type, None, fire_boxes.reference_level_id(tray),
+            DB.XYZ(*first), DB.XYZ(*second),
             width, height)
         fire_boxes.assign_workset(segment, getattr(tray, "WorksetId", None))
         result.append(segment)
