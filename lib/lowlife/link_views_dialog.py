@@ -103,7 +103,7 @@ def show(host_views, rows_by_host, active_view=None):
         group_item = TreeViewItem()
         group_item.Header = _text(type_name)
         group_item.IsExpanded = True
-        states = []
+        host_states = []
         for host in sorted(groups[type_name], key=lambda item: link_views.safe_name(item).lower()):
             item = TreeViewItem()
             check = CheckBox()
@@ -119,8 +119,8 @@ def show(host_views, rows_by_host, active_view=None):
             item.Header = check
             group_item.Items.Add(item)
             host_checks[u'{}'.format(host.Id)] = check
-            states.append((host, item, u"{} {}".format(type_name, name)))
-        groups[type_name] = (group_item, states)
+            host_states.append((host, item, u"{} {}".format(type_name, name)))
+        groups[type_name] = (group_item, host_states)
         host_tree.Items.Add(group_item)
 
     def filter_hosts(sender, args):
