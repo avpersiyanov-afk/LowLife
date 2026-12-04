@@ -11,7 +11,7 @@ from lowlife.i18n import tr
 from lowlife import fire_boxes_core as core, fire_boxes_settings as cfg
 
 
-def show(doc, values=None, preview_path=None, preview_tab=1):
+def show(doc, values=None, preview_path=None, preview_tab=0):
     from pyrevit import forms
     from System.Windows import Thickness, TextWrapping, VerticalAlignment, HorizontalAlignment, FontWeights, Visibility
     from System.Windows.Controls import StackPanel, TextBlock, TextBox, Button, Grid, ColumnDefinition, Canvas
@@ -112,7 +112,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
             from System.Windows.Controls import TabItem, ScrollViewer
             from System.Windows.Controls import ScrollBarVisibility
             self.pages = []
-            for title in [tr(u'Короб', u'Enclosure'), tr(u'Лотки', u'Trays'), tr(u'Параметры', u'Parameters')]:
+            for title in [tr(u'Короб и лотки', u'Enclosure and trays'), tr(u'Настройки', u'Settings')]:
                 tab = TabItem()
                 tab.Header = title
                 scroll = ScrollViewer()
@@ -122,7 +122,9 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
                 scroll.Content, tab.Content = page, scroll
                 self.tabs.Items.Add(tab)
                 self.pages.append(page)
-            self.fields = self.pages[0]
+            self.main_page, self.settings_page = self.pages
+            self.fields = self.main_page
+            self.label(tr(u'Короб', u'Enclosure'))
             self.product = self.combo(tr(u'Конструкция', u'Construction'), ['FIREBOX', 'OSK'], self.values['product'])
             self.rating = self.combo(tr(u'Огнестойкость, мин', u'Fire resistance, min'), [], None)
             self.wall_configuration = self.combo(tr(u'Стенки короба', u'Enclosure walls'),
@@ -131,12 +133,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
                  tr(u'Без левой — к стене', u'No left — against wall'),
                  tr(u'Без правой — к стене', u'No right — against wall')], None)
             self.wall_configuration.SelectedIndex = core.WALL_CONFIGURATIONS.index(self.values['wall_configuration'])
-            self.worksets = fire_boxes.workset_options(doc)
-            self.workset_boxes = {}
-            self.workset_field('box_workset_name', tr(u'Рабочий набор коробов', u'Enclosure workset'))
-            self.arrangement_page = self.pages[1]
-            self.fields = self.arrangement_page
-            self.workset_field('tray_workset_name', tr(u'Рабочий набор новых лотков', u'New tray workset'))
+            self.label(tr(u'Лотки', u'Trays'))
             self.arrangement = self.combo(tr(u'Расположение лотков', u'Tray arrangement'),
                                           [tr(u'Ярусами снизу вверх', u'Stacked bottom to top'),
                                            tr(u'Рядом слева направо', u'Side by side, left to right')], None)
@@ -145,13 +142,27 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
                 ('gap_mm', tr(u'Расстояние между лотками, мм', u'Clear gap between trays, mm')),
                 ('clearance_mm', tr(u'Дополнительный запас с каждой стороны, мм', u'Additional clearance on each side, mm'))]:
                 self.boxes[key] = self.field(label, self.values[key])
-            self.fields = self.pages[0]
+            self.label(tr(u'Каждая строка — отдельный лоток. Размеры в мм.', u'Each row is a separate tray. Dimensions are in mm.'))
+            self.row_panel = StackPanel()
+            self.fields.Children.Add(self.row_panel)
+            add = self.button(self.fields, tr(u'+ Добавить лоток', u'+ Add tray'), self.add_row)
+            add.HorizontalAlignment = HorizontalAlignment.Left
+            self.label(tr(u'Монтажные зазоры', u'Mounting clearances'))
+            for key, label in [
+                ('support_bottom_mm', tr(u'От днища в свету до низа лотков, мм (0 — авто)', u'Clear floor to tray bottom, mm (0 — auto)')),
+                ('top_clearance_mm', tr(u'Запас над верхним лотком, мм (пусто — авто)', u'Gap above the top tray, mm (blank — auto)')),
+                ('ceiling_gap_mm', tr(u'От крышки до перекрытия, мм *', u'Lid to slab, mm *'))]:
+                self.boxes[key] = self.field(label, self.values[key])
+            self.fields = self.settings_page
+            self.worksets = fire_boxes.workset_options(doc)
+            self.workset_boxes = {}
+            self.workset_field('box_workset_name', tr(u'Рабочий набор коробов', u'Enclosure workset'))
+            self.workset_field('tray_workset_name', tr(u'Рабочий набор новых лотков', u'New tray workset'))
             self.boxes['elevation_mm'] = self.field(tr(u'Высота оси короба от уровня при рисовании, мм', u'Enclosure axis above level when drawing, mm'), self.values['elevation_mm'])
             self.choose_buttons = {}
             for key, label, kind in [
                 ('box_type_uid', tr(u'Тип короба', u'Enclosure type'), 'box'),
                 ('system_type_uid', tr(u'Система воздуховода для короба', u'Enclosure duct system'), 'system')]:
-                self.fields = self.pages[1] if kind == 'tray' else self.pages[0]
                 self.label(label)
                 button = self.button(self.fields, self.type_label(key), lambda s, e, k=key, t=kind: self.pick_type(k, t))
                 button.Margin = Thickness(0, 0, 0, 12)
@@ -162,22 +173,10 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
                 button.Content = caption
                 self.choose_buttons[key] = button
             for key, label in [
-                ('support_bottom_mm', tr(u'От днища в свету до низа лотков, мм (0 — авто)', u'Clear floor to tray bottom, mm (0 — auto)')),
-                ('top_clearance_mm', tr(u'Запас над верхним лотком, мм (пусто — авто)', u'Gap above the top tray, mm (blank — auto)')),
-                ('ceiling_gap_mm', tr(u'От крышки до перекрытия, мм *', u'Lid to slab, mm *'))]:
-                self.boxes[key] = self.field(label, self.values[key])
-            self.fields = self.pages[2]
-            for key, label in [
                 ('inside_flag_param', tr(u'Параметр отметки: элемент в ОКК', u'Marking parameter: inside enclosure')),
                 ('enclosure_note_param', tr(u'Параметр примечания (пусто — штатные Комментарии)', u'Note parameter (blank — built-in Comments)'))]:
                 self.boxes[key] = self.field(label, self.values[key])
             param_autocomplete.attach_by_keys(self.boxes, param_autocomplete.NameSource(doc))
-            self.fields = self.pages[1]
-            self.label(tr(u'Каждая строка — отдельный лоток. Размеры в мм.', u'Each row is a separate tray. Dimensions are in mm.'))
-            self.row_panel = StackPanel()
-            self.fields.Children.Add(self.row_panel)
-            add = self.button(self.fields, tr(u'+ Добавить лоток', u'+ Add tray'), self.add_row)
-            add.HorizontalAlignment = HorizontalAlignment.Left
             cancel = self.button(self.footer, tr(u'Отмена', u'Cancel'), lambda s, e: self.Close())
             cancel.IsCancel = True
             save = self.button(self.footer, tr(u'Сохранить', u'Save'), self.accept)
@@ -193,7 +192,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
             self.wall_configuration.SelectionChanged += self.wall_changed
             self.arrangement.SelectionChanged += self.refresh
             self.loading = False
-            self.tabs.SelectedIndex = 1
+            self.tabs.SelectedIndex = 0
             self.refresh(None, None)
 
         def reload(self):
@@ -230,7 +229,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
             box = TextBox()
             box.Text = unicode(value) if value is not None else ''
             box.TextChanged += self.refresh
-            if self.fields == self.pages[2]:
+            if self.fields == self.settings_page:
                 self.label(label)
                 self.fields.Children.Add(box)
             else:
