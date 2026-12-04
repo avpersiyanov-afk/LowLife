@@ -187,6 +187,17 @@ def draw(canvas, settings, section=None, editors=None):
             text(25,590,tr(u'Нужен проект дополнительной подвески: шпилька пересекает лотки.',
                             u'Extra suspension must be designed: a central rod intersects trays.'),brush=Brushes.Firebrick,size=13)
 
+    if section['wall'] is not None:
+        # Dimension an existing side panel between its outer and inner faces.
+        # Keep a separate dimension row above the overall width. For the
+        # no-left configuration use the remaining right panel instead.
+        if configuration == 'no_left':
+            outer_x, inner_x = w/2, ix+cw/2
+        else:
+            outer_x, inner_x = -w/2, ix-cw/2
+        horizontal(X(min(outer_x,inner_x)),X(max(outer_x,inner_x)),
+                   Y(-h/2)+16,fmt(section['wall']),Y(-h/2))
+
     horizontal(X(-w/2),X(w/2),Y(-h/2)+40,fmt(w),Y(-h/2))
     vertical(X(-w/2)-40,Y(h/2),Y(-h/2),fmt(h),X(-w/2))
     if supported:
