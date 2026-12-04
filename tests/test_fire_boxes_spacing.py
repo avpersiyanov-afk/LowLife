@@ -67,4 +67,4 @@ def test_manual_spacing_roundtrip(tmp_path,monkeypatch):
     settings = cfg.defaults()
     settings.update(box_type_uid='example',rod_to_tray_mm=20,rod_inset_mm=15)
     cfg.save(settings)
-    assert cfg.load() == settings
+    assert cfg.load() == cfg.normalize(settings)

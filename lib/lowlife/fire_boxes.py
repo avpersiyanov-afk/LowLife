@@ -558,11 +558,9 @@ def add_trays(doc, elements, fallback, tray_type=None):
             raise ValueError(tr(u'Участок {} не относится к типу короба из настроек.',
                                 u'Segment {} does not use the configured enclosure type.').format(key))
         configs[key] = copy.deepcopy(metadata['settings'] if metadata else fallback)
-        if (metadata and metadata.get('firebox_atr_version') is None and
-                configs[key].get('product') == 'FIREBOX'):
-            # Old FIREBOX metadata predates the A7-ФБ service-clearance
-            # sizing.  Preserve its modeled envelope while adding contents.
-            configs[key]['_legacy_firebox_geometry'] = True
+        if configs[key]['product'] == 'FIREBOX':
+            raise ValueError(tr(u'В FIREBOX кабельные линии укладываются в свободное пространство. Команда «Лотки в короб» предназначена для ОСК.',
+                                u'FIREBOX contains cable lines in free space. The Trays in enclosure command is intended for OSK.'))
         configs[key]['inside_flag_param'] = fallback['inside_flag_param']
         configs[key]['enclosure_note_param'] = fallback['enclosure_note_param']
         for index, row in enumerate(configs[key]['trays']):
@@ -655,6 +653,10 @@ def _box_settings_for_trays(settings, curves):
     result = copy.deepcopy(settings)
     widths, heights = zip(*(dimensions(curve) for curve in curves.values()))
     result['trays'] = [dict(width_mm=max(widths), height_mm=max(heights), tray_type_uid='')]
+    if result['product'] == 'FIREBOX':
+        clearance = core.number(result.get('clearance_mm', 0))
+        result['firebox_width_mm'] = max(widths)+2*clearance
+        result['firebox_height_mm'] = max(heights)+2*clearance
     return result
 
 
@@ -778,6 +780,10 @@ def _parallel_box_geometry(curves, frames, settings):
     result['arrangement'] = 'horizontal'
     result['gap_mm'] = 0.0
     result['trays'] = [dict(width_mm=max_x-min_x, height_mm=max_z-min_z, tray_type_uid='')]
+    if result['product'] == 'FIREBOX':
+        clearance = core.number(result.get('clearance_mm', 0))
+        result['firebox_width_mm'] = max_x-min_x+2*clearance
+        result['firebox_height_mm'] = max_z-min_z+2*clearance
     section = core.layout(result)
     center_x = (min_x + max_x) / 2.0
     center_z = (min_z + max_z) / 2.0 - section['trays'][0]['z']

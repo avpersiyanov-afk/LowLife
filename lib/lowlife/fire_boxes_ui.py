@@ -133,6 +133,9 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                  tr(u'Без левой — к стене', u'No left — against wall'),
                  tr(u'Без правой — к стене', u'No right — against wall')], None)
             self.wall_configuration.SelectedIndex = core.WALL_CONFIGURATIONS.index(self.values['wall_configuration'])
+            self.tray_fields = StackPanel()
+            self.main_page.Children.Add(self.tray_fields)
+            self.fields = self.tray_fields
             self.label(tr(u'Лотки', u'Trays'))
             self.arrangement = self.combo(tr(u'Расположение лотков', u'Tray arrangement'),
                                           [tr(u'Ярусами снизу вверх', u'Stacked bottom to top'),
@@ -147,17 +150,30 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
             self.fields.Children.Add(self.row_panel)
             add = self.button(self.fields, tr(u'+ Добавить лоток', u'+ Add tray'), self.add_row)
             add.HorizontalAlignment = HorizontalAlignment.Left
+            self.firebox_fields = StackPanel()
+            self.main_page.Children.Add(self.firebox_fields)
+            self.fields = self.firebox_fields
+            self.label(tr(u'Пространство для кабельных линий', u'Cable line space'))
+            for key, label in [
+                ('firebox_width_mm', tr(u'Внутренняя ширина, мм', u'Internal width, mm')),
+                ('firebox_height_mm', tr(u'Внутренняя высота, мм', u'Internal height, mm'))]:
+                self.boxes[key] = self.field(label, self.values[key])
+            self.fields = self.main_page
             self.label(tr(u'Монтажные зазоры', u'Mounting clearances'))
             for key, label in [
                 ('support_bottom_mm', tr(u'От днища в свету до низа лотков, мм (0 — авто)', u'Clear floor to tray bottom, mm (0 — auto)')),
-                ('top_clearance_mm', tr(u'Запас над верхним лотком, мм (пусто — авто)', u'Gap above the top tray, mm (blank — auto)')),
+                ('top_clearance_mm', tr(u'Верхний зазор, мм (пусто — авто)', u'Top clearance, mm (blank — auto)')),
                 ('ceiling_gap_mm', tr(u'От крышки до перекрытия, мм *', u'Lid to slab, mm *'))]:
                 self.boxes[key] = self.field(label, self.values[key])
             self.fields = self.settings_page
             self.worksets = fire_boxes.workset_options(doc)
             self.workset_boxes = {}
             self.workset_field('box_workset_name', tr(u'Рабочий набор коробов', u'Enclosure workset'))
+            self.tray_workset_fields = StackPanel()
+            self.settings_page.Children.Add(self.tray_workset_fields)
+            self.fields = self.tray_workset_fields
             self.workset_field('tray_workset_name', tr(u'Рабочий набор новых лотков', u'New tray workset'))
+            self.fields = self.settings_page
             self.boxes['elevation_mm'] = self.field(tr(u'Высота оси короба от уровня при рисовании, мм', u'Enclosure axis above level when drawing, mm'), self.values['elevation_mm'])
             self.choose_buttons = {}
             for key, label, kind in [
@@ -305,6 +321,17 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
             self.refresh(None, None)
 
         def update_wall_controls(self):
+            firebox = unicode(self.product.SelectedItem) == 'FIREBOX'
+            self.tray_fields.Visibility = Visibility.Collapsed if firebox else Visibility.Visible
+            self.firebox_fields.Visibility = Visibility.Visible if firebox else Visibility.Collapsed
+            self.tray_workset_fields.Visibility = Visibility.Collapsed if firebox else Visibility.Visible
+            self.tabs.Items[0].Header = (tr(u'Короб и кабельное пространство', u'Enclosure and cable space')
+                                         if firebox else tr(u'Короб и лотки', u'Enclosure and trays'))
+            for key in ('support_bottom_mm', 'ceiling_gap_mm'):
+                self.boxes[key].Parent.Visibility = Visibility.Collapsed if firebox else Visibility.Visible
+            self.boxes['top_clearance_mm'].Parent.Children[0].Text = (
+                tr(u'Зазор над крышкой H1, мм (пусто — авто)', u'H1 clearance above lid, mm (blank — auto)')
+                if firebox else tr(u'Верхний зазор, мм (пусто — авто)', u'Top clearance, mm (blank — auto)'))
             supported = unicode(self.product.SelectedItem) == 'OSK' and self.rating.SelectedItem in core.OSK_PANELS
             self.wall_configuration.IsEnabled = supported
             self.wall_configuration.ToolTip = tr(u'Трёхсторонние конфигурации ОСК-90/150/180 по АТР. Слева и справа — как на разрезе.',
@@ -313,11 +340,15 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                 self.wall_configuration.SelectedIndex = 0
             top_supported = self.top_clearance_supported()
             self.boxes['top_clearance_mm'].IsEnabled = top_supported
+            self.boxes['support_bottom_mm'].IsEnabled = supported
+            self.boxes['support_bottom_mm'].ToolTip = tr(
+                u'Для ОСК: расстояние от внутреннего днища до низа лотка, включая каркас и траверсу. Для ОСК-180 авто 50 мм = траверса 30 мм + проектный запас 20 мм; это не минимальный зазор АТР.',
+                u'For OSK: inner floor to tray bottom, including frame and crossbar. OSK-180 auto 50 mm = 30 mm crossbar + 20 mm project gap; this is not an ATR minimum clearance.')
             if unicode(self.product.SelectedItem) == 'FIREBOX':
                 minimum = core.FIREBOX_TOP_CLEARANCES[int(self.rating.SelectedItem)]
                 self.boxes['top_clearance_mm'].ToolTip = tr(
-                    u'FIREBOX: минимум {} мм над верхним лотком по АТР. Пусто — минимум; можно указать больший зазор.',
-                    u'FIREBOX: at least {} mm above the top tray per the ATR. Blank uses the minimum; a larger gap is allowed.').format(minimum)
+                    u'FIREBOX: внешний зазор H1 над крышкой не менее {} мм по АТР. Пусто — минимум; можно указать больший зазор.',
+                    u'FIREBOX: external H1 clearance above the lid is at least {} mm per the ATR. Blank uses the minimum; a larger gap is allowed.').format(minimum)
             elif self.rating.SelectedItem == 150:
                 self.boxes['top_clearance_mm'].ToolTip = tr(
                     u'ОСК-150: пусто — проектный зазор 100 мм. АТР не задаёт верхний внутренний зазор. Число, включая 0, пересчитывает высоту, сохраняя нижний отступ.',
@@ -326,7 +357,7 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                 self.boxes['top_clearance_mm'].ToolTip = tr(
                     u'Для ОСК-90/180. Пусто — прежняя высота по калькулятору 2Ф. Число, включая 0, задаёт зазор до крышки или перекрытия и пересчитывает высоту, сохраняя нижний отступ.',
                     u'For OSK-90/180. Blank keeps the 2F calculator height. A number, including 0, sets the gap to the lid or slab and recalculates height while preserving the bottom clearance.')
-            self.boxes['ceiling_gap_mm'].IsEnabled = self.wall_configuration.SelectedIndex != 1
+            self.boxes['ceiling_gap_mm'].IsEnabled = supported and self.wall_configuration.SelectedIndex != 1
             self.boxes['ceiling_gap_mm'].ToolTip = tr(
                 u'Без верхней стенки короб примыкает к перекрытию: на схеме зазор равен 0. Для остальных конфигураций используется введённое значение.',
                 u'Without the top panel the enclosure meets the slab: the preview gap is 0. Other configurations use the entered value.')
@@ -436,19 +467,29 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                     values[key] = unicode(box.SelectedItem) if box.SelectedIndex > 0 else ''
             spacing_supported = values['product'] == 'OSK' and values['rating'] in core.OSK_PANELS
             for key, box in self.boxes.items():
+                if values['product'] == 'FIREBOX' and key in ('gap_mm','clearance_mm','support_bottom_mm','ceiling_gap_mm'):
+                    continue
+                if values['product'] != 'FIREBOX' and key in ('firebox_width_mm','firebox_height_mm'):
+                    continue
                 if key == 'rod_inset_mm' and not spacing_supported:
                     continue
                 if key == 'top_clearance_mm':
                     if self.top_clearance_supported():
                         values[key] = core.number(box.Text) if box.Text.strip() else None
                     continue
-                values[key] = box.Text.strip() if key.endswith('_param') else core.number(box.Text, minimum=-1000000 if key == 'elevation_mm' else 0)
+                values[key] = box.Text.strip() if key.endswith('_param') else core.number(
+                    box.Text, minimum=-1000000 if key == 'elevation_mm' else 0,
+                    positive=key in ('firebox_width_mm','firebox_height_mm'))
             if spacing_supported:
                 values['rod_to_tray_mm'] = (core.number(self.diagram_editors['rod_to_tray_mm'].Text, positive=True)
                                             if self.custom_side_spacing else None)
-            values['trays'] = [dict(width_mm=core.number(row['width_mm'].Text, positive=True),
-                                   height_mm=core.number(row['height_mm'].Text, positive=True),
-                                   tray_type_uid=row['uid']) for row in self.rows]
+            try:
+                values['trays'] = [dict(width_mm=core.number(row['width_mm'].Text, positive=True),
+                                       height_mm=core.number(row['height_mm'].Text, positive=True),
+                                       tray_type_uid=row['uid']) for row in self.rows]
+            except ValueError:
+                if values['product'] != 'FIREBOX':
+                    raise
             return values
 
         def set_rows(self, sizes):
@@ -552,8 +593,10 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                 values = self.read()
                 cfg.validate(values)
                 for key in self.workset_boxes:
+                    if values['product'] == 'FIREBOX' and key == 'tray_workset_name':
+                        continue
                     fire_boxes.resolve_workset(doc, values.get(key, ''))
-                for index, row in enumerate(values['trays']):
+                for index, row in enumerate(values['trays'] if values['product'] != 'FIREBOX' else []):
                     uid = row.get('tray_type_uid')
                     if not uid or doc.GetElement(uid) is None:
                         raise ValueError(tr(u'Выберите тип для лотка №{}.', u'Select the type for tray #{}.').format(index+1))

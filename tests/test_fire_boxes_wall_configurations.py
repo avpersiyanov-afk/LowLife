@@ -66,6 +66,6 @@ def test_configuration_survives_save_and_note(tmp_path,monkeypatch,configuration
     settings.update(box_type_uid='example',wall_configuration=configuration)
     cfg.save(settings)
     loaded = cfg.load()
-    assert loaded == settings
+    assert loaded == cfg.normalize(settings)
     assert phrase in core.description(loaded)
     assert 'EI 180' in core.description(loaded)

@@ -85,7 +85,7 @@ def test_top_setting_roundtrip_with_zero(tmp_path,monkeypatch):
     settings = cfg.defaults()
     settings.update(box_type_uid='example',top_clearance_mm=0)
     cfg.save(settings)
-    assert cfg.load() == settings
+    assert cfg.load() == cfg.normalize(settings)
 
 
 @pytest.mark.parametrize('product,rating', [('OSK',240)])

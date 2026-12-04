@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Fire enclosure sizing and cross-section geometry, without Revit.
 
-OSK values reproduce 2fpro.com/d3dcont/calc-osk.js.  FIREBOX wall and service
+OSK-90/180/240 values reproduce 2fpro.com/d3dcont/calc-osk.js; OSK-150 uses
+the attached A5-OSK150 and explicit project gaps. FIREBOX wall and service
 clearances follow the attached A7-ФБ technical solutions.  OSK values are
 TOTAL allowances, not panel thicknesses; project clearances are kept separate
 from the manufacturer's and ATR dimensions.
@@ -19,11 +20,11 @@ from lowlife.i18n import tr
 # FIREBOX panel.  The model envelope therefore adds it twice in each closed
 # direction.
 FIREBOX_WALLS = {90: 50, 150: 75, 180: 90, 240: 120}
-# A7-ФБ, sheet 5: clearance above the highest communication needed to remove
-# the lid.  These are minimum values; a project may request a larger gap.
+# A7-ФБ, sheet 5: external H1 clearance above the lid for its removal.
+# These are reference minimum values; a project may request a larger gap.
 FIREBOX_TOP_CLEARANCES = {90: 150, 150: 175, 180: 190, 240: 220}
-# A7-ФБ, sheet 5: the recommended clear distance below the tray to the
-# supporting crossbar.
+# A7-ФБ, sheet 5: lower suspension assembly / rod projection below the box.
+# The crossbar supports the box directly; this is not an air gap above it.
 FIREBOX_BOTTOM_CLEARANCE = 60.0
 # OSK-150: A5-OSK150 sheets 2-4,9. Width = 2*(35+65), where
 # 65 mm is the starred project side clearance on sheet 9. Height =
@@ -80,21 +81,28 @@ def firebox_top_clearance(rating, requested=None):
         return minimum
     value = number(requested)
     if value < minimum:
-        raise ValueError(tr(u'Для FIREBOX оставьте над лотком не менее {} мм по АТР.',
-                            u'Leave at least {} mm above the tray for FIREBOX per the ATR.').format(minimum))
+        raise ValueError(tr(u'Для FIREBOX оставьте над крышкой не менее {} мм по АТР.',
+                            u'Leave at least {} mm above the lid for FIREBOX per the ATR.').format(minimum))
     return value
 
 
 def layout(settings):
     configuration = wall_configuration(settings)
-    rows = settings.get('trays') or []
+    cable_space = (settings['product'] == 'FIREBOX' and
+                   (settings.get('firebox_width_mm') is not None or
+                    settings.get('firebox_height_mm') is not None))
+    # A virtual sizing rectangle reuses the section geometry, without tray
+    # types or lane spacing. Legacy metadata still uses its saved envelope.
+    rows = ([dict(width_mm=settings.get('firebox_width_mm'),
+                  height_mm=settings.get('firebox_height_mm'))] if cable_space
+            else settings.get('trays') or [])
     if not rows or len(rows) > 32:
         raise ValueError(tr(u'Укажите от 1 до 32 лотков.', u'Specify 1 to 32 trays.'))
-    direction = settings.get('arrangement', 'vertical')
+    direction = 'horizontal' if cable_space else settings.get('arrangement', 'vertical')
     if direction not in ('vertical', 'horizontal'):
         raise ValueError(tr(u'Выберите расположение лотков.', u'Select a tray arrangement.'))
-    gap = number(settings.get('gap_mm', 100))
-    clearance = number(settings.get('clearance_mm', 0))
+    gap = 0.0 if cable_space else number(settings.get('gap_mm', 100))
+    clearance = 0.0 if cable_space else number(settings.get('clearance_mm', 0))
     sizes = [(number(r['width_mm'], positive=True), number(r['height_mm'], positive=True)) for r in rows]
     if direction == 'vertical':
         width = max(w for w, h in sizes)
@@ -107,7 +115,8 @@ def layout(settings):
         x = cursor + w / 2 - width / 2 if direction == 'horizontal' else 0
         z = cursor + h / 2 - height / 2 if direction == 'vertical' else (h - height) / 2
         placements.append(dict(index=index, x=x, z=z, width=w, height=h,
-                               tray_type_uid=rows[index].get('tray_type_uid') or settings.get('tray_type_uid', '')))
+                               tray_type_uid=('' if cable_space else
+                                              rows[index].get('tray_type_uid') or settings.get('tray_type_uid', ''))))
         cursor += (w if direction == 'horizontal' else h) + gap
     inner_w, inner_h = width + 2 * clearance, height + 2 * clearance
     dw, dh = allowances(settings['product'], int(settings['rating']))
@@ -179,7 +188,8 @@ def layout(settings):
         section['firebox_bottom_clearance'] = firebox_bottom
         section['firebox_top_clearance'] = firebox_top
     section['side_clear'] = (section['cavity_width'] - width)/2
-    section['rod_to_tray'] = section['side_clear'] - number(settings.get('rod_inset_mm', 25), positive=True)
+    section['rod_to_tray'] = (0.0 if settings['product'] == 'FIREBOX' else
+                              section['side_clear'] - number(settings.get('rod_inset_mm', 25), positive=True))
     if section['top_clear'] < -0.001:
         raise ValueError(tr(u'Лотки выходят за крышку короба: уменьшите нижний отступ.',
                             u'Trays exceed the enclosure lid: reduce the bottom clearance.'))
@@ -215,7 +225,7 @@ def mounting_section(settings, section=None):
     supported = settings['product'] == 'OSK' and int(settings['rating']) in OSK_PANELS
     result = dict(section, rods=[], crossbars=[], middle_rod_required=False,
                   middle_rod_missing=False, mounting_supported=supported,
-                  ceiling_gap=0.0 if section['wall_configuration'] == 'no_top' else number(settings.get('ceiling_gap_mm', 200)))
+                  ceiling_gap=0.0 if not supported or section['wall_configuration'] == 'no_top' else number(settings.get('ceiling_gap_mm', 200)))
     if not supported:
         return result
     if settings['arrangement'] == 'vertical' and len(section['trays']) > 1 and number(settings.get('gap_mm', 100)) < 30:
@@ -265,8 +275,12 @@ def fits(actual_width, actual_height, settings, tolerance=0.5):
 
 def description(settings):
     """Model data, deliberately independent of interface language."""
+    section = layout(settings)
+    if settings['product'] == 'FIREBOX':
+        return u'FIREBOX; EI {}; пространство для кабельных линий: {:g}×{:g} мм'.format(
+            settings['rating'], float(section['cavity_width']), float(section['cavity_height']))
     groups = OrderedDict()
-    for row in layout(settings)['trays']:
+    for row in section['trays']:
         key = u'{:g}\u00d7{:g}'.format(float(row['width']), float(row['height']))
         groups[key] = groups.get(key, 0) + 1
     sizes = u'; '.join(u'{} \u0448\u0442. {} \u043c\u043c'.format(n, size) for size, n in groups.items())

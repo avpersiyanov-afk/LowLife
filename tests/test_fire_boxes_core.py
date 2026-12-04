@@ -50,6 +50,45 @@ def test_legacy_firebox_metadata_keeps_original_envelope_for_contents():
     assert (section['width'], section['height']) == (780, 380)
 
 
+@pytest.mark.parametrize('rating,wall', [(90,50),(150,75),(180,90),(240,120)])
+def test_firebox_sizes_one_cable_space_independently_of_osk_trays(rating,wall):
+    values = cfg.defaults()
+    values.update(product='FIREBOX',rating=rating,
+                  firebox_width_mm=600,firebox_height_mm=200,
+                  trays=[],gap_mm='invalid',arrangement='invalid',clearance_mm=50,
+                  rod_inset_mm='invalid',ceiling_gap_mm='invalid',tray_type_uid='old-tray')
+    section = core.mounting_section(values)
+    assert (section['cavity_width'],section['cavity_height']) == (600,200)
+    assert (section['width'],section['height']) == (600+2*wall,200+2*wall)
+    assert len(section['trays']) == 1  # Internal sizing rectangle, never a physical tray.
+    assert section['trays'][0]['tray_type_uid'] == ''
+    assert u'пространство для кабельных линий: 600×200 мм' in core.description(values)
+    assert u'лотки:' not in core.description(values)
+
+
+def test_legacy_firebox_space_migration_keeps_envelope_and_osk_rows():
+    values = cfg.defaults()
+    values.update(product='FIREBOX',arrangement='horizontal',clearance_mm=20,gap_mm=80,
+                  trays=[dict(width_mm=300,height_mm=100,tray_type_uid='tray-a'),
+                         dict(width_mm=200,height_mm=50,tray_type_uid='tray-b')])
+    before = core.layout(values)
+    migrated = cfg.normalize(values)
+    assert (migrated['firebox_width_mm'],migrated['firebox_height_mm']) == (620,140)
+    after = core.layout(migrated)
+    assert (after['width'],after['height']) == (before['width'],before['height'])
+    assert migrated['trays'] == values['trays']
+    assert cfg.normalize(migrated) == migrated
+
+
+@pytest.mark.parametrize('key', ['firebox_width_mm','firebox_height_mm'])
+@pytest.mark.parametrize('value', [0,-1,'nan','bad'])
+def test_firebox_space_requires_positive_finite_dimensions(key,value):
+    values = cfg.normalize(dict(product='FIREBOX'))
+    values[key] = value
+    with pytest.raises(ValueError):
+        core.layout(values)
+
+
 def test_osk150_uses_its_atr_and_project_clearances_not_firebox_rules():
     assert core.ratings('OSK') == [90, 150, 180, 240]
     assert core.allowances('OSK', 150) == (200, 250)
@@ -140,7 +179,7 @@ def test_settings_roundtrip_and_no_project_parameter_names(tmp_path, monkeypatch
     assert values['inside_flag_param'] == values['enclosure_note_param'] == ''
     values['box_type_uid'] = 'example-type-uid'
     cfg.save(values)
-    assert cfg.load() == values
+    assert cfg.load() == cfg.normalize(values)
 
 
 def test_rolled_enclosure_cannot_hide_out_of_bounds_tray():
