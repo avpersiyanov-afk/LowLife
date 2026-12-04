@@ -5,7 +5,7 @@ import pytest
 from lowlife import fire_boxes_core as core, fire_boxes_settings as cfg
 
 
-@pytest.mark.parametrize('rating,wall', [(90,25), (180,70)])
+@pytest.mark.parametrize('rating,wall', [(90,25), (150,35), (180,70)])
 @pytest.mark.parametrize('configuration,dx,dz,dw,dh', [
     ('no_top',0,0.5,0,1), ('no_left',-0.5,0,1,0), ('no_right',0.5,0,1,0)])
 def test_open_osk_reduces_external_envelope_and_keeps_clear_interior(rating,wall,configuration,dx,dz,dw,dh):

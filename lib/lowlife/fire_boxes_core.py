@@ -25,9 +25,19 @@ FIREBOX_TOP_CLEARANCES = {90: 150, 150: 175, 180: 190, 240: 220}
 # A7-ФБ, sheet 5: the recommended clear distance below the tray to the
 # supporting crossbar.
 FIREBOX_BOTTOM_CLEARANCE = 60.0
-OSK_ALLOWANCES = {90: (260, 290), 180: (280, 290), 240: (310, 270)}
-# Attached ATR A2-OSK90 sheets 2-4,10; A1-OSK180 sheets 2-3,8.
-OSK_PANELS = {90: 25.0, 180: 70.0}
+# OSK-150: A5-OSK150 sheets 2-4,9. Width = 2*(35+65), where
+# 65 mm is the starred project side clearance on sheet 9. Height =
+# 2*35 + 80 (50 mm floor frame + 30 mm crossbar) + 100 mm project headroom.
+# Unlike the other ratings, these are NOT online-calculator allowances.
+OSK_ALLOWANCES = {90: (260, 290), 150: (200, 250), 180: (280, 290), 240: (310, 270)}
+# Attached ATR A2-OSK90 sheets 2-4,10; A5-OSK150 sheets 2-4,9;
+# A1-OSK180 sheets 2-3,8. OSK-150 has two layers: 25 + 10 mm.
+OSK_PANELS = {90: 25.0, 150: 35.0, 180: 70.0}
+OSK_MOUNTING = {
+    90: dict(bottom=80.0, minimum_bottom=80.0, profile=50.0, rod_threshold=1200, sheet=10),
+    150: dict(bottom=80.0, minimum_bottom=80.0, profile=50.0, rod_threshold=1200, sheet=9),
+    180: dict(bottom=50.0, minimum_bottom=30.0, profile=0.0, rod_threshold=1500, sheet=8),
+}
 WALL_CONFIGURATIONS = ('closed', 'no_top', 'no_left', 'no_right')
 
 
@@ -36,8 +46,8 @@ def wall_configuration(settings):
     if configuration not in WALL_CONFIGURATIONS:
         raise ValueError(tr(u'Неизвестная конфигурация стенок короба.', u'Unknown enclosure wall configuration.'))
     if configuration != 'closed' and (settings['product'] != 'OSK' or int(settings['rating']) not in OSK_PANELS):
-        raise ValueError(tr(u'Трёхсторонние конфигурации доступны для ОСК-90 и ОСК-180.',
-                            u'Three-sided configurations are available for OSK-90 and OSK-180.'))
+        raise ValueError(tr(u'Трёхсторонние конфигурации доступны для ОСК-90, ОСК-150 и ОСК-180.',
+                            u'Three-sided configurations are available for OSK-90, OSK-150 and OSK-180.'))
     return configuration
 
 
@@ -128,10 +138,11 @@ def layout(settings):
     section['cavity_width'] = section['width'] - 2*wall if wall is not None else inner_w
     section['cavity_height'] = section['height'] - 2*wall if wall is not None else inner_h
     if settings['product'] == 'OSK' and wall is not None and 'support_bottom_mm' in settings:
+        mounting = OSK_MOUNTING[int(settings['rating'])]
         bottom = number(settings['support_bottom_mm'])
         if bottom == 0:
-            bottom = 80.0 if int(settings['rating']) == 90 else 50.0
-        minimum = 80.0 if int(settings['rating']) == 90 else 30.0
+            bottom = mounting['bottom']
+        minimum = mounting['minimum_bottom']
         if bottom < minimum:
             raise ValueError(tr(u'Под лотком нужно место для траверсы и каркаса: не менее {} мм.',
                                 u'Allow at least {} mm below the tray for the crossbar and frame.').format(minimum))
@@ -226,7 +237,8 @@ def mounting_section(settings, section=None):
         raise ValueError(tr(u'Шпилька пересекает лоток: измените отступ шпильки или компоновку.',
                             u'A rod intersects a tray: change the rod inset or layout.'))
     rods = [left, right]
-    threshold = 1200 if int(settings['rating']) == 90 else 1500
+    mounting = OSK_MOUNTING[int(settings['rating'])]
+    threshold = mounting['rod_threshold']
     if section['width'] > threshold:
         result['middle_rod_required'] = True
         candidates = [section['cavity_x']]
@@ -239,9 +251,9 @@ def mounting_section(settings, section=None):
             result['middle_rod_missing'] = True
     result['rods'] = sorted(rods)
     result['crossbars'] = sorted(set(r['z']-r['height']/2 for r in section['trays']))
-    result['profile_height'] = 50.0 if int(settings['rating']) == 90 else 0.0
+    result['profile_height'] = mounting['profile']
     result['crossbar_height'] = 30.0
-    result['source_sheet'] = 10 if int(settings['rating']) == 90 else 8
+    result['source_sheet'] = mounting['sheet']
     result['rod_inset'] = inset
     return result
 

@@ -5,7 +5,7 @@ import pytest
 from lowlife import fire_boxes_core as core, fire_boxes_settings as cfg
 
 
-@pytest.mark.parametrize('rating,wall,bottom', [(90,25,80), (180,70,50)])
+@pytest.mark.parametrize('rating,wall,bottom', [(90,25,80), (150,35,80), (180,70,50)])
 @pytest.mark.parametrize('configuration', core.WALL_CONFIGURATIONS)
 @pytest.mark.parametrize('arrangement,group_height', [('vertical',250), ('horizontal',100)])
 @pytest.mark.parametrize('top', [0,50,150])
