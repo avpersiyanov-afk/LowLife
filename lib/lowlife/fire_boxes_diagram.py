@@ -22,11 +22,14 @@ def draw(canvas, settings, section=None, editors=None):
     for editor in editors.values():
         editor.Visibility = Visibility.Visible if supported else Visibility.Collapsed
     gap = section['ceiling_gap'] if supported else 0
-    external_clearance = max(section.get('firebox_top_clearance', 0),
-                             section.get('firebox_bottom_clearance', 0))
-    scale = min(390.0/section['width'],
-                350.0/(section['height']+gap+60+external_clearance))
-    cx, cy = 300.0, 360.0
+    top_mount = section.get('firebox_top_clearance', 0)
+    bottom_mount = section.get('firebox_bottom_clearance', 0)
+    # Reserve space for independent dimension chains below the enclosure and
+    # include the external FIREBOX clearances in the visible physical extent.
+    scale = min(340.0/section['width'],
+                300.0/(section['height']+gap+top_mount+bottom_mount+60))
+    cx = 300.0
+    cy = 100.0 + (section['height']/2+gap+top_mount)*scale
     w, h = section['width'], section['height']
     cw, ch = section['cavity_width'], section['cavity_height']
     ix, iz = section['cavity_x'], section['cavity_z']
@@ -66,14 +69,14 @@ def draw(canvas, settings, section=None, editors=None):
         Canvas.SetTop(item,y)
         canvas.Children.Add(item)
 
-    def horizontal(x1,x2,y,label,extension_y=None):
+    def horizontal(x1,x2,y,label,extension_y=None,label_offset=4):
         if extension_y is not None:
             for x in (x1,x2):
                 line_px(x,extension_y,x,y+5,Brushes.LightGray)
         line_px(x1,y,x2,y)
         for x in (x1,x2):
             line_px(x-4,y+4,x+4,y-4)
-        text((x1+x2)/2,y+4,label,center=True,size=13)
+        text((x1+x2)/2,y+label_offset,label,center=True,size=13)
 
     def vertical(x,y1,y2,label,extension_x=None):
         if extension_x is not None:
@@ -115,25 +118,30 @@ def draw(canvas, settings, section=None, editors=None):
                 line_px(x,y,outer_x,y+20,Brushes.LightGray)
     rectangle(ix,iz,cw,ch,Brushes.Gray,Brushes.WhiteSmoke)
 
+    if supported:
+        # Slab thickness and anchor embedment are symbolic.
+        support_width = w
+        slab_z = h/2+gap
+        slab_y = Y(slab_z)
+        line_px(X(-support_width/2)-25,slab_y,X(support_width/2)+25,slab_y,Brushes.DimGray,2)
+        line_px(X(-support_width/2)-25,slab_y-20,X(support_width/2)+25,slab_y-20,Brushes.DimGray)
+        for x in range(int(X(-support_width/2)-25),int(X(support_width/2)+25),12):
+            line_px(x,slab_y,x+12,slab_y-20,Brushes.LightGray)
+        text(cx,slab_y-42,tr(u'Перекрытие (условно)',u'Slab (symbolic)'),center=True)
+
     if settings['product'] == 'FIREBOX':
         rectangle(0,0,cw,ch,Brushes.SteelBlue,Brushes.LightBlue)
         # A7-ФБ, sheet 5: mounting clearances are outside the physical box.
         top_mount = section.get('firebox_top_clearance', section['top_clear'])
         bottom_mount = section.get('firebox_bottom_clearance', section['bottom_clear'])
-        vertical(X(w/2)+40,Y(h/2+top_mount),Y(h/2),fmt(top_mount))
-        vertical(X(w/2)+40,Y(-h/2),Y(-h/2-bottom_mount),fmt(bottom_mount))
+        vertical(X(w/2)+40,Y(h/2+top_mount),Y(h/2),fmt(top_mount),X(w/2))
+        vertical(X(w/2)+40,Y(-h/2),Y(-h/2-bottom_mount),fmt(bottom_mount),X(w/2))
         text(560,110,tr(u'Зазор H1 по АТР: {} мм',u'ATR H1 above: {} mm').format(fmt(top_mount)),size=13)
-        text(560,132,tr(u'Низ до опоры: {} мм',u'Bottom mounting gap: {} mm').format(fmt(bottom_mount)),size=13)
-        text(cx,cy-10,tr(u'Пространство для кабелей',u'Cable space'),center=True)
+        text(560,132,tr(u'Нижний узел подвеса: {} мм',u'Lower suspension assembly: {} mm').format(fmt(bottom_mount)),size=13)
+        text(560,155,tr(u'Пространство для кабелей',u'Cable space'),size=13)
+        text(cx,cy-8,tr(u'Кабельные линии',u'Cable lines'),center=True)
     else:
         if supported:
-            slab_y = Y(h/2+gap)
-            # Slab fragment and anchor embedment are symbols; no slab thickness is inferred.
-            line_px(X(-w/2)-25,slab_y,X(w/2)+25,slab_y,Brushes.DimGray,2)
-            line_px(X(-w/2)-25,slab_y-20,X(w/2)+25,slab_y-20,Brushes.DimGray)
-            for x in range(int(X(-w/2)-25),int(X(w/2)+25),12):
-                line_px(x,slab_y,x+12,slab_y-20,Brushes.LightGray)
-            text(cx,slab_y-42,tr(u'Перекрытие (условно)',u'Slab (symbolic)'),center=True)
             profile = section['profile_height']
             if profile:
                 rectangle(ix,iz-ch/2+profile/2,cw,profile,Brushes.Gray,Brushes.Gainsboro)
@@ -160,6 +168,8 @@ def draw(canvas, settings, section=None, editors=None):
             if not editors:
                 text(560,250,tr(u'Стенка → шпилька: {} *',u'Wall → rod: {} *').format(fmt(section['rod_inset'])),size=12)
                 text(560,271,tr(u'Шпилька → лоток: {}',u'Rod → tray: {}').format(fmt(section['rod_to_tray'])),size=12)
+    # OSK contains trays; FIREBOX is one undivided cable space.
+    if settings['product'] != 'FIREBOX':
         for row in section['trays']:
             left,right = row['x']-row['width']/2,row['x']+row['width']/2
             bottom,top = row['z']-row['height']/2,row['z']+row['height']/2
@@ -179,29 +189,63 @@ def draw(canvas, settings, section=None, editors=None):
             ordered = sorted(section['trays'],key=lambda row: row['x'])
             for left,right in zip(ordered,ordered[1:]):
                 a,b = left['x']+left['width']/2,right['x']-right['width']/2
-                horizontal(X(a),X(b),Y(section['tray_bottom'])-18,fmt(b-a))
-        # Physical clearances around the complete tray group.
+                horizontal(X(a),X(b),Y(-h/2)+48,fmt(b-a),Y(section['tray_bottom']))
+        # Physical clearances around the complete tray/cable group.
         vertical(X(w/2)+40,Y(iz+ch/2),Y(section['tray_top']),fmt(section['top_clear']))
         vertical(X(w/2)+40,Y(section['tray_bottom']),Y(iz-ch/2),fmt(section['bottom_clear']))
-        if section['middle_rod_missing']:
-            text(25,590,tr(u'Нужен проект дополнительной подвески: шпилька пересекает лотки.',
-                            u'Extra suspension must be designed: a central rod intersects trays.'),brush=Brushes.Firebrick,size=13)
+    if section['middle_rod_missing']:
+        text(25,590,tr(u'Нужен проект дополнительной подвески: шпилька пересекает лотки.',
+                        u'Extra suspension must be designed: a central rod intersects trays.'),brush=Brushes.Firebrick,size=13)
 
+    floor_y = Y(-h/2)
+    inner_left, inner_right = ix-cw/2, ix+cw/2
+    inner_bottom, inner_top = iz-ch/2, iz+ch/2
+    tray_left = min(row['x']-row['width']/2 for row in section['trays'])
+    tray_right = max(row['x']+row['width']/2 for row in section['trays'])
+    # Width in the clear and both side panels share one dimension chain.
+    horizontal(X(inner_left),X(inner_right),floor_y+22,fmt(cw),floor_y)
     if section['wall'] is not None:
-        # Dimension an existing side panel between its outer and inner faces.
-        # Keep a separate dimension row above the overall width. For the
-        # no-left configuration use the remaining right panel instead.
-        if configuration == 'no_left':
-            outer_x, inner_x = w/2, ix+cw/2
+        if configuration != 'no_left':
+            horizontal(X(-w/2),X(inner_left),floor_y+22,fmt(section['wall']),floor_y)
+        if configuration != 'no_right':
+            horizontal(X(inner_right),X(w/2),floor_y+22,fmt(section['wall']),floor_y)
+        if configuration != 'no_top':
+            vertical(X(-w/2)-24,Y(h/2),Y(inner_top),fmt(section['wall']),X(inner_left))
+        vertical(X(-w/2)-24,Y(inner_bottom),Y(-h/2),fmt(section['wall']),X(inner_left))
+    vertical(X(-w/2)-48,Y(inner_top),Y(inner_bottom),fmt(ch),X(inner_left))
+    vertical(X(-w/2)-74,Y(h/2),Y(-h/2),fmt(h),X(-w/2))
+    if settings['product'] != 'FIREBOX':
+        # Side clearances, including the two independent distances on each side
+        # of an OSK group: inner wall -> rod axis -> tray envelope.
+        if supported:
+            left_rod, right_rod = section['rods'][0], section['rods'][-1]
+            side_spans = [(inner_left,left_rod,-18),(left_rod,tray_left,4),
+                          (tray_right,right_rod,4),(right_rod,inner_right,-18)]
         else:
-            outer_x, inner_x = -w/2, ix-cw/2
-        horizontal(X(min(outer_x,inner_x)),X(max(outer_x,inner_x)),
-                   Y(-h/2)+16,fmt(section['wall']),Y(-h/2))
-
-    horizontal(X(-w/2),X(w/2),Y(-h/2)+40,fmt(w),Y(-h/2))
-    vertical(X(-w/2)-40,Y(h/2),Y(-h/2),fmt(h),X(-w/2))
+            side_spans = [(inner_left,tray_left,4),(tray_right,inner_right,4)]
+        for start,end,label_offset in side_spans:
+            horizontal(X(start),X(end),floor_y+72,fmt(end-start),floor_y,label_offset)
+        horizontal(X(tray_left),X(tray_right),floor_y+72,fmt(tray_right-tray_left),floor_y)
+    horizontal(X(-w/2),X(w/2),floor_y+(58 if settings['product']=='FIREBOX' else 100),fmt(w),floor_y)
     if supported:
-        horizontal(X(section['rods'][0]),X(section['rods'][-1]),Y(-h/2)+77,
-                   tr(u'Между осями шпилек: {}',u'Rod axes: {}').format(fmt(section['rods'][-1]-section['rods'][0])))
+        rods = section['rods']
+        if len(rods) > 2:
+            for a,b in zip(rods,rods[1:]):
+                horizontal(X(a),X(b),floor_y+128,fmt(b-a),floor_y)
+        horizontal(X(rods[0]),X(rods[-1]),floor_y+(156 if len(rods)>2 else 128),
+                   tr(u'Между осями шпилек: {}',u'Rod axes: {}').format(fmt(rods[-1]-rods[0])),floor_y)
+        for z in section['crossbars']:
+            vertical(X(w/2)+64,Y(z),Y(z-section['crossbar_height']),
+                     fmt(section['crossbar_height']),X(rods[-1]+10))
+        profile = section['profile_height']
+        if profile:
+            vertical(X(w/2)+88,Y(inner_bottom+profile),Y(inner_bottom),fmt(profile),X(inner_right))
+        free_bottom = min(section['crossbars'])-section['crossbar_height']-inner_bottom-profile
+        if free_bottom > 0.001:
+            vertical(X(w/2)+88,Y(inner_bottom+profile+free_bottom),Y(inner_bottom+profile),
+                     fmt(free_bottom),X(inner_right))
+        text(560,500,tr(u'Длина траверсы: {} мм',u'Crossbar length: {} mm').format(fmt(rods[-1]-rods[0]+20)),size=12)
+        text(560,522,tr(u'Под траверсой над каркасом: {} мм',u'Below crossbar above frame: {} mm').format(fmt(free_bottom)),size=12)
+    if supported:
         text(25,618,tr(u'* Проектные размеры. Шпильки и траверсы показаны на разрезе.',
                       u'* Project inputs. Rods and crossbars are shown in section.'),size=13)

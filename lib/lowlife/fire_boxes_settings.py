@@ -18,16 +18,32 @@ def defaults():
                 wall_configuration='closed',
                 rod_to_tray_mm=None,
                 top_clearance_mm=None,
+                firebox_width_mm=None, firebox_height_mm=None,
                 trays=[dict(width_mm=300.0, height_mm=100.0, tray_type_uid='')])
 
 
 def normalize(values):
-    """Migrate the old single tray type without replacing explicit row types."""
+    """Migrate tray types and the legacy FIREBOX sizing envelope."""
     result = defaults()
     result.update(copy.deepcopy(values))
     for row in result['trays']:
         if not row.get('tray_type_uid'):
             row['tray_type_uid'] = result.get('tray_type_uid', '')
+    if result.get('firebox_width_mm') is None or result.get('firebox_height_mm') is None:
+        legacy = dict(result, product='FIREBOX', wall_configuration='closed',
+                      firebox_width_mm=None, firebox_height_mm=None,
+                      _legacy_firebox_geometry=True)
+        # Preserve the old bounding space (including its saved clearance).
+        # Invalid old row data must remain editable in the settings window.
+        try:
+            section = core.layout(legacy)
+            width, height = section['cavity_width'], section['cavity_height']
+        except (ValueError, TypeError, KeyError):
+            width, height = 300.0, 100.0
+        if result.get('firebox_width_mm') is None:
+            result['firebox_width_mm'] = width
+        if result.get('firebox_height_mm') is None:
+            result['firebox_height_mm'] = height
     return result
 
 
@@ -48,5 +64,5 @@ def validate(values):
 
 def save(values):
     validate(values)
-    if not STORE.write(values):
+    if not STORE.write(normalize(values)):
         raise IOError(tr(u'Не удалось сохранить настройки короба.', u'Could not save enclosure settings.'))
