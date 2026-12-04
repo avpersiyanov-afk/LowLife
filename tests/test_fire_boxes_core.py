@@ -50,9 +50,12 @@ def test_legacy_firebox_metadata_keeps_original_envelope_for_contents():
     assert (section['width'], section['height']) == (780, 380)
 
 
-def test_osks_150_minutes_cannot_use_firebox_rule():
+def test_osk150_uses_its_atr_and_project_clearances_not_firebox_rules():
+    assert core.ratings('OSK') == [90, 150, 180, 240]
+    assert core.allowances('OSK', 150) == (200, 250)
+    assert core.allowances('FIREBOX', 150) == (150, 150)
     with pytest.raises(ValueError):
-        core.allowances('OSK', 150)
+        core.allowances('OSK', 120)
     with pytest.raises(ValueError):
         core.allowances('other', 90)
 
@@ -129,9 +132,11 @@ def test_cross_section_axes_are_orthonormal(end):
     assert core.dot(up, up) == pytest.approx(1)
 
 
-def test_settings_roundtrip_and_no_project_parameter_names(tmp_path, monkeypatch):
+@pytest.mark.parametrize('rating', [150, 180])
+def test_settings_roundtrip_and_no_project_parameter_names(tmp_path, monkeypatch, rating):
     monkeypatch.setenv('APPDATA', str(tmp_path))
     values = cfg.defaults()
+    values['rating'] = rating
     assert values['inside_flag_param'] == values['enclosure_note_param'] == ''
     values['box_type_uid'] = 'example-type-uid'
     cfg.save(values)
@@ -179,7 +184,7 @@ def test_mixed_type_ids_survive_layout_and_storage(tmp_path,monkeypatch):
     assert [r['tray_type_uid'] for r in core.layout(loaded)['trays']] == ['perforated','ladder']
 
 
-@pytest.mark.parametrize('rating,wall,bottom,top',[(90,25,80,160),(180,70,50,100)])
+@pytest.mark.parametrize('rating,wall,bottom,top',[(90,25,80,160),(150,35,80,100),(180,70,50,100)])
 def test_physical_panels_and_mounting_clearances(rating,wall,bottom,top):
     values = cfg.defaults()
     values['rating'] = rating
@@ -191,6 +196,32 @@ def test_physical_panels_and_mounting_clearances(rating,wall,bottom,top):
     assert section['top_clear'] == top
     assert section['trays'][0]['z']-section['trays'][0]['height']/2 == -section['height']/2+wall+bottom
     assert len(section['rods']) == 2
+
+
+def test_osk150_atr_section_and_additional_rod_threshold():
+    values = cfg.defaults()
+    values.update(rating=150, trays=[dict(width_mm=600,height_mm=200)])
+    section = core.mounting_section(values)
+    assert (section['width'], section['height']) == (800, 450)
+    assert section['side_clear'] == 65
+    assert section['profile_height'] == 50
+    assert section['crossbar_height'] == 30
+    assert section['source_sheet'] == 9
+    assert 'EI 150' in core.description(values)
+    values.update(arrangement='horizontal', gap_mm=100,
+                  trays=[dict(width_mm=450,height_mm=100)] * 2)
+    assert not core.mounting_section(values)['middle_rod_required']  # Exactly 1200 mm.
+    values['trays'] = [dict(width_mm=451,height_mm=100)] * 2
+    wide = core.mounting_section(values)
+    assert wide['middle_rod_required'] and not wide['middle_rod_missing']
+    assert len(wide['rods']) == 3
+
+
+def test_osk150_floor_frame_cannot_overlap_crossbar_or_tray():
+    values = cfg.defaults()
+    values.update(rating=150, support_bottom_mm=79)
+    with pytest.raises(ValueError):
+        core.mounting_section(values)
 
 
 def test_legacy_box_metadata_keeps_original_centered_offsets():

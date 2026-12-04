@@ -95,7 +95,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
                 editor_panel.Children.Add(box)
             self.boxes['rod_inset_mm'] = self.diagram_editors['rod_inset_mm']
             reset_spacing = Button()
-            reset_spacing.Content = tr(u'По калькулятору 2Ф', u'Use 2F calculator')
+            reset_spacing.Content = tr(u'Автоматические размеры', u'Automatic dimensions')
             reset_spacing.HorizontalAlignment = HorizontalAlignment.Left
             reset_spacing.Margin = Thickness(0, 16, 0, 8)
             reset_spacing.Click += self.reset_spacing
@@ -295,7 +295,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
         def top_clearance_supported(self):
             product = unicode(self.product.SelectedItem)
             rating = self.rating.SelectedItem
-            return product == 'FIREBOX' or (product == 'OSK' and rating in (90, 180))
+            return product == 'FIREBOX' or (product == 'OSK' and rating in core.OSK_PANELS)
 
         def product_changed(self, sender, event):
             selected = self.rating.SelectedItem
@@ -306,10 +306,10 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
             self.refresh(None, None)
 
         def update_wall_controls(self):
-            supported = unicode(self.product.SelectedItem) == 'OSK' and self.rating.SelectedItem in (90, 180)
+            supported = unicode(self.product.SelectedItem) == 'OSK' and self.rating.SelectedItem in core.OSK_PANELS
             self.wall_configuration.IsEnabled = supported
-            self.wall_configuration.ToolTip = tr(u'Трёхсторонние конфигурации ОСК-90/180 по АТР. Слева и справа — как на разрезе.',
-                                                 u'Three-sided OSK-90/180 configurations from the ATR. Left and right follow the preview.')
+            self.wall_configuration.ToolTip = tr(u'Трёхсторонние конфигурации ОСК-90/150/180 по АТР. Слева и справа — как на разрезе.',
+                                                 u'Three-sided OSK-90/150/180 configurations from the ATR. Left and right follow the preview.')
             if not supported:
                 self.wall_configuration.SelectedIndex = 0
             top_supported = self.top_clearance_supported()
@@ -319,6 +319,10 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
                 self.boxes['top_clearance_mm'].ToolTip = tr(
                     u'FIREBOX: минимум {} мм над верхним лотком по АТР. Пусто — минимум; можно указать больший зазор.',
                     u'FIREBOX: at least {} mm above the top tray per the ATR. Blank uses the minimum; a larger gap is allowed.').format(minimum)
+            elif self.rating.SelectedItem == 150:
+                self.boxes['top_clearance_mm'].ToolTip = tr(
+                    u'ОСК-150: пусто — проектный зазор 100 мм. АТР не задаёт верхний внутренний зазор. Число, включая 0, пересчитывает высоту, сохраняя нижний отступ.',
+                    u'OSK-150: blank uses a 100 mm project gap. The ATR does not specify internal headroom. A number, including 0, recalculates height while preserving the bottom clearance.')
             else:
                 self.boxes['top_clearance_mm'].ToolTip = tr(
                     u'Для ОСК-90/180. Пусто — прежняя высота по калькулятору 2Ф. Число, включая 0, задаёт зазор до крышки или перекрытия и пересчитывает высоту, сохраняя нижний отступ.',
@@ -431,7 +435,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
             if doc.IsWorkshared:
                 for key, box in self.workset_boxes.items():
                     values[key] = unicode(box.SelectedItem) if box.SelectedIndex > 0 else ''
-            spacing_supported = values['product'] == 'OSK' and values['rating'] in (90, 180)
+            spacing_supported = values['product'] == 'OSK' and values['rating'] in core.OSK_PANELS
             for key, box in self.boxes.items():
                 if key == 'rod_inset_mm' and not spacing_supported:
                     continue
@@ -478,7 +482,7 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
         def refresh(self, sender, event):
             if self.loading:
                 return
-            spacing_supported = unicode(self.product.SelectedItem) == 'OSK' and self.rating.SelectedItem in (90, 180)
+            spacing_supported = unicode(self.product.SelectedItem) == 'OSK' and self.rating.SelectedItem in core.OSK_PANELS
             for editor in self.diagram_editors.values():
                 editor.Visibility = Visibility.Visible if spacing_supported else Visibility.Collapsed
             try:
@@ -505,9 +509,13 @@ def show(doc, values=None, preview_path=None, preview_tab=1):
                               u'OSK: tray positions and dimensions match model placement.\n'))
                 self.explanation.Text = caption + tr(
                     u'Для FIREBOX используются толщина стенки и монтажные зазоры с листа 5 АТР; H1 зависит от огнестойкости. '
-                    u'Стенки, каркас и траверсы ОСК-90/180 — по АТР. Монтажные размеры уточняются проектом и не создаются семействами Revit.',
+                    u'Стенки, каркас и траверсы ОСК-90/150/180 — по АТР. Монтажные размеры уточняются проектом и не создаются семействами Revit.',
                     u'FIREBOX uses the panel thickness and service clearances from ATR sheet 5; H1 depends on the fire rating. '
-                    u'OSK-90/180 walls, frame and crossbars follow the ATR. Mounting details remain project inputs and are not created as Revit families.')
+                    u'OSK-90/150/180 walls, frame and crossbars follow the ATR. Mounting details remain project inputs and are not created as Revit families.')
+                if values['product'] == 'OSK' and values['rating'] == 150:
+                    self.explanation.Text += u'\n' + tr(
+                        u'ОСК-150: стенка 25 + 10 = 35 мм (А5-ОСК150). Авто: боковой зазор 65 мм со звёздочкой из АТР; низ 80 мм и верх 100 мм — проектные значения, не минимумы АТР. Размеры редактируются.',
+                        u'OSK-150: 25 + 10 = 35 mm wall (A5-OSK150). Auto: starred 65 mm side gap from the ATR; 80 mm bottom and 100 mm top gaps are project values, not ATR minima. Dimensions are editable.')
                 if section['custom_side_spacing']:
                     self.explanation.Text += u'\n' + tr(
                         u'Ширина задана размерами на схеме. Боковые расстояния применяются с двух сторон. Дополнительный запас задаёт минимальный боковой зазор.',
