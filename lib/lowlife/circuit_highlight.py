@@ -20,6 +20,7 @@ from Autodesk.Revit.DB import (
     BuiltInCategory, Color, ElementId, FilteredElementCollector, FillPatternElement,
     OverrideGraphicSettings, Transaction
 )
+from pyrevit import script
 
 from lowlife.electrical_circuits import count_electrical_connectors
 
@@ -38,13 +39,19 @@ _EXCLUDED_CATEGORY_IDS = set([
     int(BuiltInCategory.OST_GenericModel),
 ])
 
-# {(doc_key, view_id_int): set(element_id_int)} — что подсвечено этой
-# кнопкой и где; doc_key нужен, чтобы Idling-проверка (она видит только
-# АКТИВНЫЙ документ) не трогала записи других открытых документов, приняв
-# их view.Id за "вид не найден" и удалив.
-_highlighted_by_view = {}
+_HIGHLIGHT_KEY = "LowLife_CircuitHighlight_ByView"
+_IDLING_KEY = "LowLife_CircuitHighlight_Idling"
 
-_idling_installed = False
+
+def _highlighted_views():
+    """Список по документам и видам, общий для обычного клика, Shift и Idling."""
+    # pyRevit может запускать Shift-клик в отдельном движке, где импорты
+    # и глобальные переменные модуля создаются заново.
+    views = script.get_envvar(_HIGHLIGHT_KEY)
+    if views is None:
+        views = {}
+        script.set_envvar(_HIGHLIGHT_KEY, views)
+    return views
 
 
 def _doc_key(doc):
@@ -131,12 +138,8 @@ def highlight_elements_without_circuit(doc, view):
     Вызывать внутри revit.Transaction.
     """
     view_key = (_doc_key(doc), view.Id.IntegerValue)
-
-    for eid in _highlighted_by_view.pop(view_key, set()):
-        try:
-            view.SetElementOverrides(ElementId(eid), OverrideGraphicSettings())
-        except:
-            pass
+    highlighted = _highlighted_views()
+    clear_highlight(doc, view)
 
     without_circuit = collect_elements_without_circuit(doc, view)
     ogs = _build_overrides(doc)
@@ -150,7 +153,7 @@ def highlight_elements_without_circuit(doc, view):
             pass
 
     if marked_ids:
-        _highlighted_by_view[view_key] = marked_ids
+        highlighted[view_key] = marked_ids
 
     return len(marked_ids)
 
@@ -162,10 +165,11 @@ def _recheck_and_clear(doc):
     документов не трогаем: у них другая нумерация ElementId, и приняли бы
     чужой вид за отсутствующий).
     """
+    highlighted = _highlighted_views()
     current_doc_key = _doc_key(doc)
     emptied_views = []
 
-    for view_key, ids in list(_highlighted_by_view.items()):
+    for view_key, ids in list(highlighted.items()):
         doc_key, view_id_int = view_key
         if doc_key != current_doc_key:
             continue
@@ -189,12 +193,12 @@ def _recheck_and_clear(doc):
                 still_pending.add(eid)
 
         if still_pending:
-            _highlighted_by_view[view_key] = still_pending
+            highlighted[view_key] = still_pending
         else:
             emptied_views.append(view_key)
 
     for view_key in emptied_views:
-        _highlighted_by_view.pop(view_key, None)
+        highlighted.pop(view_key, None)
 
 
 def clear_highlight(doc, view):
@@ -206,7 +210,7 @@ def clear_highlight(doc, view):
     """
     view_key = (_doc_key(doc), view.Id.IntegerValue)
 
-    ids = _highlighted_by_view.pop(view_key, set())
+    ids = _highlighted_views().pop(view_key, set())
     for eid in ids:
         try:
             view.SetElementOverrides(ElementId(eid), OverrideGraphicSettings())
@@ -218,18 +222,16 @@ def clear_highlight(doc, view):
 
 def install_idling_watch(uiapp):
     """
-    Подписывается на UIApplication.Idling один раз за сеанс (идемпотентно
-    на уровне процесса — модуль переиспользуется между запусками кнопки
-    в пределах одного pyRevit engine). Каждый тик, пока есть что
+    Подписывается на UIApplication.Idling один раз за сеанс Revit.
+    Каждый тик, пока есть что
     перепроверять, снимает подсветку с элементов, у которых уже появилась
     цепь.
     """
-    global _idling_installed
-    if _idling_installed:
+    if script.get_envvar(_IDLING_KEY):
         return
 
     def _on_idling(sender, args):
-        if not _highlighted_by_view:
+        if not _highlighted_views():
             return
 
         doc = sender.ActiveUIDocument.Document if sender.ActiveUIDocument else None
@@ -249,6 +251,6 @@ def install_idling_watch(uiapp):
 
     try:
         uiapp.Idling += _on_idling
-        _idling_installed = True
+        script.set_envvar(_IDLING_KEY, True)
     except:
         pass

@@ -3140,12 +3140,14 @@ ID категории приводится к Python `int` перед сериа
 
 ## tray_connection_core.py / tray_connection.py
 
-Кнопка `ToolsTraySection.panel/TrayConnection` соединяет два выбранных
-кабельных лотка на разных отметках. `tray_connection_core.plan_points` считает
+Кнопка `ToolsTraySection.panel/TrayConnection` соединяет два кабельных лотка
+или два воздуховода на разных отметках. `tray_connection_core.plan_points` считает
 наклонный участок под заданным углом к горизонту и при необходимости добавляет
 горизонтальный хвост. `tray_connection.create_connection` создаёт участки
 через `fire_boxes.create_curve` и соединяет их штатными фитингами через
-`fire_boxes.join`, сохраняя выбранные лотки без перемещения.
+`fire_boxes.join`. У выбранных участков должны совпадать форма и размеры
+сечения, а у воздуховодов ещё и тип системы. Новые участки наследуют тип
+элемента, сечение и тип системы первого выбранного участка.
 
 ## tray_boxes_core.py / tray_boxes.py / tray_boxes_settings.py
 Боксы на пересечениях лотков со стенами/перекрытиями
