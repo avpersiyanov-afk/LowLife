@@ -74,6 +74,8 @@ replaced: ExportAddressesToExcel and DeleteViewCircuits were missing from
 THEMES, which pinned SCS.panel and Tools.panel visible under every theme).
 """
 
+from lowlife.ribbon_focus import TAB_NAME
+
 # «Моя панель»: на вкладке остаются только свои панели пользователя («Мои панели», lowlife.favorites)
 # и панель LowLife с этим списком; прячутся и панели вне THEMES (см. _other_panels).
 MINE = u"Mine"
@@ -294,30 +296,26 @@ THEMES = {
 
 THEME_NAMES = [MINE, u"SCS", u"ACS", u"SOT", u"FAS", u"FAD", u"SPA", u"SS1", u"КНК", u"Кабельные линии", u"Circuits", u"Settings", u"General", u"Service"]
 
-# A pyRevit RibbonPanel's runtime .name mirrors the Revit API RibbonPanel.Name,
-# which pyRevit sets to the panel's DISPLAYED title (bundle.yaml `title:`), not
-# its bundle folder name — the two only coincide when a panel has no bundle.yaml
-# title override (confirmed via pyrevit/coreutils/ribbon.py: CreateRibbonPanel is
-# called with the title string). So panels are looked up by the title read from
-# their bundle.yaml (ribbon_catalog.item_title) — no hand-kept folder -> title map
-# to forget when a panel gets a title.
+
 def _ribbon_name(panel_folder):
+    """Panel name used by pyRevit versions that create panels with their title."""
     import os
     from lowlife import ribbon_catalog
     return ribbon_catalog.item_title(os.path.join(
         ribbon_catalog.extension_root(), ribbon_catalog.TAB_FOLDER, panel_folder + u".panel"))
 
 
-def _find_panel(pyrevit_tabs, ribbon_name):
-    for tab in pyrevit_tabs:
-        panel = tab.find_child(ribbon_name)
-        if panel is not None:
-            return panel
-    return None
+def _find_panel(panels, folder, title=None):
+    # pyRevit 7.1 creates panels under the folder name and sets Title separately.
+    panel = panels.get(folder)
+    if panel is not None:
+        return panel
+    return panels.get(title if title is not None else _ribbon_name(folder))
 
 
 # Панель LowLife видна при любой теме, даже «Моя панель»; каждый стек содержит не более трёх кнопок.
-ALWAYS_VISIBLE = (u"_Themes",)
+THEME_PANEL_FOLDER = u"_Themes"
+ALWAYS_VISIBLE = (THEME_PANEL_FOLDER,)
 
 
 def _always_visible_panels(root=None):
@@ -391,7 +389,10 @@ def apply_theme(selected_theme):
     from pyrevit.coreutils.ribbon import get_current_ui
     from lowlife import ribbon_language
 
-    pyrevit_tabs = get_current_ui().get_pyrevit_tabs()
+    tab = next((tab for tab in get_current_ui().get_pyrevit_tabs() if tab.name == TAB_NAME), None)
+    if tab is None:
+        return
+    panels = {panel.name: panel for panel in tab}
 
     visibility = {}
     for theme_name, button_refs in THEMES.items():
@@ -401,7 +402,7 @@ def apply_theme(selected_theme):
     touched_panel_names = set(panel_name for panel_name, _ in visibility)
 
     for panel_name in touched_panel_names:
-        panel = _find_panel(pyrevit_tabs, _ribbon_name(panel_name))
+        panel = _find_panel(panels, panel_name)
         if panel is None:
             continue
         panel_visible = False
@@ -422,8 +423,8 @@ def apply_theme(selected_theme):
     # Панели вне THEMES («Заметки», «Фильтр выбора», …): при «Моя панель» прячутся, при остальных — видны.
     # ALWAYS_VISIBLE показываем всегда — вдруг их спрятала прежняя версия темы «Моя панель».
     show_mine = selected_theme == MINE
-    for _folder, title in _favorite_panels():
-        panel = _find_panel(pyrevit_tabs, title)
+    for folder, title in _favorite_panels():
+        panel = _find_panel(panels, folder, title)
         if panel is None:
             continue
         panel.visible = show_mine
@@ -432,15 +433,15 @@ def apply_theme(selected_theme):
             adwindows_panel.IsVisible = show_mine
 
     show_other = selected_theme != MINE
-    for _folder, title in _always_visible_panels():
-        panel = _find_panel(pyrevit_tabs, title)
+    for folder, title in _always_visible_panels():
+        panel = _find_panel(panels, folder, title)
         if panel is not None:
             panel.visible = True
             adwindows_panel = ribbon_language.adwindows_panel(panel)  # и с переведённым заголовком
             if adwindows_panel is not None:
                 adwindows_panel.IsVisible = True
-    for _folder, title in _other_panels():
-        panel = _find_panel(pyrevit_tabs, title)
+    for folder, title in _other_panels():
+        panel = _find_panel(panels, folder, title)
         if panel is None:
             continue
         panel.visible = show_other
@@ -490,8 +491,9 @@ def load_selected():
 def _theme_combobox(uiapp):
     """Revit-комбобокс «Тема» на панели LowLife или None."""
     from Autodesk.Revit.UI import ComboBox
-    for panel in uiapp.GetRibbonPanels(u"LowLife"):
-        if panel.Name != THEME_PANEL_TITLE and panel.Title != THEME_PANEL_TITLE:
+    for panel in uiapp.GetRibbonPanels(TAB_NAME):
+        if (panel.Name not in (THEME_PANEL_FOLDER, THEME_PANEL_TITLE)
+                and panel.Title != THEME_PANEL_TITLE):
             continue
         for item in panel.GetItems():
             if isinstance(item, ComboBox):

@@ -106,7 +106,7 @@ def test_every_button_is_in_its_container_layout():
     assert missing == []
 
 
-def test_panels_are_found_by_their_ribbon_title():
+def test_legacy_panel_names_match_ribbon_titles():
     assert panel_themes._ribbon_name(u"SCS") == u"СКС"
     assert panel_themes._ribbon_name(u"ToolsCables") == u"Кабели"
     assert panel_themes._ribbon_name(u"LOI") == u"Заполнение LOI"
@@ -121,30 +121,48 @@ def test_favorite_panels_are_discovered_separately(tmpdir):
     assert panel_themes._favorite_panels(root) == [(u"MyPanel1", u"My custom panel")]
 
 
-def test_favorite_panels_visible_only_in_mine_theme(monkeypatch):
+@pytest.mark.parametrize("use_folder_names", [True, False])
+def test_switching_themes_updates_only_lowlife_panels(monkeypatch, use_folder_names):
     class AdWindowsPanel(object):
         IsVisible = True
 
+    class Button(object):
+        def __init__(self, name):
+            self.name = name
+            self.visible = True
+
     class Panel(object):
-        def __init__(self):
+        def __init__(self, folder, title, *buttons):
+            self.name = folder if use_folder_names else title
             self.visible = True
             self.adwindows = AdWindowsPanel()
+            self.buttons = [Button(name) for name in buttons]
 
         def __iter__(self):
-            return iter(())
+            return iter(self.buttons)
 
         def get_adwindows_object(self):
             return self.adwindows
 
-    favorite = Panel()
+    scs = Panel(u"SCS", u"СКС", u"PlaceRouteNodes", u"SetupParameters")
+    circuits = Panel(u"CircuitsSCS", u"Цепи СКС", u"BuildCircuitsSCS")
+    favorite = Panel(u"MyPanel1", u"My custom panel")
+    notes = Panel(u"Notes", u"Заметки")
+    controls = Panel(u"_Themes", u"LowLife")
+    unrelated = Panel(u"SCS", u"СКС", u"PlaceRouteNodes")
 
     class Tab(object):
-        def find_child(self, title):
-            return favorite if title == u"My custom panel" else None
+        def __init__(self, name, *panels):
+            self.name = name
+            self.panels = panels
+
+        def __iter__(self):
+            return iter(self.panels)
 
     class UI(object):
         def get_pyrevit_tabs(self):
-            return [Tab()]
+            return [Tab(u"Other extension", unrelated),
+                    Tab(u"LowLife", scs, circuits, favorite, notes, controls)]
 
     ribbon = types.ModuleType("pyrevit.coreutils.ribbon")
     ribbon.get_current_ui = lambda: UI()
@@ -155,15 +173,19 @@ def test_favorite_panels_visible_only_in_mine_theme(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyrevit", pyrevit)
     monkeypatch.setitem(sys.modules, "pyrevit.coreutils", coreutils)
     monkeypatch.setitem(sys.modules, "pyrevit.coreutils.ribbon", ribbon)
-    monkeypatch.setattr(panel_themes, "_ribbon_name", lambda folder: folder)
     monkeypatch.setattr(panel_themes, "_favorite_panels",
                         lambda: [(u"MyPanel1", u"My custom panel")])
-    monkeypatch.setattr(panel_themes, "_always_visible_panels", lambda: [])
-    monkeypatch.setattr(panel_themes, "_other_panels", lambda: [])
 
-    panel_themes.apply_theme(u"SCS")
-    assert not favorite.visible
-    assert not favorite.adwindows.IsVisible
-    panel_themes.apply_theme(panel_themes.MINE)
-    assert favorite.visible
-    assert favorite.adwindows.IsVisible
+    panels = [scs, circuits, favorite, notes, controls, unrelated]
+    for theme, visible_panels, scs_buttons in [
+        (u"SCS", [scs, circuits, notes, controls, unrelated], [True, False]),
+        (u"Circuits", [circuits, notes, controls, unrelated], [False, False]),
+        (u"Settings", [scs, notes, controls, unrelated], [False, True]),
+        (panel_themes.MINE, [favorite, controls, unrelated], [False, False]),
+    ]:
+        panel_themes.apply_theme(theme)
+        for panel in panels:
+            assert panel.visible == panel.adwindows.IsVisible == (panel in visible_panels)
+        assert [button.visible for button in scs.buttons] == scs_buttons
+        assert circuits.buttons[0].visible == (circuits in visible_panels)
+        assert unrelated.buttons[0].visible
