@@ -217,6 +217,7 @@ THEMES = {
         (u"Tools", u"FopParameters"),
     ],
     u"General": [
+        (u"ToolsExport", u"ExportViews"),
         (u"ToolsExport", u"MergePDF"),
         (u"OpeningTasks", u"VISInterface"),
         (u"OpeningTasks", u"KRInterface"),
