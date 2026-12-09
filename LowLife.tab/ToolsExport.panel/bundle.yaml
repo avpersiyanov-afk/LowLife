@@ -1,8 +1,10 @@
 title: Выгрузка
-tooltip: Служебное для выгрузки листов — переименование файлов и диагностика хука
+tooltip: Экспорт видов и листов, объединение PDF и обработка файлов выгрузки
 layout:
+  - ExportViews
   - MergePDF
   - RenameExportFiles
   - RenameByList
   - CaptureExportCommand
 title_en: "Export"
+tooltip_en: Export views and sheets, merge PDFs, and manage exported files.

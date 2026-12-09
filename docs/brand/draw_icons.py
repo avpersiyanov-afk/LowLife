@@ -812,6 +812,15 @@ def detail_line_to_generic_model(c):
     c.rect((56, 63, 84, 79), BLUE, WHITE, 3, 2)
 
 
+def export_views(c):
+    c.rect((15, 13, 61, 72), BLUE, WHITE, 4)
+    c.line([(24, 25), (49, 25)], BLUE, 3)
+    c.line([(24, 35), (43, 35)], BLUE, 3)
+    c.line([(24, 47), (36, 47)], BLUE, 3)
+    c.line([(48, 57), (76, 57), (76, 78)], ORANGE, 5)
+    c.line([(66, 70), (76, 81), (86, 70)], ORANGE, 5)
+
+
 def merge_pdf(c):
     c.rect((15, 15, 39, 48), BLUE, WHITE, 3)
     c.rect((57, 15, 81, 48), BLUE, WHITE, 3)
@@ -841,6 +850,7 @@ def change_clouds(c):
 ICONS = [
     ("Tools.panel/ARTaskAnnotations.pushbutton", ar_task_annotations),
     ("Schematic.panel/UgoLegends.pushbutton", ugo_legends),
+    ("ToolsExport.panel/ExportViews.pushbutton", export_views),
     ("ToolsExport.panel/MergePDF.pushbutton", merge_pdf),
     ("Tools.panel/LinkWorksets.pushbutton", link_worksets),
     ("Tools.panel/DatumFilter.pushbutton", datum_filter),
