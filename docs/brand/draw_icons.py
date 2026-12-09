@@ -991,6 +991,17 @@ ICONS.extend([
 ])
 
 
+def route_access_zone(c):
+    # Cable tray cross section with a dashed volume above its open top.
+    c.line([(22, 53), (22, 75), (74, 75), (74, 53)], BLUE, 5)
+    for a, b in [((22, 48), (22, 23)), ((22, 23), (74, 23)),
+                 ((74, 23), (74, 48)), ((22, 48), (74, 48))]:
+        c.dashed(a, b, ORANGE, w=3)
+
+
+ICONS.append(("FireBoxes.panel/AccessZones.pushbutton", route_access_zone))
+
+
 def main(argv):
     if "--preview" in argv:
         out = argv[argv.index("--preview") + 1]

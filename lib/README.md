@@ -3751,3 +3751,5 @@ SINGLE/LIST/MASK и `_hint`. Имена параметров не смешива
 Нативно в Revit 2024 проверены обе темы на IronPython 2.7.12 и CPython
 3.12.3: обновление ресурсов, сохранение ввода/выбора/IsDefault, одинаковая
 подсказка, переход между двумя компоновками, подписка/отписка ThemeChanged.
+
+- `lowlife.access_zones` maintains separate DirectShape access volumes for straight tray and three-sided OSK segments; `access_zones_core.zone_profile` builds an extrusion outline without Revit. The add/modify/delete updater is optional and whole-model auto-creation is opt-in.

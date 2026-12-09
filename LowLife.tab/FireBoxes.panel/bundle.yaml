@@ -5,4 +5,5 @@ layout:
   - AddFireBox
   - AddInternalTrays
   - MarkInsideFireBox
+  - AccessZones
   - AssignTrayWorkset
