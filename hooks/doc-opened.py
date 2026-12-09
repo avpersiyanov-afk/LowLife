@@ -132,3 +132,12 @@ try:
     _opening_journal.retry_pending()
 except Exception:
     pass
+
+
+# Access zones are inert unless enabled in the model or built for a source.
+try:
+    from pyrevit import HOST_APP as _access_host
+    from lowlife import access_zones as _access_zones
+    _access_zones.install(_access_host.uiapp)
+except Exception:
+    pass

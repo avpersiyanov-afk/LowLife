@@ -1,0 +1,4 @@
+title: "Зоны\nдоступа"
+title_en: "Access\nzones"
+tooltip: Создаёт 3D-зоны доступа для прямых лотков и трёхсторонних ОСК. Для новых участков после перестроения включите режим всей модели.
+tooltip_en: Creates 3D access zones for straight cable trays and three-sided OSK enclosures. Enable whole-model mode to cover new segments after a rebuild.
