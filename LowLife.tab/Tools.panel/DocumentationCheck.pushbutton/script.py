@@ -29,7 +29,7 @@ def _export(rows):
         len(rows), path), title=TITLE)
 
 
-def _report(findings, count, nodes, selected):
+def _report(findings, count, nodes, selected, matches):
     output = script.get_output()
     output.set_title(TITLE)
     output.print_md(tr(u"Проверено листов: **{}**. Замечаний: **{}**.",
@@ -37,8 +37,9 @@ def _report(findings, count, nodes, selected):
     output.print_md(tr(u"Запущенные проверки — {}", u"Selected checks — {}").format(
         u", ".join(option.title for option in selected)))
     if any(option.key == "schematic" for option in selected):
-        output.print_md(tr(u"Узлов схемы в проверке: **{}**.",
-                           u"Schematic nodes considered: **{}**.").format(nodes))
+        output.print_md(tr(u"Проверено узлов схемы: **{}**. Совпадение найдено для **{}**.",
+                           u"Schematic nodes checked: **{}**. Matches found for **{}**.").format(
+                               nodes, len(matches)))
         if not nodes:
             output.print_md(tr(u"На проверенных листах нет подходящих узлов схемы.",
                                u"No matching schematic nodes were found on the checked sheets."))
@@ -51,6 +52,18 @@ def _report(findings, count, nodes, selected):
         ], columns=[tr(u"Комплект", u"Sheet set"), tr(u"Номер", u"Number"),
                     tr(u"Проверка", u"Check"), tr(u"Лист", u"Sheet"),
                     tr(u"Элемент", u"Element"), tr(u"Описание", u"Details")])
+    if matches:
+        output.print_md(tr(u"## Совпадения устройств по комплекту и параметру",
+                           u"## Device matches by set and parameter"))
+        output.print_table([
+            [match.kit.replace(u"|", u"/"), match.value.replace(u"|", u"/"),
+             output.linkify(match.sheet.Id, safe_name(match.sheet).replace(u"|", u"/")),
+             safe_name(match.view).replace(u"|", u"/"), output.linkify(match.node.Id),
+             u", ".join(output.linkify(device.Id) for device in match.devices)]
+            for match in matches
+        ], columns=[tr(u"Комплект", u"Sheet set"), tr(u"Значение параметра", u"Parameter value"),
+                    tr(u"Лист", u"Sheet"), tr(u"Вид схемы", u"Schematic view"),
+                    tr(u"Узел схемы", u"Schematic node"), tr(u"Устройства модели", u"Model devices")])
 
 
 def _read_register(settings):
@@ -135,11 +148,14 @@ def main():
         if register is None:
             return
 
+    matches = []
     with forms.ProgressBar(title=TITLE + u" · {value}/{max_value}") as progress:
-        findings, active, nodes = audit.run(revit.doc, rows, settings, progress.update_progress, checks, rules)
+        findings, active, nodes = audit.run(
+            revit.doc, rows, settings, progress.update_progress, checks, rules,
+            schematic_matches=matches)
     if register is not None:
         findings.extend(audit.register_findings(active, register))
-    _report(findings, len(active), nodes, selected)
+    _report(findings, len(active), nodes, selected, matches)
 
 
 if __name__ == "__main__":
