@@ -2,13 +2,13 @@ title: "Проверка\nдокументации"
 title_en: "Documentation\ncheck"
 tooltip: >-
   Проверяет номера листов, размещение видов в пределах рамки, наличие видов, легенд, экспликаций,
-  марки помещений и параметры узлов схемы, связанных с моделью через UniqueId.
+  марки помещений и сопоставляет узлы схемы с устройствами по комплекту и выбранному параметру.
   Выгружает реестр листов в Excel и сравнивает модель с выбранным реестром.
   Перед запуском можно выбрать проверки и добавить собственные правила для листов и видов.
   Shift+клик открывает настройки.
 tooltip_en: >-
   Checks sheet numbers, frame bounds, required views, legends, room schedules, room tags,
-  and parameters of schematic nodes linked to model elements via UniqueId.
+  and matches schematic nodes to model devices by set and a selected parameter.
   Exports the sheet register to Excel and compares the model with a selected register.
   Choose checks before running and add custom rules for sheets and placed views.
   Shift+click opens settings.

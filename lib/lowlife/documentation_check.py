@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Read-only checks for documentation on Revit sheets."""
 
-from collections import Counter, namedtuple
+from collections import Counter, defaultdict, namedtuple
 
 from Autodesk.Revit.DB import (
     BuiltInCategory, FamilyInstance, FilteredElementCollector,
@@ -22,6 +22,7 @@ SheetRow = namedtuple("SheetRow", "kit number name sheet")
 Finding = namedtuple("Finding", "kit number sheet target rule detail")
 Placement = namedtuple("Placement", "element view boxes")
 CodeCheck = namedtuple("CodeCheck", "option handler")
+NodeMatch = namedtuple("NodeMatch", "sheet view node kit value devices")
 PAPER_TOLERANCE_FT = 0.5 / 304.8
 
 
@@ -209,33 +210,65 @@ def _unmarked_rooms(doc, view, tag_token, links):
     return missing, unavailable
 
 
-def _node_findings(doc, row, view, settings, keys):
-    """Check UID-linked instances on one placed drafting view."""
-    uid_param = settings["device_uid_param_name"].strip()
+def _modeled_device_index(doc, kit_param, match_param):
+    devices = defaultdict(list)
+    for element in FilteredElementCollector(doc).OfClass(FamilyInstance).WhereElementIsNotElementType():
+        if element.ViewSpecific:
+            continue
+        _, kit = read_param(doc, element, kit_param)
+        if not (kit or u"").strip():
+            continue
+        _, value = read_param(doc, element, match_param)
+        key = core.device_match_key(kit, value)
+        if key is not None:
+            devices[key].append(element)
+    return devices
+
+
+def _node_findings(doc, row, view, settings, keys, devices, matches):
+    """Find model candidates for each view-specific family on a drafting view."""
+    match_param = settings["audit_device_match_param"].strip()
+    kit_param = settings["sheet_kit_param"]
     mask = settings.get("audit_node_family_token", u"").strip()
+    view_name = safe_name(view)
     checked = 0
     findings = []
     for node in (FilteredElementCollector(doc).OwnedByView(view.Id).OfClass(FamilyInstance)
                  .WhereElementIsNotElementType()):
+        if not node.ViewSpecific:
+            continue
         if mask:
             _, family_name, _ = element_info(doc, node)
             if not core.contains(family_name, mask):
                 continue
-        found, uid = read_param(doc, node, uid_param)
+        found, value = read_param(doc, node, match_param)
         if not mask and not found:
             continue
         checked += 1
-        source = None
-        if uid and uid.strip():
-            try:
-                source = doc.GetElement(uid.strip())
-            except Exception:
-                pass
-        if not isinstance(source, FamilyInstance) or source.ViewSpecific:
+        _, kit = read_param(doc, node, kit_param)
+        key = core.device_match_key(kit, value)
+        if key is None:
+            missing = [name for name, text in ((kit_param, kit), (match_param, value))
+                       if not (text or u"").strip()]
             findings.append(_finding(
-                row, tr(u"Узел без связи с моделью", u"Unlinked schematic node"),
-                u"{} · {}".format(safe_name(view), uid or uid_param), node))
+                row, tr(u"У узла неполные данные сопоставления", u"Incomplete node matching data"),
+                u"{} · {}".format(view_name, u", ".join(missing)), node))
             continue
+        candidates = devices.get(key, ())
+        if not candidates:
+            findings.append(_finding(
+                row, tr(u"Устройство с таким комплектом и значением не найдено",
+                        u"No device with this set and parameter value was found"),
+                u"{} · {} · {} = {}".format(view_name, key[0], match_param, key[1]), node))
+            continue
+        if matches is not None:
+            matches.append(NodeMatch(row.sheet, view, node, key[0], key[1], candidates))
+        if len(candidates) > 1:
+            findings.append(_finding(
+                row, tr(u"Несколько устройств подходят к узлу схемы", u"Multiple devices match the schematic node"),
+                u"{} · {} · {} = {} · {}".format(view_name, key[0], match_param, key[1], len(candidates)), node))
+            continue
+        source = candidates[0]
         for name in keys:
             model_found, model = read_param(doc, source, name)
             node_found, schematic = read_param(doc, node, name)
@@ -246,7 +279,7 @@ def _node_findings(doc, row, view, settings, keys):
                 row, tr(u"Параметр узла схемы", u"Schematic node parameter"),
                 tr(u"{} · {} · модель [#{}]: {} · схема: {}",
                    u"{} · {} · model [#{}]: {} · schematic: {}").format(
-                       safe_name(view), name, source.Id, model if model_found else absent,
+                       view_name, name, source.Id, model if model_found else absent,
                        schematic if node_found else absent), node))
     return findings, checked
 
@@ -290,8 +323,8 @@ def _parameter_findings(doc, row, element, rules):
     return findings
 
 
-def run(doc, rows, settings, progress=None, checks=None, custom_rules=()):
-    """Run selected model checks. Omit checks to retain the standard audit."""
+def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schematic_matches=None):
+    """Run selected checks and optionally collect the schematic matches in a list."""
     checks = set(option.key for option in check_options()) if checks is None else set(checks)
     masks = split_names(settings["skip_sheet_names"])
     active = [row for row in rows if not core.excluded(row.name, masks)]
@@ -302,9 +335,9 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=()):
     chosen_rules = [rule for rule in custom_rules if core.custom_check_key(rule.name) in checks]
     sheet_rules = [rule for rule in chosen_rules if rule.scope == "sheet"]
     view_rules = [rule for rule in chosen_rules if rule.scope == "placed_view"]
-    keys = sorted(set(split_names(settings.get("audit_comparison_params"))))
-    check_nodes = ("schematic" in checks and keys
-                   and settings.get("device_uid_param_name", u"").strip())
+    match_param = settings.get("audit_device_match_param", u"").strip()
+    check_nodes = "schematic" in checks and bool(match_param)
+    keys = sorted(set(split_names(settings.get("audit_comparison_params"))) - {match_param})
     check_rooms = "room_tags" in checks
     check_frame = "frame" in checks
     placement_rules = checks.intersection(("required_view", "legend", "explication"))
@@ -316,6 +349,7 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=()):
     tag_token = settings.get("room_tag_token", u"").strip()
     room_results = {}
     visited_schemes = set()
+    device_index = None
     nodes_checked = 0
     for index, row in enumerate(active):
         if progress:
@@ -347,7 +381,10 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=()):
                         u"{} · {}".format(safe_name(view), label), view))
             if check_nodes and view.ViewType == ViewType.DraftingView and view.Id not in visited_schemes:
                 visited_schemes.add(view.Id)
-                node_findings, checked = _node_findings(doc, row, view, settings, keys)
+                if device_index is None:
+                    device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param)
+                node_findings, checked = _node_findings(
+                    doc, row, view, settings, keys, device_index, schematic_matches)
                 findings.extend(node_findings)
                 nodes_checked += checked
     return findings, active, nodes_checked

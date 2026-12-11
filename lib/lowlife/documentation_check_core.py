@@ -28,10 +28,18 @@ def placement_checks():
                     ("explication_token",)),
         CheckOption("room_tags", tr(u"Марки помещений на планах", u"Room tags on plans"),
                     ("room_tag_token",)),
-        CheckOption("schematic", tr(u"Параметры узлов схемы", u"Schematic node parameters"),
-                    ("device_uid_param_name", "audit_comparison_params")),
+        CheckOption("schematic", tr(u"Сопоставление узлов схемы с устройствами",
+                                    u"Match schematic nodes to devices"),
+                    ("audit_device_match_param",)),
         CheckOption("register", tr(u"Количество и имена листов по Excel", u"Sheet counts and names from Excel"), ()),
     )
+
+
+def device_match_key(kit, value):
+    """Match only non-empty parameter values within the same full sheet set."""
+    kit = (kit or u"").strip()
+    value = (value or u"").strip()
+    return (kit, value) if kit and value else None
 
 
 RULE_SCOPE_LABELS = (

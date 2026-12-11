@@ -34,6 +34,16 @@ def test_frame_checks_all_four_sides_with_paper_tolerance():
     assert not core.contains_box(frame, (10, 20, 30, 40.2), 0.1)
 
 
+def test_device_match_requires_the_same_full_set_and_parameter_value():
+    key = core.device_match_key(u" Комплект-1 ", u" А01 ")
+    assert key == (u"Комплект-1", u"А01")
+    assert key != core.device_match_key(u"Комплект-10", u"А01")
+    assert key != core.device_match_key(u"Комплект-1", u"А02")
+    assert key != core.device_match_key(u"Комплект-1", u"а01")
+    assert core.device_match_key(u"Комплект-1", u" ") is None
+    assert core.device_match_key(None, u"А01") is None
+
+
 def test_custom_rule_checks_parameter_presence_and_text_conditions():
     base = {"name": u" Название ", "scope": "placed_view", "parameter": u"Имя",
             "sheet_filter": u" План ", "expected": u"АБ "}
