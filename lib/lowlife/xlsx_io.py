@@ -131,7 +131,7 @@ def _as_number(s):
     return t
 
 
-def _sheet_xml(rows, col_widths=None):
+def _sheet_xml(rows, col_widths=None, literal_text=False):
     out = [
         u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
         u'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
@@ -164,12 +164,12 @@ def _sheet_xml(rows, col_widths=None):
                 continue
 
             sval = unicode(val)
-            if len(sval) > 1 and sval[0] == u"=":
+            if not literal_text and len(sval) > 1 and sval[0] == u"=":
                 # формула — пишем как <f>, Excel пересчитает при открытии
                 out.append(u'<c r="%s"><f>%s</f></c>' % (ref, _esc(sval[1:])))
                 continue
 
-            num = _as_number(sval)
+            num = None if literal_text else _as_number(sval)
             if num is not None:
                 out.append(u'<c r="%s"><v>%s</v></c>' % (ref, num))
             else:
@@ -182,18 +182,19 @@ def _sheet_xml(rows, col_widths=None):
     return u"".join(out)
 
 
-def write_xlsx(path, rows, sheet_name=u"Лист1", col_widths=None):
+def write_xlsx(path, rows, sheet_name=u"Лист1", col_widths=None, literal_text=False):
     u"""
     rows — список списков (str/число/None). Первая строка обычно заголовок.
     col_widths — ширины столбцов в «символах» Excel (как в диалоге ширины
     столбца), по одному значению на столбец; None/0 — ширина по умолчанию.
+    literal_text — сохранять строки как текст, даже если они похожи на числа или формулы.
     """
     parts = [
         (u"[Content_Types].xml", _CT),
         (u"_rels/.rels", _RELS),
         (u"xl/workbook.xml", _WB.format(name=_esc(sheet_name[:31]))),
         (u"xl/_rels/workbook.xml.rels", _WB_RELS),
-        (u"xl/worksheets/sheet1.xml", _sheet_xml(rows, col_widths)),
+        (u"xl/worksheets/sheet1.xml", _sheet_xml(rows, col_widths, literal_text)),
     ]
     fs = FileStream(path, FileMode.Create)
     try:

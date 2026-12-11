@@ -302,6 +302,15 @@ def spell_check(c):
     c.line([(62, 70), (68, 77), (79, 63)], ORANGE, 5)
 
 
+def documentation_check(c):
+    c.rect((15, 13, 74, 82), BLUE, WHITE, 4)
+    c.line([(25, 30), (63, 30)], BLUE, 4)
+    c.line([(25, 42), (52, 42)], BLUE, 4)
+    c.line([(25, 55), (42, 55)], BLUE, 4)
+    c.magnifier((65, 63), 14, 13)
+    c.line([(59, 63), (63, 67), (71, 58)], ORANGE, 3)
+
+
 def crop_view(c):
     """«Обрезать вид»: план с рамкой подрезки, заданной двумя оранжевыми
     углами-точками; за рамкой — пунктир обрезанной части."""
@@ -884,6 +893,7 @@ ICONS = [
     ("_Themes.panel/Actions.stack/MyPanels.pushbutton", favorites),
     ("LOI.panel/UpdateLevelName.pushbutton", level_name),
     ("Tools.panel/SpellCheck.pushbutton", spell_check),
+    ("Tools.panel/DocumentationCheck.pushbutton", documentation_check),
     ("Tools.panel/CropView.pushbutton", crop_view),
     ("Tools.panel/Rotate3DView.pushbutton", rotate_3d_view),
     ("Tools.panel/AlignViewRange.pushbutton", align_view_range),
