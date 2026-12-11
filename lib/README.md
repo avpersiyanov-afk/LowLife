@@ -3377,7 +3377,9 @@ See [workflow](../docs/opening-tasks.md).
 Automatic Google journal publication after committed VIS/KR/AR decisions. Durable
 local queue preserves release order and retries silently every minute through
 a process-wide .NET timer, independent of task windows. Startup/document hooks
-resume queued deliveries. Background JsonStore writes suppress alerts. Pure project/model
+resume queued deliveries. Background JsonStore writes suppress alerts. The on-demand
+status reads the queue under the same lock and reports session enqueue failures per
+project/model/role; it does not contact Google. Pure project/model
 snapshot assembly plus lazy Windows DPAPI credential storage through a non-shared
 JsonStore. Connection settings are available to every user and stored in their Windows profile; Apps Script separately enforces
 department token grants across projects (legacy project/model grants remain supported).

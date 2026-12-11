@@ -86,3 +86,10 @@ def test_workflow_groups_cover_every_role_action_once(role):
     assert len(grouped)==len(set(grouped))
     for action in grouped:
         assert m.validate_action(role,action)==action
+
+
+@pytest.mark.parametrize('role',['VIS','KR','AR'])
+def test_journal_status_is_in_exchange_tab_for_every_role(role):
+    exchange=dict(m.action_groups(role))[u'Обмен']
+    assert 'journal_status' in exchange
+    assert m.validate_action(role,'journal_status')=='journal_status'

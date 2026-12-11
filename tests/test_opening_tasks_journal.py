@@ -253,3 +253,112 @@ def test_discovery_rejects_unknown_department_and_legacy_scope_mismatch(monkeypa
     with pytest.raises(ValueError):j.discover_connection(url,'token',role='VIS',project='OTHER')
     response.update(department='UNKNOWN')
     with pytest.raises(ValueError):j.discover_connection(url,'token')
+
+
+@pytest.fixture
+def local_queue(monkeypatch, tmp_path):
+    import sys
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from lowlife.settings_core import JsonStore
+
+    class Domain(dict):
+        GetData = dict.get
+        SetData = dict.__setitem__
+
+    domain = Domain()
+    monkeypatch.setitem(sys.modules, 'System',
+                        SimpleNamespace(AppDomain=SimpleNamespace(CurrentDomain=domain)))
+    monkeypatch.setattr(j, 'QueueLock', lambda key: nullcontext())
+    store = JsonStore('pending.json', share=False)
+    monkeypatch.setattr(store, 'path', lambda: str(tmp_path / 'pending.json'))
+    monkeypatch.setattr(j, 'queue_store', lambda: store)
+    return store, domain
+
+
+def test_status_counts_only_the_exact_local_scope(local_queue, monkeypatch):
+    store, _ = local_queue
+    assert j.queue_status('Объект', 'VIS', 'model') == (0, 0)
+    items = []
+    for project, role, model, title in (
+            ('Объект', 'VIS', 'model', 'v1'),
+            ('Объект', 'VIS', 'model', 'v2'),
+            ('Объект', 'KR', 'model', 'v3'),
+            ('Объект', 'VIS', 'other', 'v4'),
+            ('Другой объект', 'VIS', 'model', 'v5')):
+        items = j.enqueue(items, j.snapshot(registry(), project, role, model, title))
+    assert store.write({'items': items}, notify=False)
+    before = open(store.path(), 'rb').read()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail('A local status check cannot trigger delivery or mutate the queue')
+
+    monkeypatch.setattr(j, 'retry_pending', unexpected)
+    monkeypatch.setattr(j, 'request', unexpected)
+    monkeypatch.setattr(store, 'write', unexpected)
+    assert j.queue_status('Объект', 'VIS', 'model') == (2, 0)
+    assert j.queue_status('Объект', 'AR', 'model') == (0, 0)
+    assert open(store.path(), 'rb').read() == before
+
+
+@pytest.mark.parametrize('bad_queue', ['', '{', '[]', '{"items":null}', '{"items":[{}]}'])
+def test_unreadable_queue_is_not_reported_as_empty(local_queue, bad_queue):
+    store, _ = local_queue
+    with open(store.path(), 'w', encoding='utf-8') as file:
+        file.write(bad_queue)
+    assert j.queue_status('P', 'VIS', 'model') == (None, 0)
+
+
+def test_failed_enqueue_stays_visible_after_success_and_does_not_leak_scope(local_queue, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    store, domain = local_queue
+    settings = {'opening_project': u'Проект'}
+    doc = object()
+    window = SimpleNamespace(role='VIS', document=doc)
+    monkeypatch.setitem(sys.modules, 'lowlife.opening_tasks_storage',
+                        SimpleNamespace(model_id=lambda value: 'model'))
+    monkeypatch.setattr(j, 'capture', lambda w, s: j.snapshot(registry(), s['opening_project'],
+                                                            w.role, 'model', 'Test'))
+    starts = []
+    monkeypatch.setattr(j, 'retry_pending', lambda w: starts.append(w))
+    write = store.write
+    monkeypatch.setattr(store, 'write', lambda value, notify: False)
+    with pytest.raises(ValueError):
+        j.auto_publish(window, settings)
+    assert not starts
+    assert j.queue_status(u'Проект', 'VIS', 'model') == (0, 1)
+    assert j.queue_status(u'Другой проект', 'VIS', 'model') == (0, 0)
+    assert j.queue_status(u'Проект', 'KR', 'model') == (0, 0)
+    assert j.queue_status(u'Проект', 'VIS', 'other') == (0, 0)
+    monkeypatch.setattr(store, 'write', write)
+    j.auto_publish(SimpleNamespace(role='VIS', document=doc), settings)
+    assert len(starts) == 1
+    assert j.queue_status(u'Проект', 'VIS', 'model') == (1, 1)
+    domain.clear()  # a new Revit process loses the counter, not the persisted queue
+    assert j.queue_status(u'Проект', 'VIS', 'model') == (1, 0)
+
+
+def test_status_dialog_does_not_claim_delivery(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    messages = []
+    monkeypatch.setitem(sys.modules, 'pyrevit', SimpleNamespace(
+        forms=SimpleNamespace(alert=lambda message, **kw: messages.append((message, kw)))))
+    monkeypatch.setitem(sys.modules, 'lowlife.opening_tasks_storage',
+                        SimpleNamespace(model_id=lambda doc: 'model'))
+    monkeypatch.setattr(j, 'tr', lambda ru, en: ru)
+
+    def status(project, role, model):
+        assert (project, role, model) == ('P', 'KR', 'model')
+        return 0, 2
+
+    monkeypatch.setattr(j, 'queue_status', status)
+    j.show_status(object(), 'KR', 'P')
+    message, kw = messages[0]
+    assert kw['title'] == u'Состояние отправки'
+    assert u'Нет записей в локальной очереди' in message
+    assert u'за сеанс Revit: 2' in message
+    assert u'не подтверждает доставку' in message
