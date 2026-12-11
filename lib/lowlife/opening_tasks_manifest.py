@@ -5,7 +5,7 @@ from lowlife.i18n import N_, tr
 VERSION=26
 INTERFACES={'VIS':'VISInterface','KR':'KRInterface','AR':'ARInterface'}
 INSTALL_DISCIPLINES={u'ОВиК':'VIS',u'ВК':'VIS',u'ЭОМ':'VIS',u'СС':'VIS',u'АК':'VIS',u'КР':'KR',u'АР':'AR'}
-COMMON=('highlight','refresh','settings','journal_setup','journal_open','parts_refresh')
+COMMON=('highlight','refresh','settings','journal_setup','journal_open','journal_status','parts_refresh')
 ACTIONS={
     'VIS': (
         ('place',N_(u'Расставить боксы')),
@@ -55,7 +55,7 @@ ACTION_GROUPS={
 
 def action_groups(role):
     return ACTION_GROUPS[validate_role(role)]+(
-        (N_(u'Обмен'),('refresh','journal_open')),
+        (N_(u'Обмен'),('refresh','journal_open','journal_status')),
         (N_(u'Настройки'),('settings','parts_refresh','journal_setup')))
 
 
@@ -98,6 +98,8 @@ def action_hint(action):
                            u'Google journal connection: Apps Script URL and department token. Each user configures it once for all their models. Includes a setup guide.'),
         'journal_open':tr(u'Открыть Google-журнал в браузере. Задания отправляются автоматически; для просмотра нужен доступ к таблице.',
                           u'Open the Google journal in your browser. Tasks are sent automatically; viewing requires sheet access.'),
+        'journal_status':tr(u'Показать локальную очередь и ошибки добавления снимков для текущей модели и роли.',
+                            u'Show local queue entries and enqueue errors for the current model and role.'),
         'parts_refresh':tr(u'Загрузить из Google НЧ/ПЧ и номера корпусов или секций текущего объекта. Без сети используется сохранённый список.',
                            u'Load the current project parts and building or section numbers from Google. Cached choices are used offline.'),
     }.get(action,'')

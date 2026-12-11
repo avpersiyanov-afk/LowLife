@@ -17,6 +17,8 @@ from lowlife.cloud_io import Transport, AppDomainLock as QueueLock
 TRANSPORT=Transport()
 
 CONFIG_FILE = 'LowLifeOpeningJournal_connections.json'
+_QUEUE_LOCK = 'lowlife_opening_journal_queue'
+_QUEUE_ERRORS_PREFIX = 'lowlife_opening_journal_enqueue_errors:'
 
 
 def validate_url(url):
@@ -211,14 +213,70 @@ def capture(window,settings):
     return data
 
 
+def _session_queue_errors(project, role, model, increment=False):
+    """Call under the queue lock; shared by pyRevit engines in this process."""
+    from System import AppDomain
+    domain = AppDomain.CurrentDomain
+    key = _QUEUE_ERRORS_PREFIX + scope_key(project, role, model)
+    count = int(domain.GetData(key) or 0)
+    if increment:
+        domain.SetData(key, count + 1)
+    return count
+
+
+def queue_status(project, role, model):
+    """Read local status without starting the sender or contacting Google."""
+    scope = dict(project=project, role=role, model=model)
+    with QueueLock(_QUEUE_LOCK):
+        errors = _session_queue_errors(project, role, model)
+        try:
+            items = queue_store().read(strict=True).get('items', [])
+            if not isinstance(items, list):
+                raise ValueError("Expected a queue list")
+            for item in items:
+                item_scope = item['scope']
+                if not isinstance(item_scope, dict) or set(item_scope) != set(scope):
+                    raise ValueError("Invalid queue scope")
+            pending = sum(item['scope'] == scope for item in items)
+        except Exception:
+            pending = None
+    return pending, errors
+
+
+def show_status(doc, role, project):
+    from pyrevit import forms
+    from lowlife.opening_tasks_storage import model_id
+
+    pending, errors = queue_status(project, role, model_id(doc))
+    if pending is None:
+        queue = tr(u'Не удалось прочитать локальную очередь.', u'Could not read the local queue.')
+    elif pending:
+        queue = tr(u'Записей в локальной очереди: {}.', u'Entries in the local queue: {}.').format(pending)
+    else:
+        queue = tr(u'Нет записей в локальной очереди.', u'No entries in the local queue.')
+    problems = tr(u'Снимков не удалось добавить в очередь за сеанс Revit: {}.',
+                  u'Snapshots that could not be queued in this Revit session: {}.').format(errors)
+    note = tr(u'Статус относится к текущей модели и роли. Он не подтверждает доставку в Google, синхронизацию RVT или обновление связи у смежников.',
+              u'This status is for the current model and role. It does not confirm Google delivery, RVT synchronization, or link reload by other disciplines.')
+    forms.alert(u'\n\n'.join((queue, problems, note)),
+                title=tr(u'Состояние отправки', u'Send status'))
+
+
 def auto_publish(window,settings):
-    with QueueLock('lowlife_opening_journal_queue'):
-        store=queue_store()
-        data=store.read()
-        data['items']=enqueue(data.get('items',[]),capture(window,settings))
-        if not store.write(data,notify=False):
-            raise ValueError(tr(u'Изменения в модели зафиксированы, но очередь журнала не сохранена. Обратитесь к администратору.',
-                                u'Model changes were committed, but the journal queue was not saved. Contact the administrator.'))
+    from lowlife.opening_tasks_storage import model_id
+
+    with QueueLock(_QUEUE_LOCK):
+        try:
+            store=queue_store()
+            data=store.read()
+            data['items']=enqueue(data.get('items',[]),capture(window,settings))
+            if not store.write(data,notify=False):
+                raise ValueError(tr(u'Изменения в модели зафиксированы, но очередь журнала не сохранена. Обратитесь к администратору.',
+                                    u'Model changes were committed, but the journal queue was not saved. Contact the administrator.'))
+        except Exception:
+            _session_queue_errors(settings['opening_project'], window.role,
+                                  model_id(window.document), increment=True)
+            raise
     retry_pending(window)
 
 
@@ -240,7 +298,7 @@ def install_sender():
     from System import AppDomain
     from System.Threading import Timer, TimerCallback
     domain=AppDomain.CurrentDomain
-    with QueueLock('lowlife_opening_journal_queue'):
+    with QueueLock(_QUEUE_LOCK):
         if domain.GetData('lowlife_opening_journal_timer') is not None:
             return
         def tick(state):
@@ -259,7 +317,7 @@ def retry_pending(window=None):
     install_sender()
     domain=AppDomain.CurrentDomain
     flag='lowlife_opening_journal_sending'
-    with QueueLock('lowlife_opening_journal_queue'):
+    with QueueLock(_QUEUE_LOCK):
         if domain.GetData(flag) or not queue_store().read().get('items',[]):
             return
         domain.SetData(flag,True)
@@ -270,18 +328,18 @@ def retry_pending(window=None):
                 connection=load_connection(scope['project'],scope['role'],scope['model'])
                 status=request(connection,'status',scope)
                 request(connection,'publish',dict(scope,base_version=status['version'],payload=item['payload']))
-            drain_pending(queue_store(),send,lambda:QueueLock('lowlife_opening_journal_queue'))
+            drain_pending(queue_store(),send,lambda:QueueLock(_QUEUE_LOCK))
         except Exception:
             pass
         finally:
-            with QueueLock('lowlife_opening_journal_queue'):
+            with QueueLock(_QUEUE_LOCK):
                 domain.SetData(flag,None)
     thread=Thread(ThreadStart(worker))
     thread.IsBackground=True
     try:
         thread.Start()
     except Exception:
-        with QueueLock('lowlife_opening_journal_queue'):
+        with QueueLock(_QUEUE_LOCK):
             domain.SetData(flag,None)
 
 

@@ -67,6 +67,7 @@ WPF и pyrevit импортируются лениво (внутри функц�
 
 from lowlife import ui_theme
 import io
+import errno
 from lowlife.i18n import tr
 import json
 import os
@@ -165,21 +166,25 @@ class SavedSettings(dict):
         return dict.get(self, key, default)
 
 
-def _read_file(path):
-    """Словарь из JSON-файла; {} — файла нет, он пуст, битый или не объект."""
-    if not os.path.isfile(path):
-        return {}
-
+def _read_file(path, strict=False):
+    """Read a JSON object; strict readers distinguish missing from unreadable."""
     try:
         with io.open(path, "r", encoding="utf-8") as f:
-            text = f.read()
-        if not text.strip():
-            return {}
-        data = json.loads(text)
+            data = json.load(f)
+    except IOError as ex:
+        if strict and ex.errno != errno.ENOENT:
+            raise
+        return {}
     except Exception:
+        if strict:
+            raise
         return {}
 
-    return data if isinstance(data, dict) else {}
+    if isinstance(data, dict):
+        return data
+    if strict:
+        raise ValueError("Expected a JSON object")
+    return {}
 
 
 def _write_file(path, data):
@@ -270,13 +275,14 @@ class JsonStore(object):
     def path(self):
         return os.path.join(settings_folder(), self._resolve(self._file_name))
 
-    def read(self):
+    def read(self, strict=False):
         """
         Весь словарь из файла (SavedSettings); пустой — если файла нет, он
         пуст или битый. get() незаполненных общих ключей подставляет
-        значения из других кнопок.
+        значения из других кнопок. strict=True не скрывает ошибки чтения.
         """
-        data = rename_keys(_read_file(self.path()), self._renames)
+        data = rename_keys(_read_file(self.path(), strict=True) if strict else
+                           _read_file(self.path()), self._renames)
         return SavedSettings(data, read_shared() if self._share else None)
 
     def write(self, data, notify=True):
