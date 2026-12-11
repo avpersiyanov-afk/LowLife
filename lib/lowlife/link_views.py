@@ -41,7 +41,11 @@ def safe_name(element):
     try:
         return _db().Element.Name.GetValue(element)
     except Exception:
-        return unicode(element.Id)
+        # Python.NET exposes Name directly instead of GetValue on the descriptor.
+        try:
+            return element.Name
+        except Exception:
+            return unicode(element.Id)
 
 
 def template_controls(doc, view, parameter):

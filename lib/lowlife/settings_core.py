@@ -568,12 +568,14 @@ class TextSettings(object):
 
     # --- окно -------------------------------------------------------------
 
-    def show_settings_form(self, values):
+    def show_settings_form(self, values, allow_transfer=True):
         """
         Модальное окно редактирования. Возвращает словарь значений (числа
         у NumberField уже разобраны), settings_transfer.RELOAD (настройки
         загружены из файла — открыть заново) или None, если пользователь
         отменил. «Сохранить» с неверным числом окно не закрывает.
+        allow_transfer=False скрывает импорт/экспорт при редактировании
+        отдельной записи внутри общего файла настроек.
         """
         import clr
         clr.AddReference('PresentationFramework')
@@ -687,10 +689,11 @@ class TextSettings(object):
             result["values"] = settings_transfer.RELOAD
             win.Close()
 
-        settings_transfer.add_transfer_buttons(
-            buttons, self.store.read, self.store.write,
-            self.transfer_label, _on_settings_imported
-        )
+        if allow_transfer:
+            settings_transfer.add_transfer_buttons(
+                buttons, self.store.read, self.store.write,
+                self.transfer_label, _on_settings_imported
+            )
 
         ui_theme.settings_form(
             win, tr(self.heading),
