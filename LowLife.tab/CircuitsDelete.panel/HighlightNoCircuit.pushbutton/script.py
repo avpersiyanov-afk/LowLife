@@ -20,16 +20,14 @@ except Exception:
     config_mode = False
 
 if config_mode:
-    with revit.Transaction(tr(u"Снять подсветку без цепи")):
-        count = clear_highlight(doc, view)
+    count = clear_highlight(doc, view)
 
     forms.alert(
         tr(u"Подсветка снята с {} элементов.").format(count) if count
         else tr(u"На активном виде нет подсветки, поставленной этой кнопкой.")
     )
 else:
-    with revit.Transaction(tr(u"Подсветить элементы без цепи")):
-        count = highlight_elements_without_circuit(doc, view)
+    count = highlight_elements_without_circuit(doc, view)
 
     install_idling_watch(uidoc.Application)
 

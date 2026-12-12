@@ -46,6 +46,7 @@ Z точки = смещению от уровня (отметка уровня �
 работало в исходном скрипте пользователя на его семействах.
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 try:
     unicode  # noqa: F821 — IronPython/Python 2
@@ -257,7 +258,7 @@ def create_on_level(doc, x, y, offset_mm, symbol, level):
     doc.Regenerate()
     if not set_instance_level(instance, level):
         raise Exception(tr(u"не удалось назначить уровень экземпляру Id {}").format(
-            instance.Id.IntegerValue))
+            id_value(instance.Id)))
     doc.Regenerate()
     return instance
 
@@ -285,18 +286,18 @@ def delete_old(doc, symbols, level_ids):
     """
     from System.Collections.Generic import List
 
-    type_ids = set(s.Id.IntegerValue for s in symbols)
-    counts = dict((s.Id.IntegerValue, 0) for s in symbols)
+    type_ids = set(id_value(s.Id) for s in symbols)
+    counts = dict((id_value(s.Id), 0) for s in symbols)
     to_delete = List[ElementId]()
     for instance in FilteredElementCollector(doc).OfClass(FamilyInstance):
         try:
-            type_id = instance.GetTypeId().IntegerValue
+            type_id = id_value(instance.GetTypeId())
         except Exception:
             continue
         if type_id not in type_ids:
             continue
         level_id = _instance_level_id(instance)
-        if level_id is None or level_id.IntegerValue not in level_ids:
+        if level_id is None or id_value(level_id) not in level_ids:
             continue
         to_delete.Add(instance.Id)
         counts[type_id] += 1
@@ -390,11 +391,11 @@ def place_crosses(doc, shafts, levels, settings, symbol, result):
             if not core.shaft_spans_level(min_z, max_z, level_z, tol):
                 result.shaft_levels_skipped += 1
                 continue
-            key = core.dedupe_key(center.X, center.Y, level.Id.IntegerValue)
+            key = core.dedupe_key(center.X, center.Y, id_value(level.Id))
             if key in seen:
                 result.diagnostics.append(
                     tr(u"Шахта Id {}: на уровне «{}» в той же точке уже есть шахта СС — "
-                    u"кроссы не дублируются.").format(shaft.Id.IntegerValue, level.Name))
+                    u"кроссы не дублируются.").format(id_value(shaft.Id), level.Name))
                 continue
             seen.add(key)
 
@@ -406,16 +407,16 @@ def place_crosses(doc, shafts, levels, settings, symbol, result):
                     if room_param and not set_text_param(instance, room_param, niche_text):
                         result.diagnostics.append(
                             tr(u"Кросс Id {}: не удалось записать «{}».").format(
-                                instance.Id.IntegerValue, room_param))
+                                id_value(instance.Id), room_param))
                     result.crosses += 1
                     result.placed_crosses.append(instance)
                     if number == 1:
-                        result.panel_crosses.setdefault(level.Id.IntegerValue, []).append(
+                        result.panel_crosses.setdefault(id_value(level.Id), []).append(
                             (instance, center.X, center.Y, section))
                 except Exception as ex:
                     result.diagnostics.append(
                         tr(u"Шахта Id {}, уровень «{}»: ошибка установки кросса №{}: {}").format(
-                            shaft.Id.IntegerValue, level.Name, number, ex))
+                            id_value(shaft.Id), level.Name, number, ex))
 
 
 # ------------------------------------------------------------
@@ -570,7 +571,7 @@ def _room_id_at(link_doc, point, phase):
         room = link_doc.GetRoomAtPoint(point, phase)
     except Exception:
         room = None
-    return room.Id.IntegerValue if room is not None else None
+    return id_value(room.Id) if room is not None else None
 
 
 def apartment_side(door, link_doc, phase, target_room_id, inset_ft=0.0):
@@ -673,13 +674,13 @@ def place_feeds(doc, levels, settings, symbol, offset_mm, result):
             if core.normalize(_room_name(room)) != core.normalize(target_name):
                 continue
             lot = _room_text_param(room, lot_param)
-            room_lots[room.Id.IntegerValue] = lot
-            room_sections[room.Id.IntegerValue] = (
+            room_lots[id_value(room.Id)] = lot
+            room_sections[id_value(room.Id)] = (
                 _room_text_param(room, section_param) if section_param else u"")
-            room_address[room.Id.IntegerValue] = dict(
+            room_address[id_value(room.Id)] = dict(
                 (letter, _room_text_param(room, name) if name else u"")
                 for letter, name in address_params)
-            rooms.append((room.Id.IntegerValue, lot, _room_elevation(link_doc, room)))
+            rooms.append((id_value(room.Id), lot, _room_elevation(link_doc, room)))
         keep, _ = core.lowest_room_per_lot(rooms)
         warned_rooms = set()
 
@@ -694,7 +695,7 @@ def place_feeds(doc, levels, settings, symbol, offset_mm, result):
                 if side is None:
                     continue
                 room = from_room if side == "from" else to_room
-                room_id = room.Id.IntegerValue
+                room_id = id_value(room.Id)
                 if room_id not in keep:
                     continue
 
@@ -714,7 +715,7 @@ def place_feeds(doc, levels, settings, symbol, offset_mm, result):
                     if point is None:
                         result.diagnostics.append(
                             tr(u"{}: дверь Id {} — не удалось определить точку.").format(
-                                label, door.Id.IntegerValue))
+                                label, id_value(door.Id)))
                         continue
                 host_point = transform.OfPoint(point)
 
@@ -726,10 +727,10 @@ def place_feeds(doc, levels, settings, symbol, offset_mm, result):
                     result.diagnostics.append(
                         tr(u"{}: дверь Id {} — не удалось определить сторону квартиры, подвод "
                         u"Id {} поставлен по оси стены без поворота.").format(
-                            label, door.Id.IntegerValue, instance.Id.IntegerValue))
+                            label, id_value(door.Id), id_value(instance.Id)))
                 result.placed_feeds.append(
                     (instance, host_point.X, host_point.Y, room_sections.get(room_id) or u"",
-                     level.Id.IntegerValue, level.Name, room_address.get(room_id) or {}))
+                     id_value(level.Id), level.Name, room_address.get(room_id) or {}))
                 if not lot:
                     if room_id not in warned_rooms:
                         warned_rooms.add(room_id)
@@ -737,14 +738,14 @@ def place_feeds(doc, levels, settings, symbol, offset_mm, result):
                             tr(u"ВНИМАНИЕ. {}: у помещения «{}» Id {} не заполнено «{}» — "
                             u"подвод Id {} поставлен без имени лота.").format(
                                 label, target_name, room_id, lot_param,
-                                instance.Id.IntegerValue))
+                                id_value(instance.Id)))
                 elif room_param and not set_text_param(instance, room_param, lot):
                     result.diagnostics.append(
                         tr(u"Подвод Id {}: не удалось записать «{}».").format(
-                            instance.Id.IntegerValue, room_param))
+                            id_value(instance.Id), room_param))
             except Exception as ex:
                 result.diagnostics.append(tr(u"{}: дверь Id {} — ошибка: {}").format(
-                    label, door.Id.IntegerValue, ex))
+                    label, id_value(door.Id), ex))
 
 
 # ------------------------------------------------------------
@@ -768,7 +769,7 @@ def build_circuits(doc, settings, result):
         if reason == "no_room_section" and by_section:
             result.diagnostics.append(
                 tr(u"Подвод Id {}: у помещения не заполнена секция — цепь от ближайшей "
-                u"шахты уровня «{}».").format(feed.Id.IntegerValue, level_name))
+                u"шахты уровня «{}».").format(id_value(feed.Id), level_name))
         if index is None:
             result.circuits_failed += 1
             if reason == "no_section":
@@ -776,7 +777,7 @@ def build_circuits(doc, settings, result):
             else:
                 why = tr(u"на уровне нет кроссов")
             result.diagnostics.append(tr(u"Подвод Id {} (уровень «{}»): цепь не создана — {}.").format(
-                feed.Id.IntegerValue, level_name, why))
+                id_value(feed.Id), level_name, why))
             continue
 
         cross = crosses[index][0]
@@ -788,7 +789,7 @@ def build_circuits(doc, settings, result):
         if circuit is None:
             result.circuits_failed += 1
             result.diagnostics.append(tr(u"Подвод Id {} → кросс Id {}: цепь не создана: {}").format(
-                feed.Id.IntegerValue, cross.Id.IntegerValue, error))
+                id_value(feed.Id), id_value(cross.Id), error))
         else:
             result.circuits += 1
 
@@ -826,17 +827,17 @@ def fill_loi(doc, elements, result):
         if match is None:
             result.diagnostics.append(
                 tr(u"LOI: элемент Id {} не попал ни в одну «Форму» — не заполнен.").format(
-                    element.Id.IntegerValue))
+                    id_value(element.Id)))
             continue
         if len(match.forms) > 1:
             result.diagnostics.append(
                 tr(u"LOI: элемент Id {} попал в {} «Формы» — взята первая.").format(
-                    element.Id.IntegerValue, len(match.forms)))
+                    id_value(element.Id), len(match.forms)))
         values = loi_fill.collect_form_values(match.forms[0].element, param_names)
         failed = [name for name, _, ok in loi_fill.apply_values(element, values) if not ok]
         if failed:
             result.diagnostics.append(tr(u"LOI: элемент Id {} — не записано: {}.").format(
-                element.Id.IntegerValue, u", ".join(failed)))
+                id_value(element.Id), u", ".join(failed)))
         result.loi_filled += 1
 
 
@@ -868,14 +869,14 @@ def fill_addresses(doc, settings, result):
         if missing:
             result.diagnostics.append(
                 tr(u"Маркировка подвода Id {}: нет значения {} — записано «{}».").format(
-                    feed.Id.IntegerValue,
+                    id_value(feed.Id),
                     u", ".join(u"{} ({})".format(letter, dict(letters)[letter]) for letter in missing),
                     address))
         if set_text_param(feed, address_param, address):
             result.addresses += 1
         else:
             result.diagnostics.append(tr(u"Маркировка подвода Id {}: не удалось записать «{}».").format(
-                feed.Id.IntegerValue, address_param))
+                id_value(feed.Id), address_param))
 
 
 # ------------------------------------------------------------
@@ -888,11 +889,11 @@ def run(doc, levels, offset_mm, settings, cross_symbol, feed_symbol):
     activate_symbol(doc, cross_symbol)
     activate_symbol(doc, feed_symbol)
 
-    level_ids = set(level.Id.IntegerValue for level in levels)
+    level_ids = set(id_value(level.Id) for level in levels)
     deleted = delete_old(doc, [cross_symbol, feed_symbol], level_ids)
-    result.deleted_crosses = deleted.get(cross_symbol.Id.IntegerValue, 0)
+    result.deleted_crosses = deleted.get(id_value(cross_symbol.Id), 0)
     if feed_symbol.Id != cross_symbol.Id:
-        result.deleted_feeds = deleted.get(feed_symbol.Id.IntegerValue, 0)
+        result.deleted_feeds = deleted.get(id_value(feed_symbol.Id), 0)
 
     shafts = collect_ss_shafts(doc, settings)
     result.shafts = len(shafts)

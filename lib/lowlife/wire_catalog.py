@@ -25,6 +25,7 @@ BuiltInParameter.REF_TABLE_ELEM_NAME + наличию параметра-при�
    (ElementOwnerViewFilter), с «Ключевым именем».
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -76,7 +77,7 @@ class KeySchedule(object):
     def __init__(self, schedule, rows):
         self.schedule = schedule
         self.rows = rows
-        self.name = _name(schedule) or u"ID {}".format(schedule.Id.IntegerValue)
+        self.name = _name(schedule) or u"ID {}".format(id_value(schedule.Id))
         d = schedule.Definition
         self.key_param_name = u""
         try:
@@ -194,7 +195,7 @@ def list_wire_catalog_rows(doc, marker_param_name=None, key_param_name=DEFAULT_K
     rows = []
     for ks in find_wire_catalogs(doc, marker_param_name, key_param_name):
         for row in ks.rows:
-            rid = row.Id.IntegerValue
+            rid = id_value(row.Id)
             if rid in seen:
                 continue
             seen.add(rid)
@@ -231,7 +232,7 @@ def count_circuit_usage(doc, key_param_name=DEFAULT_KEY_PARAM_NAME):
             eid = p.AsElementId()
             if eid is None or eid == ElementId.InvalidElementId:
                 continue
-            usage[eid.IntegerValue] = usage.get(eid.IntegerValue, 0) + 1
+            usage[id_value(eid)] = usage.get(id_value(eid), 0) + 1
         except Exception:
             pass
     return usage
@@ -292,7 +293,7 @@ def add_row(doc, ks):
     группировки в теле, поэтому перебираем несколько. Новый элемент
     находим по разнице строк до/после. Возвращает элемент или None.
     """
-    before = set(r.Id.IntegerValue for r in _schedule_rows(doc, ks.schedule))
+    before = set(id_value(r.Id) for r in _schedule_rows(doc, ks.schedule))
     section = ks.schedule.GetTableData().GetSectionData(SectionType.Body)
     first, last = section.FirstRowNumber, section.LastRowNumber
     inserted = False
@@ -309,7 +310,7 @@ def add_row(doc, ks):
         return None
     doc.Regenerate()
     for row in _schedule_rows(doc, ks.schedule):
-        if row.Id.IntegerValue not in before:
+        if id_value(row.Id) not in before:
             return row
     return None
 
@@ -352,7 +353,7 @@ def write_row(row, values, writable):
             changed += 1
         else:
             errors.append(tr(u"«{}», {}: не записалось значение «{}»").format(
-                key_name(row) or row.Id.IntegerValue, name, text))
+                key_name(row) or id_value(row.Id), name, text))
     return changed, errors
 
 
@@ -367,10 +368,10 @@ def apply_entries(doc, ks, entries):
     writable = writable_fields(ks)
 
     # ключевые имена строк, которые правка не трогает, + имена из записей
-    touched = set(el.Id.IntegerValue for el, _ in entries if el is not None)
+    touched = set(id_value(el.Id) for el, _ in entries if el is not None)
     names = set()
     for row in ks.rows:
-        if row.Id.IntegerValue not in touched:
+        if id_value(row.Id) not in touched:
             names.add((key_name(row) or u"").strip().lower())
     ok_entries = []
     for el, values in entries:

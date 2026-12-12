@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 try:
     unicode
 except NameError:
@@ -43,7 +44,7 @@ def collect_element_points(doc):
             if point is None:
                 point = connector_point(element)
             if point is not None:
-                points[element.Id.IntegerValue] = point
+                points[id_value(element.Id)] = point
     return points
 
 def element_point(element):

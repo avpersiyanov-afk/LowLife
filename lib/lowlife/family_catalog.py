@@ -43,6 +43,7 @@ Document.LoadFamily управляет собственной транзакци
 revit.Transaction (см. write_stamp).
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 try:
     unicode  # noqa: F821 — IronPython/Python 2
@@ -617,7 +618,7 @@ def list_family_categories(doc):
     counts = {}
 
     for fam, cat in _iter_loadable_families(doc):
-        cid = cat.Id.IntegerValue
+        cid = id_value(cat.Id)
         cats[cid] = cat
         counts[cid] = counts.get(cid, 0) + 1
 
@@ -634,13 +635,13 @@ def list_families_in_categories(doc, cat_ids):
     targets = set()
     for cid in cat_ids:
         try:
-            targets.add(cid.IntegerValue)
+            targets.add(id_value(cid))
         except AttributeError:
             targets.add(int(cid))
 
     result = []
     for fam, cat in _iter_loadable_families(doc):
-        if cat.Id.IntegerValue in targets:
+        if id_value(cat.Id) in targets:
             result.append(fam)
 
     result.sort(key=lambda f: (_safe_element_name(f) or u"").lower())

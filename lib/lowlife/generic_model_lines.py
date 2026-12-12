@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Преобразование линейных обобщённых моделей в линии аннотаций."""
 
+from lowlife.element_ids import id_value
 try:
     unicode
 except NameError:
@@ -70,7 +71,7 @@ def list_generic_model_type_options(doc):
 def _is_generic_model(element):
     try:
         return (element.Category is not None and
-                element.Category.Id.IntegerValue ==
+                id_value(element.Category.Id) ==
                 int(DB.BuiltInCategory.OST_GenericModel))
     except Exception:
         return False
@@ -78,7 +79,7 @@ def _is_generic_model(element):
 
 def _element_label(element):
     try:
-        element_id = element.Id.IntegerValue
+        element_id = id_value(element.Id)
     except Exception:
         element_id = u"?"
     try:
@@ -339,7 +340,7 @@ def convert_detail_lines_to_generic_models(doc, view, elements, symbol):
             created_z_mm = (created_z * MM_IN_FOOT
                             if created_z is not None else target_elevation_ft * MM_IN_FOOT)
             result["created_details"].append({
-                "id": created.Id.IntegerValue,
+                "id": id_value(created.Id),
                 "type": unicode(safe_name(symbol) or u""),
                 "level": unicode(safe_name(level) or u""),
                 "elevation_mm": created_z_mm,

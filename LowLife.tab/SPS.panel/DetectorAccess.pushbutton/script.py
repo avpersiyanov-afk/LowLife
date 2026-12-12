@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Доступ к\nизвещателям"
 __doc__ = (
     u"Проверяет доступ к пожарным извещателям с пола: под ними есть пол, они не над "
@@ -47,12 +48,12 @@ if not views:
 if selected:
     detectors = selected
 else:
-    level_ids = set(view.GenLevel.Id.IntegerValue for view in views)
+    level_ids = set(id_value(view.GenLevel.Id) for view in views)
     levels = slab_marks.plan_levels(doc)
     detectors = []
     for detector in slab_marks.collect_detectors(doc, settings):
         level, _z = slab_marks.level_of(doc, detector, levels)
-        if level is not None and level.Id.IntegerValue in level_ids:
+        if level is not None and id_value(level.Id) in level_ids:
             detectors.append(detector)
 if not detectors:
     forms.alert(tr(u"Не найдено ни одного извещателя (проверьте слова в настройках: Shift+клик)."),

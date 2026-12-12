@@ -16,6 +16,7 @@ XY: у плана координаты X/Y сохраняются) или на �
 (линии проецируются в плоскость вида).
 """
 
+from lowlife.element_ids import id_value
 import math
 import os
 import shutil
@@ -87,7 +88,7 @@ def find_imports(doc, view, selected_ids):
 def import_label(doc, imp):
     cad_type = doc.GetElement(imp.GetTypeId())
     name = element_name(cad_type) if cad_type is not None else u""
-    return name or u"Импорт {}".format(imp.Id.IntegerValue)
+    return name or u"Импорт {}".format(id_value(imp.Id))
 
 
 def _model_folder(doc):

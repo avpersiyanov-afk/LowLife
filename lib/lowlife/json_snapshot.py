@@ -43,6 +43,7 @@
 «Да/Нет» — да/нет.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -157,7 +158,7 @@ _SPATIAL_CATEGORY_IDS = _bic_ids("OST_Rooms", "OST_MEPSpaces", "OST_Areas")
 
 def _category_id(el):
     try:
-        return el.Category.Id.IntegerValue
+        return id_value(el.Category.Id)
     except Exception:
         return None
 
@@ -175,7 +176,7 @@ def _is_exportable(el, allow_annotation=False):
     if cat is None:
         return False
     try:
-        cid = cat.Id.IntegerValue
+        cid = id_value(cat.Id)
     except Exception:
         return False
     if cid in _JUNK_CATEGORY_IDS:
@@ -272,22 +273,22 @@ def add_circuits(doc, elements):
     элементы (как устройство или как панель). Цепей на виде не видно,
     поэтому коллектор по виду их не находит — добираем отдельно.
     """
-    ids = set(el.Id.IntegerValue for el in elements)
+    ids = set(id_value(el.Id) for el in elements)
     extra = []
     for system in FilteredElementCollector(doc).OfClass(ElectricalSystem):
-        if system.Id.IntegerValue in ids:
+        if id_value(system.Id) in ids:
             continue
         related = False
         try:
             base = system.BaseEquipment
-            related = base is not None and base.Id.IntegerValue in ids
+            related = base is not None and id_value(base.Id) in ids
         except Exception:
             pass
         if not related:
-            related = any(m.Id.IntegerValue in ids for m in _circuit_members(system))
+            related = any(id_value(m.Id) in ids for m in _circuit_members(system))
         if related:
             extra.append(system)
-            ids.add(system.Id.IntegerValue)
+            ids.add(id_value(system.Id))
     return list(elements) + extra
 
 
@@ -335,7 +336,7 @@ def element_record(doc, el, options, room_index=None, used_rooms=None):
         pass
 
     rec = OrderedDict()
-    rec["id"] = el.Id.IntegerValue
+    rec["id"] = id_value(el.Id)
     rec["uid"] = el.UniqueId
     rec["category"] = _category_name(el)
     if type_el is not None:
@@ -469,12 +470,12 @@ def _level_elevations(doc, elements, options):
         except Exception:
             level = None
         if level is not None:
-            levels[level.Id.IntegerValue] = level
+            levels[id_value(level.Id)] = level
     if (options.get("scope") or SCOPE_VIEW) == SCOPE_VIEW:
         try:
             gen = doc.ActiveView.GenLevel
             if gen is not None:
-                levels[gen.Id.IntegerValue] = gen
+                levels[id_value(gen.Id)] = gen
         except Exception:
             pass
     out = []
@@ -571,7 +572,7 @@ def _write_param(p, text):
 
 def _plan_params(el, params, hashes, res):
     u"""Правки параметров одного элемента (список Change), счётчики — в res."""
-    eid = el.Id.IntegerValue
+    eid = id_value(el.Id)
     pmap = dict(_instance_params(el))
     out = []
     for name, raw in params.items():

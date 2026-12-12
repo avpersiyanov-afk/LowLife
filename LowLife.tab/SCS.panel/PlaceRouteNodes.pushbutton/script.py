@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Узлы\nтрассы"
 __doc__ = (
     u"Расставляет панели/узлы маршрута/стояки в точках трассы кабеля.\n\n"
@@ -109,7 +110,7 @@ for category_name, type_id in TYPE_ID_BY_CATEGORY.items():
         )
     symbols_by_category[category_name] = symbol
 
-placed_type_ids = set(t.IntegerValue for t in TYPE_ID_BY_CATEGORY.values())
+placed_type_ids = set(id_value(t) for t in TYPE_ID_BY_CATEGORY.values())
 
 
 # ------------------------------------------------------------
@@ -139,7 +140,7 @@ for el in generic:
 
     data = {
         "element": el,
-        "id": el.Id.IntegerValue,
+        "id": id_value(el.Id),
         "curve": curve,
         "p1": p1,
         "p2": p2
@@ -391,7 +392,7 @@ for m in marked_points:
 existing_list = []
 for el in FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_GenericModel).WhereElementIsNotElementType():
     try:
-        if el.GetTypeId().IntegerValue in placed_type_ids:
+        if id_value(el.GetTypeId()) in placed_type_ids:
             pt = get_point(el)
             if pt is not None:
                 existing_list.append((el, pt))
@@ -628,7 +629,7 @@ with revit.Transaction("Place Route Nodes"):
 
             set_string_param(el, ROUTE_PARAM_NAME, route_value)
             created.append(el)
-            created_origin_by_id[el.Id.IntegerValue] = node
+            created_origin_by_id[id_value(el.Id)] = node
 
 
 # ------------------------------------------------------------
@@ -670,14 +671,14 @@ for el in FilteredElementCollector(doc) \
         .OfCategory(BuiltInCategory.OST_GenericModel) \
         .WhereElementIsNotElementType():
     try:
-        if el.GetTypeId().IntegerValue in placed_type_ids:
+        if id_value(el.GetTypeId()) in placed_type_ids:
             pt = get_point(el)
             if pt is not None:
                 all_placed_after.append((el, pt))
     except:
         continue
 
-created_ids_set = set(el.Id.IntegerValue for el in created)
+created_ids_set = set(id_value(el.Id) for el in created)
 
 duplicate_pairs = []
 exact_duplicate_pairs = []
@@ -704,9 +705,9 @@ if duplicate_pairs:
         при клике в окне вывода pyRevit) — если linkify недоступен в этой
         версии pyRevit, откатывается на обычный текст с ID."""
         try:
-            return output.linkify([el.Id], title=str(el.Id.IntegerValue))
+            return output.linkify([el.Id], title=str(id_value(el.Id)))
         except:
-            return str(el.Id.IntegerValue)
+            return str(id_value(el.Id))
 
     output.print_md(
         tr(u"### Элементы почти/точно в одной точке после расстановки — весь документ ({})").format(
@@ -733,7 +734,7 @@ if duplicate_pairs:
         получилась точка этого элемента — только для созданных этим
         запуском (для "уже был" происхождение неизвестно, элемент не из
         insert_nodes этого прогона)."""
-        node = created_origin_by_id.get(el.Id.IntegerValue)
+        node = created_origin_by_id.get(id_value(el.Id))
         if node is None:
             return u"-"
         seg_ids = node.get("segment_ids", [])
@@ -749,8 +750,8 @@ if duplicate_pairs:
         кластеризацией (merge_nodes) и фактическим созданием элемента
         (NewFamilyInstance) — то есть где именно две разные точки
         "слиплись" в одну."""
-        node_i = created_origin_by_id.get(el_i.Id.IntegerValue)
-        node_j = created_origin_by_id.get(el_j.Id.IntegerValue)
+        node_i = created_origin_by_id.get(id_value(el_i.Id))
+        node_j = created_origin_by_id.get(id_value(el_j.Id))
         if node_i is None or node_j is None:
             return u"-"
         try:
@@ -763,10 +764,10 @@ if duplicate_pairs:
     for el_i, el_j, d in sorted(duplicate_pairs, key=lambda t: t[2]):
         duplicate_pairs_table.append([
             _link(el_i),
-            tr(u"новый") if el_i.Id.IntegerValue in created_ids_set else tr(u"уже был"),
+            tr(u"новый") if id_value(el_i.Id) in created_ids_set else tr(u"уже был"),
             _origin_text(el_i),
             _link(el_j),
-            tr(u"новый") if el_j.Id.IntegerValue in created_ids_set else tr(u"уже был"),
+            tr(u"новый") if id_value(el_j.Id) in created_ids_set else tr(u"уже был"),
             _origin_text(el_j),
             u"{:.1f}".format(d * MM_PER_FT),
             _raw_distance_text(el_i, el_j),
@@ -789,8 +790,8 @@ if duplicate_pairs:
     seen_dup_ids = set()
     for el_i, el_j, _d in duplicate_pairs:
         for el in (el_i, el_j):
-            if el.Id.IntegerValue not in seen_dup_ids:
-                seen_dup_ids.add(el.Id.IntegerValue)
+            if id_value(el.Id) not in seen_dup_ids:
+                seen_dup_ids.add(id_value(el.Id))
                 dup_selection_ids.Add(el.Id)
     try:
         uidoc.Selection.SetElementIds(dup_selection_ids)

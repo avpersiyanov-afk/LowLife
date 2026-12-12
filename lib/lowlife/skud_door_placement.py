@@ -41,6 +41,7 @@ Revit трактует Z точки вставки у конкретного с�
 пропускается.
 """
 
+from lowlife.element_ids import id_value
 import math
 from lowlife.i18n import tr
 
@@ -298,7 +299,7 @@ def collect_rooms_with_doors(doc, view):
         by_id = {}
         for room in rooms:
             entry = RoomEntry(room, source)
-            by_id[room.Id.IntegerValue] = entry
+            by_id[id_value(room.Id)] = entry
             entries.append(entry)
 
         doors = FilteredElementCollector(source.doc) \
@@ -323,7 +324,7 @@ def collect_rooms_with_doors(doc, view):
                 room = side_rooms[sign]
                 if room is None:
                     continue
-                entry = by_id.get(room.Id.IntegerValue)
+                entry = by_id.get(id_value(room.Id))
                 if entry is None:
                     continue
                 other = side_rooms[-sign]
@@ -730,7 +731,7 @@ def draw_door_markers(doc, view, marked):
                 view.SetElementOverrides(detail.Id, styles[included])
             except:
                 pass
-            created.append(detail.Id.IntegerValue)
+            created.append(id_value(detail.Id))
     return created
 
 

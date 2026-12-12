@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Расчёт\nдлины цепи"
 __doc__ = (
     u"Считает длины кабеля по трассе и номера/маршруты цепей для целевых "
@@ -176,7 +177,7 @@ for e in all_generic:
         duplicate_addr_report.append(
             tr(u"Адрес «{}»: элементы {} и {} — оставлен первый, второй проигнорирован. "
             u"Запустите «Адреса узлов» заново.").format(
-                sid, segments[sid]["el"].Id.IntegerValue, e.Id.IntegerValue
+                sid, id_value(segments[sid]["el"].Id), id_value(e.Id)
             )
         )
         continue
@@ -246,8 +247,8 @@ for c in all_circuits:
     elif circuit_class == "POWER":
         power_circuits.append(c)
 
-fo_circuits.sort(key=lambda x: (norm(circuit_panel_name(x)) or u"", norm(x.Name) or u"", x.Id.IntegerValue))
-power_circuits.sort(key=lambda x: (norm(circuit_panel_name(x)) or u"", norm(x.Name) or u"", x.Id.IntegerValue))
+fo_circuits.sort(key=lambda x: (norm(circuit_panel_name(x)) or u"", norm(x.Name) or u"", id_value(x.Id)))
+power_circuits.sort(key=lambda x: (norm(circuit_panel_name(x)) or u"", norm(x.Name) or u"", id_value(x.Id)))
 
 fo_number_written = 0
 power_number_written = 0
@@ -311,7 +312,7 @@ with revit.Transaction("Sync Circuits And Lengths"):
                 continue
 
             dev = normal_devs[0]
-            dev_id = dev.Id.IntegerValue
+            dev_id = id_value(dev.Id)
 
             if dev_id not in processed_devices:
                 dev_pt = get_point(dev)
@@ -341,7 +342,7 @@ with revit.Transaction("Sync Circuits And Lengths"):
                 no_path_report.append(
                     tr(u"Цепь «{}» (панель {}): {} -> {} — путь не найден. "
                     u"Ближайший разрыв: {} <-> {} (зазор {:.2f} м)").format(
-                        norm(c.Name) or c.Id.IntegerValue, panel_name,
+                        norm(c.Name) or id_value(c.Id), panel_name,
                         panel_start, end_sid,
                         near_a, near_b,
                         (gap * 0.3048) if gap is not None else 0.0
@@ -429,7 +430,7 @@ with revit.Transaction("Sync Circuits And Lengths"):
             if not segment_list_name:
                 segment_list_name = clean_text_value(load_name)
             if not segment_list_name:
-                segment_list_name = clean_text_value(norm(c.Name)) or u"Circuit {}".format(c.Id.IntegerValue)
+                segment_list_name = clean_text_value(norm(c.Name)) or u"Circuit {}".format(id_value(c.Id))
 
             for sid in path:
                 info = segment_info_map.setdefault(sid, {"loads": set(), "fo": 0, "utp": 0})

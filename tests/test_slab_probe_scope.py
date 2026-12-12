@@ -13,6 +13,8 @@ def method(name,ns):
     tree=ast.parse(PATH.read_text(encoding='utf-8'))
     cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='SlabProbe')
     node=next(n for n in cls.body if isinstance(n,ast.FunctionDef) and n.name==name)
+    from lowlife.element_ids import id_value
+    ns['id_value'] = id_value
     exec(compile(ast.Module(body=[node],type_ignores=[]),str(PATH),'exec'),ns)
     return ns[name]
 

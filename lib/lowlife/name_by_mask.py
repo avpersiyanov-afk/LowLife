@@ -13,6 +13,7 @@ name_by_mask_settings. Функции write_* меняют модель — вы
 транзакции.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -72,7 +73,7 @@ def element_label(el):
     except Exception:
         pass
     try:
-        eid = unicode(el.Id.IntegerValue)
+        eid = unicode(id_value(el.Id))
     except Exception:
         eid = u"?"
     return u"{} [{}]".format(name, eid) if name else u"[{}]".format(eid)
@@ -148,7 +149,7 @@ def _circuit_label(circuit):
     except Exception:
         number = None
     try:
-        eid = unicode(circuit.Id.IntegerValue)
+        eid = unicode(id_value(circuit.Id))
     except Exception:
         eid = u"?"
     return tr(u"цепь {} [{}]").format(number, eid) if number else tr(u"цепь [{}]").format(eid)
@@ -206,7 +207,7 @@ def write_load_names(doc, elements, settings):
             result.skip(u"{} — {}".format(element_label(el), reason))
             continue
         for circuit in circuits:
-            key = circuit.Id.IntegerValue
+            key = id_value(circuit.Id)
             if key not in planned:
                 planned[key] = (circuit, {})
                 order.append(key)
@@ -236,7 +237,7 @@ def write_load_names(doc, elements, settings):
 def is_electrical_equipment(el):
     try:
         return el.Category is not None and \
-            el.Category.Id.IntegerValue == int(BuiltInCategory.OST_ElectricalEquipment)
+            id_value(el.Category.Id) == int(BuiltInCategory.OST_ElectricalEquipment)
     except Exception:
         return False
 

@@ -17,6 +17,7 @@
 правили, не трогается; правка поверх перемещения в модели — конфликт.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -167,7 +168,7 @@ def plan_location(doc, el, rec, hashes, res):
     file_loc = rec.get("location")
     if not isinstance(file_loc, dict) or not file_loc:
         return None
-    eid = el.Id.IntegerValue
+    eid = id_value(el.Id)
 
     cur = location_record(el)
     if cur is None:
@@ -214,11 +215,11 @@ def plan_location(doc, el, rec, hashes, res):
 def tagged_ids(tag):
     u"""Id (int) элементов текущего документа, которые марка маркирует."""
     try:
-        return [i.IntegerValue for i in tag.GetTaggedLocalElementIds()]
+        return [id_value(i) for i in tag.GetTaggedLocalElementIds()]
     except Exception:
         pass
     try:
-        return [tag.TaggedLocalElementId.IntegerValue]
+        return [id_value(tag.TaggedLocalElementId)]
     except Exception:
         return []
 
@@ -228,18 +229,18 @@ def collect_tags(doc, elements, view=None):
     Марки (IndependentTag) выгружаемых элементов: на виде view, если задан,
     иначе на всех видах. Возвращает список марок, которых ещё нет в elements.
     """
-    ids = set(el.Id.IntegerValue for el in elements)
+    ids = set(id_value(el.Id) for el in elements)
     if view is not None:
         collector = FilteredElementCollector(doc, view.Id)
     else:
         collector = FilteredElementCollector(doc)
     out = []
     for tag in collector.OfClass(IndependentTag):
-        if tag.Id.IntegerValue in ids:
+        if id_value(tag.Id) in ids:
             continue
         if any(i in ids for i in tagged_ids(tag)):
             out.append(tag)
-            ids.add(tag.Id.IntegerValue)
+            ids.add(id_value(tag.Id))
     return out
 
 

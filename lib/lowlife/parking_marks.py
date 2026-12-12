@@ -18,6 +18,7 @@
 Вызывать внутри открытой транзакции.
 """
 
+from lowlife.element_ids import id_value
 import math
 from lowlife.i18n import tr
 
@@ -239,7 +240,7 @@ class ParkingItem(object):
     def label(self):
         part = tr(u", часть {}").format(self.part) if self.part else u""
         return u"{}: {} (Id {}{})".format(self.link_name, _family_and_type(self.element) or u"",
-                                         self.element.Id.IntegerValue, part)
+                                         id_value(self.element.Id), part)
 
     def xy_range(self):
         xs = [p.X for p in self.corners]
@@ -373,7 +374,7 @@ def collect(doc, view, settings):
     words = group_words(settings)
     bottom, top = view_z_range(doc, view)
     for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance):
-        name = safe_element_name(link) or tr(u"связь {}").format(link.Id.IntegerValue)
+        name = safe_element_name(link) or tr(u"связь {}").format(id_value(link.Id))
         try:
             link_doc = link.GetLinkDocument()
         except Exception:
@@ -396,7 +397,7 @@ def collect(doc, view, settings):
             group = core.classify(match_text(element), words) or core.OTHER.key
             items = make_items(link, name, element, transform, group)
             if not items:
-                result.no_geometry.append(u"{}: Id {}".format(name, element.Id.IntegerValue))
+                result.no_geometry.append(u"{}: Id {}".format(name, id_value(element.Id)))
             for item in items:
                 reason = None
                 if not core.overlaps(item.bottom_z, item.top_z, bottom, top):
@@ -460,11 +461,11 @@ def clear_view(doc, view, note_type):
     for note in FilteredElementCollector(doc, view.Id).OfClass(TextNote):
         if note.GetTypeId() == note_type.Id:
             ids.Add(note.Id)
-    spot_ids = set(t.Id.IntegerValue for t in FilteredElementCollector(doc).OfClass(SpotDimensionType)
+    spot_ids = set(id_value(t.Id) for t in FilteredElementCollector(doc).OfClass(SpotDimensionType)
                    if safe_element_name(t) == SPOT_TYPE_NAME)
     if spot_ids:
         for dimension in FilteredElementCollector(doc, view.Id).OfClass(SpotDimension):
-            if dimension.GetTypeId().IntegerValue in spot_ids:
+            if id_value(dimension.GetTypeId()) in spot_ids:
                 ids.Add(dimension.Id)
     for region in FilteredElementCollector(doc, view.Id).OfClass(FilledRegion):
         if (_comment(region) or u"").startswith(REGION_TAG):

@@ -58,6 +58,7 @@ RISER_SPACING_MM) стояли бы почти вплотную друг к др
 # scs.py:get_workset_name), чтобы panel_riser_x/panel_collector_y (чистые
 # функции, без Revit API) можно было тестировать вне Revit — см.
 # tests/test_scs_schematic.py.
+from lowlife.element_ids import id_value
 import colorsys
 
 MM_TO_FT = 1.0 / 304.8
@@ -532,7 +533,7 @@ def sync_panel_buses(doc, view, new_state, old_bus_line_ids, panels_order,
 
             elem = draw_segment(doc, view, min(xs), collector_y, max(xs), collector_y)
             if elem is not None:
-                new_ids.append(elem.Id.IntegerValue)
+                new_ids.append(id_value(elem.Id))
                 _set_style(elem, style)
 
             for x, instance_id in x_instance_list:
@@ -542,13 +543,13 @@ def sync_panel_buses(doc, view, new_state, old_bus_line_ids, panels_order,
                 )
                 elem = draw_segment(doc, view, x, drop_top_y, x, collector_y)
                 if elem is not None:
-                    new_ids.append(elem.Id.IntegerValue)
+                    new_ids.append(id_value(elem.Id))
                     _set_style(elem, style)
 
         if collector_ys:
             elem = draw_segment(doc, view, riser_x, min(collector_ys), riser_x, max(collector_ys))
             if elem is not None:
-                new_ids.append(elem.Id.IntegerValue)
+                new_ids.append(id_value(elem.Id))
                 _set_style(elem, style)
 
             panel_self = device_by_uid.get(panel_uid)
@@ -648,7 +649,7 @@ def sync_trunk_links(doc, view, new_state, old_trunk_line_ids, trunk_links, pane
             # строго по X узла, без сдвига).
             elem = draw_segment(doc, view, stub_x, panel_drop_top_y, stub_x, drop_y)
             if elem is not None:
-                new_ids.append(elem.Id.IntegerValue)
+                new_ids.append(id_value(elem.Id))
                 _set_style(elem, style)
 
             member_points.append((stub_x, drop_y))
@@ -656,7 +657,7 @@ def sync_trunk_links(doc, view, new_state, old_trunk_line_ids, trunk_links, pane
         for x1, y1, x2, y2 in trunk_component_segments(member_points, lane_x):
             elem = draw_segment(doc, view, x1, y1, x2, y2)
             if elem is not None:
-                new_ids.append(elem.Id.IntegerValue)
+                new_ids.append(id_value(elem.Id))
                 _set_style(elem, style)
 
     return new_ids, skipped

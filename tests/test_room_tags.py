@@ -54,6 +54,8 @@ def scene():
               _room_placed=lambda r: True,
               _room_center_host=lambda *args: NS(X=0, Y=0, Z=0),
               _point_in_view_crop=lambda *args: True)
+    from lowlife.element_ids import id_value
+    ns['id_value'] = id_value
     exec(compile(ast.Module(body=functions, type_ignores=[]), str(path), 'exec'), ns)
     doc = NS(Delete=delete, Create=NS(NewRoomTag=create))
 

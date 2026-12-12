@@ -14,6 +14,7 @@
 по строкам, где источник выбран (не пропущена).
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 try:
     unicode  # noqa: F821 — IronPython/Python 2
@@ -55,7 +56,7 @@ class _ConflictRow(object):
         self.match = match
         el = match.element
 
-        self.IdText = unicode(el.Id.IntegerValue)
+        self.IdText = unicode(id_value(el.Id))
         self.TypeName = loi_fill.element_display_name(doc, el)
 
         self._forms_by_label = {}

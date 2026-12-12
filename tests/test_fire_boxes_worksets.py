@@ -24,6 +24,8 @@ def adapter(workshared=True):
                          WorksetKind=SimpleNamespace(UserWorkset='user'),
                          BuiltInParameter=SimpleNamespace(ELEM_PARTITION_PARAM='partition'))
     scope = {'DB': db, 'unicode': str, 'tr': lambda ru, en: en}
+    from lowlife.element_ids import id_value
+    scope['eid'] = id_value
     exec(compile(tree, str(source), 'exec'), scope)
     doc = SimpleNamespace(IsWorkshared=workshared,
                           GetWorksetTable=lambda: SimpleNamespace(GetActiveWorksetId=lambda: first.Id))

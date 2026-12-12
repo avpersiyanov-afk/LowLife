@@ -12,6 +12,7 @@
 place_route_nodes().
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     FilteredElementCollector, BuiltInCategory, ElementId
 )
@@ -67,7 +68,7 @@ def collect_segments(doc, view, family_filter):
 
         data = {
             "element": el,
-            "id": el.Id.IntegerValue,
+            "id": id_value(el.Id),
             "curve": curve,
             "p1": p1,
             "p2": p2
@@ -258,7 +259,7 @@ def find_existing_markers(generic, placed_type_ids):
 
     for el in generic:
         try:
-            if el.GetTypeId().IntegerValue in placed_type_ids:
+            if id_value(el.GetTypeId()) in placed_type_ids:
                 pt = get_point(el)
                 if pt is not None:
                     existing_list.append((el, pt))
@@ -386,7 +387,7 @@ def place_route_nodes(doc, view, config, symbols_by_category, document_levels):
         config.get("workset_filter_key")
     )
 
-    placed_type_ids = set(s.Id.IntegerValue for s in symbols_by_category.values())
+    placed_type_ids = set(id_value(s.Id) for s in symbols_by_category.values())
     existing_list = find_existing_markers(generic, placed_type_ids)
     existing_points = [pt for el, pt in existing_list]
 

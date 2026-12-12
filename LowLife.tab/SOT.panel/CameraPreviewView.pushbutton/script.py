@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 __title__ = u"Вид как\nс камеры"
 __doc__ = (
     u"Создаёт (или обновляет, если уже создан) 3D-перспективный вид Revit "
@@ -76,7 +77,7 @@ def _report(results):
         try:
             link = output.linkify(cam.Id) if cam is not None else u"—"
         except Exception:
-            link = u"[{}]".format(cam.Id.IntegerValue if cam is not None else u"—")
+            link = u"[{}]".format(id_value(cam.Id) if cam is not None else u"—")
         marker = u"OK  " if status == u"ok" else (u"~   " if is_ok else u"FAIL")
         view_note = u""
         if view3d is not None:

@@ -41,6 +41,7 @@ build_scs_manual_circuits — имя нагрузки у таких цепей �
 суффиксом "-1"/"-2" по номеру коннектора.
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import ElementId
 from lowlife.i18n import tr
 
@@ -135,16 +136,16 @@ def build_scs_manual_circuits(doc, panel_el, device_els, conductor_id, settings)
                 if circuit is None:
                     if connector_count > 1:
                         errors.append(tr(u"Устройство ID {} (коннектор {}/{}): {}").format(
-                            dev.Id.IntegerValue, i + 1, connector_count, error
+                            id_value(dev.Id), i + 1, connector_count, error
                         ))
                     else:
-                        errors.append(tr(u"Устройство ID {}: {}").format(dev.Id.IntegerValue, error))
+                        errors.append(tr(u"Устройство ID {}: {}").format(id_value(dev.Id), error))
                     continue
 
                 created += 1
 
                 if error:
-                    errors.append(tr(u"Устройство ID {}: {}").format(dev.Id.IntegerValue, error))
+                    errors.append(tr(u"Устройство ID {}: {}").format(id_value(dev.Id), error))
 
                 set_circuit_wire_type(doc, circuit, conductor_id)
 

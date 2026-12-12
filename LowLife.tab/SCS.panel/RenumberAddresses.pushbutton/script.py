@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -147,7 +148,7 @@ for el in collector:
     if isinstance(loc, LocationCurve):
         c = loc.Curve
         lines.append({
-            "id": el.Id.IntegerValue,
+            "id": id_value(el.Id),
             "element": el,
             "p1": pt2(c.GetEndPoint(0)),
             "p2": pt2(c.GetEndPoint(1))
@@ -185,7 +186,7 @@ for el in collector:
     panel_keyword_rank = keyword_match_rank(el, PANEL_KEYWORDS, PANEL_EXCLUDE_KEYWORDS) if is_panel else None
 
     points.append({
-        "id": el.Id.IntegerValue,
+        "id": id_value(el.Id),
         "element": el,
         "point": pt2(pt),
         "is_route": is_route,
@@ -468,7 +469,7 @@ for p in route_points:
 # видеть на этом же виде не обязательно (см. комментарий ниже, про
 # топологию через стояк).
 visible_on_view_ids = set(
-    eid.IntegerValue for eid in
+    id_value(eid) for eid in
     FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().ToElementIds()
 )
 
@@ -500,7 +501,7 @@ for p in all_panels_doc:
 # (её настоящий ближайший узел — на её собственном виде).
 target_panels_on_view = [
     p for p in target_panels_by_name.values()
-    if p.Id.IntegerValue in visible_on_view_ids
+    if id_value(p.Id) in visible_on_view_ids
 ]
 
 all_circuits = FilteredElementCollector(doc) \
@@ -528,10 +529,10 @@ for c in all_circuits:
     for d in raw_devs:
         if is_excluded_device(d, EXCLUDED_DEVICE_KEYWORDS):
             continue
-        if d.Id.IntegerValue not in visible_on_view_ids:
+        if id_value(d.Id) not in visible_on_view_ids:
             devices_excluded_device_not_on_view.append(d)
             continue
-        devices_by_id[d.Id.IntegerValue] = d
+        devices_by_id[id_value(d.Id)] = d
 
 nearest_written = 0
 # Причины, по которым для панели/устройства НЕ записано значение —
@@ -590,9 +591,9 @@ if any_nearest_issues:
 
     def _link_dev(el):
         try:
-            return output.linkify([el.Id], title=str(el.Id.IntegerValue))
+            return output.linkify([el.Id], title=str(id_value(el.Id)))
         except:
-            return str(el.Id.IntegerValue)
+            return str(id_value(el.Id))
 
     output.print_md(tr(u"### «Ближайший узел маршрута» — кому и почему не записано"))
 

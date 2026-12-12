@@ -14,6 +14,8 @@ def scope_with_definitions(**scope):
     tree.body = [node for node in tree.body
                  if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in names]
     scope.update(core=core, VIEW_3D_NAME='LOI', FILLED_FILTER_NAME='Filled')
+    from lowlife.element_ids import id_value
+    scope['id_value'] = id_value
     exec(compile(tree, str(path), 'exec'), scope)
     return scope
 

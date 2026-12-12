@@ -684,6 +684,9 @@ def _poll_and_rename(cfg, armed_at, token=None):
 def _do_rename(folder, cfg):
     try:
         plans = export_rename.plan_renames(folder, cfg)
+    except ValueError as exc:
+        _msgbox(unicode(exc), tr(u"Переименование выгрузки"))
+        return
     except Exception:
         _log(_exc(u"_do_rename: plan_renames упал"))
         return
@@ -728,10 +731,12 @@ def _do_rename(folder, cfg):
     # пока висел диалог, файлы могли уже переименоваться (другой запуск /
     # ручная кнопка) — берём только то, что всё ещё валидно
     try:
+        approved = set(ok)
         fresh_ok = [p for p in export_rename.plan_renames(folder, cfg)
-                    if p[2] == "ok"]
+                    if p[2] == "ok" and p in approved]
     except Exception:
-        fresh_ok = ok
+        _log(_exc(u"_do_rename: повторная проверка не удалась"))
+        return
     if not fresh_ok:
         _log(u"_do_rename: после диалога переименовывать уже нечего")
         return

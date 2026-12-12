@@ -1,4 +1,6 @@
 {
+ "Недопустимое имя файла: {}": "Invalid file name: {}",
+ "Обход прерван после {} папок. Выберите папку меньшего размера.": "Scan stopped after {} folders. Select a smaller folder.",
  "LowLife обновлён": "LowLife updated",
  "Автоматически обновлять LowLife при запуске Revit": "Automatically update LowLife when Revit starts",
  "Автообновление отключено": "Automatic updates are disabled",

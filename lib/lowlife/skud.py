@@ -7,6 +7,7 @@
 сохраняются в %APPDATA%\\pyRevit\\LowLifeSKUD_settings.json.
 """
 
+from lowlife.element_ids import id_value
 from lowlife.scs import get_workset_name, safe_element_name
 
 
@@ -58,7 +59,7 @@ def category_by_type_id(el, category_type_ids):
     выбором типов в настройках, а не текстовым совпадением имени.
     """
     try:
-        type_id = el.GetTypeId().IntegerValue
+        type_id = id_value(el.GetTypeId())
     except:
         return None
 
@@ -118,7 +119,7 @@ def collect_controller_devices(doc, workset_keyword, type_keyword, excluded_keyw
         seen = set()
         unique = []
         for d in devices:
-            key = d.Id.IntegerValue
+            key = id_value(d.Id)
             if key in seen:
                 continue
             seen.add(key)

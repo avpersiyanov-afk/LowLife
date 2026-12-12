@@ -6,16 +6,13 @@ API импортируется лениво, чтобы адаптер можн�
 """
 
 
+from lowlife.element_ids import id_value
 def _db():
     import Autodesk.Revit.DB as DB
     return DB
 
 
-def _id(eid):
-    try:
-        return eid.Value
-    except AttributeError:
-        return eid.IntegerValue
+_id = id_value
 
 
 class LinkedEquipment(object):

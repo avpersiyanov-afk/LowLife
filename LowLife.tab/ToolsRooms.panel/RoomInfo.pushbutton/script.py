@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 __title__ = u"Запись номера\nпомещения"
 __doc__ = (
     u"По нажатию просит выбрать элементы в модели (рамкой и/или кликами — "
@@ -93,7 +94,7 @@ def run_by_views(settings):
     by_id = {}
     for opt in picked:
         for el in collect_model_elements(doc, opt.view):
-            by_id[el.Id.IntegerValue] = el
+            by_id[id_value(el.Id)] = el
     elements = list(by_id.values())
 
     if not elements:

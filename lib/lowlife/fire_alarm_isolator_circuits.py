@@ -29,6 +29,7 @@
 линию идёт именно он), поэтому подпись — имя элемента цепи в Revit.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -70,7 +71,7 @@ class _CombinedSelectionFilter(ISelectionFilter):
         except:
             pass
         try:
-            return elem.Category is not None and elem.Category.Id.IntegerValue in self._category_ids
+            return elem.Category is not None and id_value(elem.Category.Id) in self._category_ids
         except:
             return False
 
@@ -80,7 +81,7 @@ class _CombinedSelectionFilter(ISelectionFilter):
 
 def _is_isolator(el):
     try:
-        return el.Category.Id.IntegerValue == int(BuiltInCategory.OST_ElectricalEquipment)
+        return id_value(el.Category.Id) == int(BuiltInCategory.OST_ElectricalEquipment)
     except:
         return False
 
@@ -233,7 +234,7 @@ def _apply_circuit_length(doc, circuit, config):
         try:
             pyrevit_script.get_output().print_md(
                 tr(u"Цепь ID {}: не удалось проставить режим траектории/длину — {}: {}").format(
-                    circuit.Id.IntegerValue, type(ex).__name__, ex
+                    id_value(circuit.Id), type(ex).__name__, ex
                 )
             )
         except:
@@ -266,7 +267,7 @@ def build_isolator_device_circuits(doc, device_els, isolator_el, settings):
         return [], (
             tr(u"У изолятора «{}» получилось бы {} цепей (максимум {}). "
             u"Цепи не созданы.").format(
-                clean_text_value(safe_element_name(isolator_el)) or isolator_el.Id.IntegerValue,
+                clean_text_value(safe_element_name(isolator_el)) or id_value(isolator_el.Id),
                 len(groups), MAX_CIRCUITS_PER_ISOLATOR
             )
         )
@@ -281,7 +282,7 @@ def build_isolator_device_circuits(doc, device_els, isolator_el, settings):
 
             if circuit is None:
                 errors.append(u"{}: {}".format(
-                    u", ".join(unicode(d.Id.IntegerValue) for d in group), error
+                    u", ".join(unicode(id_value(d.Id)) for d in group), error
                 ))
                 continue
 
@@ -304,7 +305,7 @@ def build_isolator_device_circuits(doc, device_els, isolator_el, settings):
                     try:
                         pyrevit_script.get_output().print_md(
                             tr(u"Цепь ID {}: не удалось подписать линии проводки — {}: {}").format(
-                                circuit.Id.IntegerValue, type(ex).__name__, ex
+                                id_value(circuit.Id), type(ex).__name__, ex
                             )
                         )
                     except:
@@ -313,6 +314,6 @@ def build_isolator_device_circuits(doc, device_els, isolator_el, settings):
             created.append(circuit)
 
             if error:
-                errors.append(tr(u"Цепь ID {}: {}").format(circuit.Id.IntegerValue, error))
+                errors.append(tr(u"Цепь ID {}: {}").format(id_value(circuit.Id), error))
 
     return created, (u"\n".join(errors) if errors else None)

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 __title__ = u"Длина\nлиний"
 __doc__ = u"Сумма длин выбранных обобщённых моделей по типам"
 __author__ = "Pipers"
@@ -28,7 +29,7 @@ def get_type_name(el):
             try:
                 return type_el.Name
             except:
-                return tr("Тип ID {}").format(type_el.Id.IntegerValue)
+                return tr("Тип ID {}").format(id_value(type_el.Id))
 
     return tr("Без типа")
 
@@ -78,7 +79,7 @@ else:
         if not el.Category:
             continue
 
-        if el.Category.Id.IntegerValue != generic_cat_id.IntegerValue:
+        if id_value(el.Category.Id) != id_value(generic_cat_id):
             continue
 
         type_name = get_type_name(el)

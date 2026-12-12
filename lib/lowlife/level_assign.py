@@ -29,6 +29,7 @@ Revit API импортируется лениво (внутри функций),
 pick_level_by_elevation тестируется вне Revit (tests/test_level_assign.py).
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -408,8 +409,8 @@ def _systems(el):
     except:
         pass
 
-    panel_ids = set(s.Id.IntegerValue for s in as_panel)
-    as_device = [s for s in as_device if s.Id.IntegerValue not in panel_ids]
+    panel_ids = set(id_value(s.Id) for s in as_panel)
+    as_device = [s for s in as_device if id_value(s.Id) not in panel_ids]
     return as_device, as_panel
 
 
@@ -647,7 +648,7 @@ def assign_levels(doc, elements, fixed_level=None, allow_recreate=True):
     levels = levels_with_project_elevation(doc)
 
     for el in elements:
-        el_id = el.Id.IntegerValue
+        el_id = id_value(el.Id)
         level = fixed_level or level_for_element(el, levels)
         if level is None:
             result.failed.append((el_id, tr(u"не удалось определить уровень по высоте")))
@@ -672,6 +673,6 @@ def assign_levels(doc, elements, fixed_level=None, allow_recreate=True):
         result.recreated.append((el_id, new))
         result.levels[name] = result.levels.get(name, 0) + 1
         for w in warnings:
-            result.warnings.append((new.Id.IntegerValue, w))
+            result.warnings.append((id_value(new.Id), w))
 
     return result

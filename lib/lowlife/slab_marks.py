@@ -24,6 +24,7 @@
 создаёт; close() оставлен для совместимости).
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     XYZ, Line, CurveLoop, ElementId, FilteredElementCollector, BuiltInCategory,
     BuiltInParameter, FamilyInstance, LocationPoint, Level, ViewPlan, TextNote, TextNoteType,
@@ -185,7 +186,7 @@ class SlabProbe(object):
                          .WherePasses(ElementMulticategoryFilter(categories))
                          .WhereElementIsNotElementType())
             for element in collector:
-                key = (source_key, element.Id.IntegerValue)
+                key = (source_key, id_value(element.Id))
                 if self._kind_of(key, element) is None:
                     continue
                 try:
@@ -216,7 +217,7 @@ class SlabProbe(object):
             return self._kind_cache[key]
         kind = None
         try:
-            kind = self._KINDS.get(element.Category.Id.IntegerValue)
+            kind = self._KINDS.get(id_value(element.Category.Id))
             if kind is not None and element.DemolishedPhaseId != ElementId.InvalidElementId:
                 kind = None   # снесён
         except Exception:
@@ -356,7 +357,7 @@ class SlabProbe(object):
         for distance, kind, key in down:
             element=self._element(key)
             if (kind==core.SLAB and element is not None and
-                    element.Category.Id.IntegerValue in allowed):
+                    id_value(element.Category.Id) in allowed):
                 result.append((max(0.0,ft(distance-1.0)),element))
                 found.add(key)
         # Face polygons are a fast path. Curves, edges and points inside a slab
@@ -368,7 +369,7 @@ class SlabProbe(object):
                 continue
             element=self._element(key)
             if (self._kind_cache.get(key)!=core.SLAB or element is None or
-                    element.Category.Id.IntegerValue not in allowed):
+                    id_value(element.Category.Id) not in allowed):
                 continue
             _up, distances=self._sloped_hits(key,x,y,probe_z,include_inside=True)
             if distances:
@@ -429,7 +430,7 @@ class SlabProbe(object):
         thin = False
         try:
             element = self._element(key)
-            if element.Category.Id.IntegerValue == int(BuiltInCategory.OST_Floors):
+            if id_value(element.Category.Id) == int(BuiltInCategory.OST_Floors):
                 param = element.get_Parameter(BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM)
                 if param is not None and param.HasValue:
                     thickness = param.AsDouble()
@@ -595,7 +596,7 @@ def collect_detectors(doc, settings, element_ids=None, view=None):
         if not isinstance(element, FamilyInstance) or _point(element) is None:
             continue
         try:
-            if element.Category.Id.IntegerValue != int(BuiltInCategory.OST_FireAlarmDevices):
+            if id_value(element.Category.Id) != int(BuiltInCategory.OST_FireAlarmDevices):
                 continue
         except Exception:
             continue
@@ -614,12 +615,12 @@ def pick_detectors(uidoc, doc, settings):
     from Autodesk.Revit.Exceptions import OperationCanceledException
     from System.Collections.Generic import List
 
-    allowed = set(d.Id.IntegerValue for d in collect_detectors(doc, settings))
+    allowed = set(id_value(d.Id) for d in collect_detectors(doc, settings))
 
     class _DetectorFilter(ISelectionFilter):
         def AllowElement(self, element):
             try:
-                return element.Id.IntegerValue in allowed
+                return id_value(element.Id) in allowed
             except Exception:
                 return False
 
@@ -642,12 +643,12 @@ def pick_detectors(uidoc, doc, settings):
 
 def detectors_on_levels(doc, settings, views):
     """Извещатели, чей уровень (level_of) — уровень одного из планов views."""
-    level_ids = set(view.GenLevel.Id.IntegerValue for view in views if is_plan(view))
+    level_ids = set(id_value(view.GenLevel.Id) for view in views if is_plan(view))
     levels = plan_levels(doc)
     result = []
     for detector in collect_detectors(doc, settings):
         level, _z = level_of(doc, detector, levels)
-        if level is not None and level.Id.IntegerValue in level_ids:
+        if level is not None and id_value(level.Id) in level_ids:
             result.append(detector)
     return result
 
@@ -991,7 +992,7 @@ def model_sources(doc):
         except Exception:
             link_doc = None
         if link_doc is not None:
-            sources[link.Id.IntegerValue] = (link_doc, link.GetTotalTransform())
+            sources[id_value(link.Id)] = (link_doc, link.GetTotalTransform())
     return sources
 
 
@@ -1009,7 +1010,7 @@ def _solids(geometry, transform):
 
 def _is_column(element):
     try:
-        return element.Category.Id.IntegerValue == int(BuiltInCategory.OST_StructuralColumns)
+        return id_value(element.Category.Id) == int(BuiltInCategory.OST_StructuralColumns)
     except Exception:
         return False
 
@@ -1254,7 +1255,7 @@ def _loop_points(face, loop, transform):
 def _source_labels(doc):
     labels = {-1: tr(u"модель")}
     for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance):
-        labels[link.Id.IntegerValue] = safe_element_name(link) or tr(u"связь")
+        labels[id_value(link.Id)] = safe_element_name(link) or tr(u"связь")
     return labels
 
 
@@ -1284,7 +1285,7 @@ def structural_floor_keys(doc, bottom_z, top_z):
                     continue
             except Exception:
                 continue
-            keys.add((source_key, element.Id.IntegerValue))
+            keys.add((source_key, id_value(element.Id)))
     return keys
 
 

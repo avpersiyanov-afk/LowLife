@@ -15,6 +15,7 @@ ToolsRooms.panel/RoomLots («Двухуровневые лоты»).
 разных связях — это разные лоты).
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     BuiltInCategory, BuiltInParameter, FilteredElementCollector,
     RevitLinkInstance,
@@ -183,7 +184,7 @@ def collect_rooms(sources, lot_param_name, section_param_name):
             level_name, level_elev = _room_level(room)
             rooms.append(LotRoom(
                 link_name=src.name,
-                room_id=room.Id.IntegerValue,
+                room_id=id_value(room.Id),
                 number=_builtin_string(room, BuiltInParameter.ROOM_NUMBER),
                 name=_builtin_string(room, BuiltInParameter.ROOM_NAME),
                 level_name=level_name,

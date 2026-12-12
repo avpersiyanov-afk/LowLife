@@ -17,6 +17,7 @@
 """
 
 from lowlife import ui_theme
+from lowlife.file_names import INVALID_FILENAME_CHARS, valid_name as _valid_name
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -48,9 +49,6 @@ from System.Windows.Controls import (
 )
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 
-
-# Недопустимые в имени файла символы (Windows).
-INVALID_FILENAME_CHARS = u'\\/:*?"<>|'
 
 
 # --- поиск подпапок и сбор имён ------------------------------------------------
@@ -165,10 +163,6 @@ def apply_renames(plans):
         except Exception as exc:
             errors.append((src, dst, unicode(exc)))
     return renamed, errors
-
-
-def _valid_name(name):
-    return not any(ch in name for ch in INVALID_FILENAME_CHARS)
 
 
 # --- окно со списком имён (WPF DataGrid, см. family_catalog.show_status_form) --

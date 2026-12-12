@@ -11,6 +11,7 @@
 # (в JSON-файле %APPDATA%\pyRevit\LowLifeSCS_settings.json на его машине).
 # См. docs/scs-panel.md за инструкцией, что именно нужно указать и какие
 # параметры должны быть в семействах.
+from lowlife.element_ids import id_value
 FAMILY_FILTER = u""
 
 CABLE_PARAM_NAME = u""
@@ -226,7 +227,7 @@ def collect_target_panel_devices(doc, workset_filter_key, excluded_device_keywor
         .ToElements()
 
     target_panels = [p for p in all_panels if panel_matches(p, workset_filter_key, norm_fn)]
-    target_panel_ids = set(p.Id.IntegerValue for p in target_panels)
+    target_panel_ids = set(id_value(p.Id) for p in target_panels)
 
     all_circuits = FilteredElementCollector(doc) \
         .OfCategory(BuiltInCategory.OST_ElectricalCircuit) \
@@ -255,14 +256,14 @@ def collect_target_panel_devices(doc, workset_filter_key, excluded_device_keywor
             except:
                 continue
 
-            trunk_devs = [d for d in raw_devs if d.Id.IntegerValue in target_panel_ids]
+            trunk_devs = [d for d in raw_devs if id_value(d.Id) in target_panel_ids]
             normal_devs = [
                 d for d in raw_devs
-                if d.Id.IntegerValue not in target_panel_ids and not is_excluded_device(d, excluded_device_keywords)
+                if id_value(d.Id) not in target_panel_ids and not is_excluded_device(d, excluded_device_keywords)
             ]
 
             for other_panel in trunk_devs:
-                pair_key = tuple(sorted((panel.Id.IntegerValue, other_panel.Id.IntegerValue)))
+                pair_key = tuple(sorted((id_value(panel.Id), id_value(other_panel.Id))))
                 if pair_key not in seen_trunk_pairs:
                     seen_trunk_pairs.add(pair_key)
                     trunk_links.append((panel, other_panel))

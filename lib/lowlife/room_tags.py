@@ -42,6 +42,7 @@
 нет. Транзакцию открывает вызывающий скрипт кнопки.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -81,7 +82,7 @@ def get_room_tag_types(doc):
     result = []
     for fam in FilteredElementCollector(doc).OfClass(Family):
         cat = fam.FamilyCategory
-        if cat is None or cat.Id.IntegerValue != _OST_ROOM_TAGS:
+        if cat is None or id_value(cat.Id) != _OST_ROOM_TAGS:
             continue
         for sid in fam.GetFamilySymbolIds():
             sym = doc.GetElement(sid)
@@ -119,7 +120,7 @@ def view_label(view):
         try:
             name = view.Name
         except Exception:
-            name = unicode(view.Id.IntegerValue)
+            name = unicode(id_value(view.Id))
     try:
         prefix = tr(_VIEW_TYPE_RU.get(view.ViewType))
     except Exception:
@@ -136,7 +137,7 @@ def tag_type_label(sym):
     try:
         type_name = Element.Name.GetValue(sym)
     except Exception:
-        type_name = unicode(sym.Id.IntegerValue)
+        type_name = unicode(id_value(sym.Id))
     return u"{} : {}".format(fam_name, type_name)
 
 
@@ -249,8 +250,8 @@ def _tagged_room_key(tag):
     try:
         link_id = leid.LinkInstanceId
         if link_id is not None and link_id != ElementId.InvalidElementId:
-            return (link_id.IntegerValue, leid.LinkedElementId.IntegerValue)
-        return (0, leid.HostElementId.IntegerValue)
+            return (id_value(link_id), id_value(leid.LinkedElementId))
+        return (0, id_value(leid.HostElementId))
     except Exception:
         return None
 
@@ -328,7 +329,7 @@ def _is_room_element(room):
         return False
     try:
         cat = room.Category
-        return cat is not None and cat.Id.IntegerValue == _OST_ROOMS
+        return cat is not None and id_value(cat.Id) == _OST_ROOMS
     except Exception:
         return False
 
@@ -481,7 +482,7 @@ def run(doc, view, tag_type_id):
         ):
             for tag in coll:
                 try:
-                    tid = tag.Id.IntegerValue
+                    tid = id_value(tag.Id)
                     if tid in seen_tag_ids:
                         continue
                     # На зависимом плане видны марки основного вида:
@@ -559,7 +560,7 @@ def run(doc, view, tag_type_id):
             try:
                 if not _room_placed(room):
                     continue
-                key = (link.Id.IntegerValue, room.Id.IntegerValue)
+                key = (id_value(link.Id), id_value(room.Id))
                 if key in tagged_keys:
                     stats["already"] += 1
                     continue
@@ -610,7 +611,7 @@ def diagnose_tag(doc, tag):
     когда по коду и скриншоту причина не очевидна. Не меняет модель.
     """
     lines = []
-    lines.append(u"Tag Id: {}".format(tag.Id.IntegerValue))
+    lines.append(u"Tag Id: {}".format(id_value(tag.Id)))
 
     try:
         cat = tag.Category
@@ -642,7 +643,7 @@ def diagnose_tag(doc, tag):
     lines.append(u"_resolve_tag_room -> kind: {}".format(kind))
 
     if room is not None:
-        lines.append(u"  Room Id: {}".format(room.Id.IntegerValue))
+        lines.append(u"  Room Id: {}".format(id_value(room.Id)))
         try:
             lines.append(u"  Room Area: {:.2f} м2".format(room.Area * 0.092903))
         except Exception as e:

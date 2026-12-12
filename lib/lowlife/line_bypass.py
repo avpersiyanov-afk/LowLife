@@ -78,6 +78,7 @@ sot_schematic.sync_rooms_in_level в lib/README.md про марки узлов)
 которое здесь негде проверить вживую.
 """
 
+from lowlife.element_ids import id_value
 import math
 from lowlife.i18n import tr
 
@@ -441,7 +442,7 @@ def run_line_bypass_tool(doc, uidoc, view):
 
         line_plan, error = compute_line_plan(base_lines, second_el, radius_ft, bundle_mode)
         if line_plan is None:
-            notes.append(u"ID {}: {}".format(second_el.Id.IntegerValue, error))
+            notes.append(u"ID {}: {}".format(id_value(second_el.Id), error))
             continue
 
         highlight_elements(uidoc, [second_el])
@@ -451,14 +452,14 @@ def run_line_bypass_tool(doc, uidoc, view):
             tr(u"Укажите сторону обхода для этой линии (Esc — пропустить эту линию)")
         )
         if side_pt is None:
-            notes.append(tr(u"ID {}: выбор стороны отменён — пропущено").format(second_el.Id.IntegerValue))
+            notes.append(tr(u"ID {}: выбор стороны отменён — пропущено").format(id_value(second_el.Id)))
             continue
 
         try:
             build_and_commit_line(doc, view, line_plan, side_pt)
             built_count += 1
         except Exception as ex:
-            notes.append(tr(u"ID {}: не удалось построить обход — {}").format(second_el.Id.IntegerValue, ex))
+            notes.append(tr(u"ID {}: не удалось построить обход — {}").format(id_value(second_el.Id), ex))
 
     if built_count == 0 and not notes:
         forms.alert(tr(u"Обход не построен — вторые линии не выбирались."), exitscript=True)

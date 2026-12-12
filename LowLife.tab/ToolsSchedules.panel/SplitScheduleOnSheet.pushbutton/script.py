@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -71,11 +72,11 @@ def get_target_schedule():
         if isinstance(el, ScheduleSheetInstance):
             sched = doc.GetElement(el.ScheduleId)
             if isinstance(sched, ViewSchedule):
-                schedule_ids.add(sched.Id.IntegerValue)
+                schedule_ids.add(id_value(sched.Id))
                 picked = sched
                 picked_inst = el
         elif isinstance(el, ViewSchedule):
-            schedule_ids.add(el.Id.IntegerValue)
+            schedule_ids.add(id_value(el.Id))
             picked = el
     return picked, picked_inst, len(schedule_ids)
 
@@ -235,13 +236,13 @@ def arrange_in_row(sched, sheet_id, origin, count, original_id):
     by_seg = {}
     strays = []
     for inst in FilteredElementCollector(doc).OfClass(ScheduleSheetInstance):
-        if inst.ScheduleId.IntegerValue != sched.Id.IntegerValue:
+        if id_value(inst.ScheduleId) != id_value(sched.Id):
             continue
-        if inst.OwnerViewId.IntegerValue != sheet_id.IntegerValue:
+        if id_value(inst.OwnerViewId) != id_value(sheet_id):
             continue
         si = inst.SegmentIndex
         if (original_id is not None
-                and inst.Id.IntegerValue == original_id.IntegerValue):
+                and id_value(inst.Id) == id_value(original_id)):
             strays.append(inst.Id)
         elif 0 <= si < count and si not in by_seg:
             by_seg[si] = inst
