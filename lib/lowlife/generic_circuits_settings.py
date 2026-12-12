@@ -29,6 +29,7 @@
                                одну цепь; имя нагрузки не заполняется).
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 try:
     unicode  # noqa: F821 — IronPython/Python 2
@@ -379,7 +380,7 @@ def show_settings_form(doc, values):
         )
 
         if selected:
-            conductor_values[conductor_key] = str(selected.wire_type.Id.IntegerValue)
+            conductor_values[conductor_key] = str(id_value(selected.wire_type.Id))
             conductor_value_label.Text = selected.name
 
     conductor_pick_btn.Click += on_pick_conductor

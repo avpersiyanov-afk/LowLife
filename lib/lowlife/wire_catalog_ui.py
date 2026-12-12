@@ -15,6 +15,7 @@ DataTable без Python-классов со свойствами. Имена с�
 wire_catalog.apply_entries; окно закрывается, итог показывает кнопка.
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 try:
     unicode  # noqa: F821 — IronPython/Python 2
@@ -105,7 +106,7 @@ def show_edit_window(doc, ks):
     rows_by_id = {}
     for row in ks.rows:
         values = wire_catalog.row_values(row, fields)
-        rid = row.Id.IntegerValue
+        rid = id_value(row.Id)
         originals[rid] = values
         rows_by_id[rid] = row
         dr = table.NewRow()

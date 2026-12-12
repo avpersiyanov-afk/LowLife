@@ -23,6 +23,7 @@ fire_alarm_settings/fire_alarm_buttons.build_loop_circuits (система "SPA"
 рабочий набор с ключевым словом «СПА»).
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import BuiltInCategory, CategoryType
 from lowlife.i18n import tr
 from Autodesk.Revit.DB.Electrical import ElectricalSystemType
@@ -93,7 +94,7 @@ class _CircuitTargetSelectionFilter(ISelectionFilter):
             return False
 
         try:
-            if cat.Id.IntegerValue in _EXCLUDED_PICK_CATEGORY_IDS:
+            if id_value(cat.Id) in _EXCLUDED_PICK_CATEGORY_IDS:
                 return False
         except:
             pass
@@ -112,7 +113,7 @@ class _CircuitTargetSelectionFilter(ISelectionFilter):
 
 def _is_panel(el):
     try:
-        return el.Category.Id.IntegerValue == int(BuiltInCategory.OST_ElectricalEquipment)
+        return id_value(el.Category.Id) == int(BuiltInCategory.OST_ElectricalEquipment)
     except:
         return False
 
@@ -279,13 +280,13 @@ def build_device_circuits(doc, panel_el, device_els, system_type_name, transacti
             circuit, error = create_circuit(doc, panel_el, [dev], system_type_name)
 
             if circuit is None:
-                errors.append(tr(u"Устройство ID {}: {}").format(dev.Id.IntegerValue, error))
+                errors.append(tr(u"Устройство ID {}: {}").format(id_value(dev.Id), error))
                 continue
 
             created += 1
 
             if error:
-                errors.append(tr(u"Устройство ID {}: {}").format(dev.Id.IntegerValue, error))
+                errors.append(tr(u"Устройство ID {}: {}").format(id_value(dev.Id), error))
 
     return created, errors
 

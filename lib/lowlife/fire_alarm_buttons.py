@@ -7,6 +7,7 @@
 только настройки.
 """
 
+from lowlife.element_ids import id_value
 from pyrevit import revit, forms, script as pyrevit_script
 from lowlife.i18n import tr
 
@@ -136,12 +137,12 @@ def build_loop_circuits(doc, settings):
             # ещё в одну цепь — без этой проверки та же ошибка
             # electComponents, без внятного текста о причине.
             already_in_circuit = [
-                (el, membership[el.Id.IntegerValue])
+                (el, membership[id_value(el.Id)])
                 for el in loop_devices
-                if el.Id.IntegerValue in membership
+                if id_value(el.Id) in membership
             ]
-            already_ids = set(el.Id.IntegerValue for el, _ in already_in_circuit)
-            trunk_devices = [el for el in loop_devices if el.Id.IntegerValue not in already_ids]
+            already_ids = set(id_value(el.Id) for el, _ in already_in_circuit)
+            trunk_devices = [el for el in loop_devices if id_value(el.Id) not in already_ids]
 
             output.print_md(
                 tr(u"Шлейф {}: всего {}, изоляторов {}, в магистрали {}, уже в другой цепи {}").format(
@@ -154,7 +155,7 @@ def build_loop_circuits(doc, settings):
                 for el, (existing_number, circ_id) in already_in_circuit:
                     output.print_md(
                         tr(u"- ID {} уже в цепи ID {} (Номер цепи «{}»)").format(
-                            el.Id.IntegerValue, circ_id, existing_number or u"—"
+                            id_value(el.Id), circ_id, existing_number or u"—"
                         )
                     )
 
@@ -172,8 +173,8 @@ def build_loop_circuits(doc, settings):
             if circuit is None:
                 errors.append(
                     tr(u"Шлейф {}: {} [панель ID {}, устройств {}: {}]").format(
-                        circuit_number, error, panel_el.Id.IntegerValue, len(trunk_devices),
-                        u", ".join(str(d.Id.IntegerValue) for d in trunk_devices)
+                        circuit_number, error, id_value(panel_el.Id), len(trunk_devices),
+                        u", ".join(str(id_value(d.Id)) for d in trunk_devices)
                     )
                 )
                 output.print_md(tr(u"#### Шлейф {} — не удалось создать цепь, состав магистрали:").format(circuit_number))
@@ -189,7 +190,7 @@ def build_loop_circuits(doc, settings):
                         fam_name = u"?"
                     output.print_md(
                         tr(u"{}. ID {}: категория «{}», семейство «{}»").format(
-                            i + 1, el.Id.IntegerValue, cat_name, fam_name
+                            i + 1, id_value(el.Id), cat_name, fam_name
                         )
                     )
                 continue
@@ -199,7 +200,7 @@ def build_loop_circuits(doc, settings):
             first = trunk_devices[0]
             designation = clean_text_value(get_type_string_param(doc, first, config["designation_param"]))
             load_name = make_load_name(
-                designation, address_text_by_id.get(first.Id.IntegerValue)
+                designation, address_text_by_id.get(id_value(first.Id))
             )
             if load_name:
                 set_circuit_load_name(circuit, load_name)
@@ -426,7 +427,7 @@ def _report_collect_problems(skipped, no_panel, errors):
             u"Эти устройства в шлейфы не попали:")
         )
         for el, raw in skipped[:100]:
-            output.print_md(u"- ID {} — «{}»".format(el.Id.IntegerValue, raw))
+            output.print_md(u"- ID {} — «{}»".format(id_value(el.Id), raw))
 
     if no_panel:
         output.print_md(tr(u"### Шлейфы без панели / без цепи ({})").format(len(no_panel)))

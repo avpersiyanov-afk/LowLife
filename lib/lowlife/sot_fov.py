@@ -47,6 +47,7 @@ room_info_settings).
 Транзакцию открывает скрипт кнопки, не этот модуль.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -591,7 +592,7 @@ def _param_value_text(param):
             return unicode(param.AsInteger())
         if st == StorageType.ElementId:
             eid = param.AsElementId()
-            return unicode(eid.IntegerValue) if eid else u""
+            return unicode(id_value(eid)) if eid else u""
     except Exception:
         pass
     return u""
@@ -700,7 +701,7 @@ def diagnose_camera_params(doc, el, settings):
         doc, settings.get("camera_categories") or u"OST_SecurityDevices"
     )
     try:
-        category_ok = el.Category is not None and el.Category.Id.IntegerValue in cat_ids
+        category_ok = el.Category is not None and id_value(el.Category.Id) in cat_ids
     except Exception:
         category_ok = True
 
@@ -1083,7 +1084,7 @@ def describe_camera_geometry(doc, el, settings):
             host_cat = host.Category.Name if host.Category is not None else u""
         except Exception:
             host_cat = u""
-        info[u"host_label"] = u"{} (id {})".format(host_cat or u"?", host.Id.IntegerValue)
+        info[u"host_label"] = u"{} (id {})".format(host_cat or u"?", id_value(host.Id))
     else:
         info[u"host_label"] = tr(u"нет (не хостовый экземпляр)")
 
@@ -1288,7 +1289,7 @@ def inspect_family_definition(doc, el):
                         domain = unicode(ce.Domain)
                     except Exception:
                         domain = u"?"
-                    result[u"connectors"].append({u"domain": domain, u"id": ce.Id.IntegerValue})
+                    result[u"connectors"].append({u"domain": domain, u"id": id_value(ce.Id)})
             except Exception:
                 pass
 
@@ -1474,7 +1475,7 @@ def _is_column_element(el):
     try:
         category = el.Category
         if category is not None:
-            cid = category.Id.IntegerValue
+            cid = id_value(category.Id)
             category_ids = []
             for name in (u"OST_Columns", u"OST_StructuralColumns"):
                 bic = getattr(BuiltInCategory, name, None)
@@ -1579,7 +1580,7 @@ def _column_rings_for_point(doc, center, room_ring, max_r, plane_z=None):
 
             for el in elements:
                 try:
-                    key = (id(model_doc), el.Id.IntegerValue)
+                    key = (id(model_doc), id_value(el.Id))
                 except Exception:
                     key = (id(model_doc), id(el))
                 if key in seen or not _is_column_element(el):
@@ -2250,7 +2251,7 @@ def _one_camera(doc, cam, view, s, frt, line_style, dori_style,
     cp = fr.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)
     if cp is not None and not cp.IsReadOnly:
         try:
-            cp.Set(u"{}|{}".format(tag, cam.Id.IntegerValue))
+            cp.Set(u"{}|{}".format(tag, id_value(cam.Id)))
         except Exception:
             pass
 
@@ -2302,7 +2303,7 @@ def resolve_category_ids(doc, text):
         try:
             for c in doc.Settings.Categories:
                 if c.Name and c.Name.strip().lower() == name.lower():
-                    ids.add(c.Id.IntegerValue)
+                    ids.add(id_value(c.Id))
                     break
         except Exception:
             pass
@@ -2323,7 +2324,7 @@ class CategorySelectionFilter(ISelectionFilter):
     def AllowElement(self, elem):
         try:
             cat = elem.Category
-            return cat is not None and cat.Id.IntegerValue in self._ids
+            return cat is not None and id_value(cat.Id) in self._ids
         except Exception:
             return False
 
@@ -2364,7 +2365,7 @@ def build_fov_zones(doc, cameras, view, settings):
     dead_zone_on = _as_bool(s.get("draw_dead_zone"), default=True)
     unit_mode = s.get("angle_unit") or u"авто"
 
-    cam_ids = set(c.Id.IntegerValue for c in cameras)
+    cam_ids = set(id_value(c.Id) for c in cameras)
     _delete_previous(doc, view, tag, cam_ids, dori_style_name if dori_on else None)
 
     z = 0.0
@@ -2648,7 +2649,7 @@ def _coverage_record(doc, cam, view, s, unit_mode, target_off_ft):
     near_r, far_r = _near_far_radius(h_ft, tilt, vfov, max_r)
     center = XYZ(p.X, p.Y, 0.0)
     return {
-        "id": cam.Id.IntegerValue,
+        "id": id_value(cam.Id),
         "x": center.X, "y": center.Y,
         "az": base, "half": min(hfov, 2.0 * math.pi) / 2.0,
         "near": near_r, "far": far_r,
@@ -2772,7 +2773,7 @@ def _auto_aim_one(doc, cam, view, s, o, covered):
 
     n = _AIM_RAY_COUNT
     step = 2.0 * math.pi / n
-    others = [rec for rec in (covered or []) if rec["id"] != cam.Id.IntegerValue]
+    others = [rec for rec in (covered or []) if rec["id"] != id_value(cam.Id)]
     weights = None
     if o["rotate_on"] or o["focal_mode"] != u"dori":
         weights = _ray_weights(center, _ray_table(center, rings, range_ft), range_ft, others)
@@ -2979,9 +2980,9 @@ def _other_cameras_in_view(doc, view, s, exclude_ids):
     for el in els:
         try:
             cat = el.Category
-            if cat is None or cat.Id.IntegerValue not in cat_ids:
+            if cat is None or id_value(cat.Id) not in cat_ids:
                 continue
-            if el.Id.IntegerValue in exclude_ids:
+            if id_value(el.Id) in exclude_ids:
                 continue
             if isinstance(el.Location, LocationPoint):
                 out.append(el)
@@ -3026,7 +3027,7 @@ def auto_aim_cameras(doc, cameras, view, settings):
     covered = None
     if _as_bool(s.get("auto_consider_others"), False):
         covered = []
-        sel_ids = set(c.Id.IntegerValue for c in cameras)
+        sel_ids = set(id_value(c.Id) for c in cameras)
         for other in _other_cameras_in_view(doc, view, s, sel_ids):
             try:
                 rec = _coverage_record(doc, other, view, s, o["unit_mode"], o["target_off_ft"])
@@ -3084,7 +3085,7 @@ def _camera_view_name(cam):
         mark = None
     parts = [p for p in (label, mark) if p and p.strip()]
     tail = u" ".join(parts) if parts else u"камера"
-    return u"СОТ · {} · id{}".format(tail, cam.Id.IntegerValue)
+    return u"СОТ · {} · id{}".format(tail, id_value(cam.Id))
 
 
 def _find_existing_preview_view(doc, name):

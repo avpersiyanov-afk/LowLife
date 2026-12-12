@@ -45,6 +45,7 @@ RevitLinkInstance.GetTotalTransform(), тем же способом, что и �
 Document, а не часть текущей транзакции).
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     Element, ElementId, FilteredElementCollector, Options, Solid, GeometryInstance,
     LocationPoint, LocationCurve, Line, XYZ, SolidCurveIntersectionOptions,
@@ -262,7 +263,7 @@ def _collect_form_records(collector, category_name, type_doc, transform, source_
             bbox = None
         bbox = _transform_bbox(bbox, transform)
 
-        label = u"{} (ID {})".format(element_display_name(type_doc, el), el.Id.IntegerValue)
+        label = u"{} (ID {})".format(element_display_name(type_doc, el), id_value(el.Id))
         if source_label:
             label = u"{} [{}]".format(label, source_label)
 
@@ -515,7 +516,7 @@ def collect_candidates(doc, view, exclude_category_name,
                 tid = el.GetTypeId()
             except:
                 tid = None
-            if tid is None or tid.IntegerValue not in wanted_type_ids:
+            if tid is None or id_value(tid) not in wanted_type_ids:
                 continue
 
         result.append(el)
@@ -651,7 +652,7 @@ def list_candidate_types(doc, exclude_category_name):
         if tid is None or tid == ElementId.InvalidElementId:
             continue
 
-        key = tid.IntegerValue
+        key = id_value(tid)
         counts[key] = counts.get(key, 0) + 1
         if key not in labels:
             labels[key] = u"{} — {}".format(cat.Name, element_type_name(doc, el))

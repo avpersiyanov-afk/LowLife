@@ -25,6 +25,7 @@ pyrevit.script.get_config(), см. CLAUDE.md).
 типоразмеры хранятся в том же файле под ключами SHAFT_KEYS/SYMBOL_KEYS.
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 from lowlife import i18n, settings_core
 from lowlife.i18n import N_, tr
@@ -300,7 +301,7 @@ def _is_generic_model(family):
     from Autodesk.Revit.DB import BuiltInCategory
     try:
         category = family.FamilyCategory
-        return category is not None and category.Id.IntegerValue == int(BuiltInCategory.OST_GenericModel)
+        return category is not None and id_value(category.Id) == int(BuiltInCategory.OST_GenericModel)
     except Exception:
         return False
 
@@ -400,11 +401,11 @@ def list_yes_no_params(doc, family_name):
         if symbol is not None:
             collect(symbol)
 
-    symbol_ids = set(i.IntegerValue for i in family.GetFamilySymbolIds())
+    symbol_ids = set(id_value(i) for i in family.GetFamilySymbolIds())
     seen = 0
     for instance in FilteredElementCollector(doc).OfClass(FamilyInstance):
         try:
-            if instance.GetTypeId().IntegerValue not in symbol_ids:
+            if id_value(instance.GetTypeId()) not in symbol_ids:
                 continue
         except Exception:
             continue

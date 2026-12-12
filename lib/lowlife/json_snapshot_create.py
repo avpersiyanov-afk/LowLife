@@ -31,6 +31,7 @@ DEDUPE_RADIUS_MM от точки уже стоит экземпляр того �
 запись пропускается (попадает в отчёт как «уже есть»).
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -76,7 +77,7 @@ def _instance_stats(doc):
     stats = {}
     for fi in FilteredElementCollector(doc).OfClass(FamilyInstance):
         try:
-            sid = fi.Symbol.Id.IntegerValue
+            sid = id_value(fi.Symbol.Id)
         except Exception:
             continue
         n, uid = stats.get(sid, (0, None))
@@ -109,7 +110,7 @@ def catalog_section(doc, category_names):
             sym = doc.GetElement(sid)
             if sym is None:
                 continue
-            n, uid = stats.get(sid.IntegerValue, (0, None))
+            n, uid = stats.get(id_value(sid), (0, None))
             rec = OrderedDict([
                 ("category", cat),
                 ("family", fam_name),
@@ -146,12 +147,12 @@ class _Context(object):
             try:
                 loc = fi.Location
                 if isinstance(loc, LocationPoint):
-                    self.points.setdefault(fi.Symbol.Id.IntegerValue, []).append(loc.Point)
+                    self.points.setdefault(id_value(fi.Symbol.Id), []).append(loc.Point)
             except Exception:
                 pass
 
     def exists_near(self, symbol, point):
-        for p in self.points.get(symbol.Id.IntegerValue, []):
+        for p in self.points.get(id_value(symbol.Id), []):
             if p.DistanceTo(point) <= _DEDUPE_FT:
                 return True
         return False
@@ -207,7 +208,7 @@ def _create(ctx, item, symbol, point, level, source, host):
         if not ids:
             return u"Revit не скопировал элемент"
         el = doc.GetElement(ids[0])
-        if el.GetTypeId().IntegerValue != symbol.Id.IntegerValue:
+        if id_value(el.GetTypeId()) != id_value(symbol.Id):
             el.ChangeTypeId(symbol.Id)
     else:
         el = create_companion_instance(doc, symbol, point, host, level)
@@ -234,7 +235,7 @@ def _create(ctx, item, symbol, point, level, source, host):
         problems.append(u"не записаны параметры: " + u", ".join(failed))
     if problems:
         return Partial(u"создан (ID {}), но {}".format(
-            el.Id.IntegerValue, u"; ".join(problems)))
+            id_value(el.Id), u"; ".join(problems)))
     return None
 
 
@@ -278,14 +279,14 @@ def plan_new(doc, items, res):
             res["exists"].append(tag)
             continue
         # две одинаковые записи в самом файле — вторую тоже считаем дублем
-        ctx.points.setdefault(symbol.Id.IntegerValue, []).append(point)
+        ctx.points.setdefault(id_value(symbol.Id), []).append(point)
 
         label = u"＋ создать · {} · {} / {} · {} · ({})".format(
             category_name(symbol), symbol.FamilyName, safe_name(symbol),
             safe_name(level) if level is not None else u"без уровня",
             u", ".join(u"%.0f" % (c * MM_IN_FOOT) for c in (point.X, point.Y, point.Z)))
         if source is not None:
-            label += u" · копия ID {}".format(source.Id.IntegerValue)
+            label += u" · копия ID {}".format(id_value(source.Id))
         out.append(Change(
             label,
             lambda item=item, symbol=symbol, point=point, level=level,

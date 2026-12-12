@@ -12,6 +12,7 @@
 (см. sot_schematic.py), а не "звездой" от контроллера.
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 import clr
 from lowlife.i18n import N_, tr
@@ -259,12 +260,12 @@ def list_used_symbols_by_categories(doc, builtin_categories):
             if type_id is None or type_id == ElementId.InvalidElementId:
                 continue
 
-            if type_id.IntegerValue in seen_ids:
+            if id_value(type_id) in seen_ids:
                 continue
 
             symbol = doc.GetElement(type_id)
             if symbol is not None:
-                seen_ids.add(type_id.IntegerValue)
+                seen_ids.add(id_value(type_id))
                 symbols.append(symbol)
 
     return symbols
@@ -542,7 +543,7 @@ def show_settings_form(doc, values):
                 )
 
                 if selected:
-                    type_values[key] = str(selected.view.Id.IntegerValue)
+                    type_values[key] = str(id_value(selected.view.Id))
                     type_labels[key].Text = selected.name
                 return
 
@@ -561,7 +562,7 @@ def show_settings_form(doc, values):
             )
 
             if selected:
-                type_values[key] = str(selected.symbol.Id.IntegerValue)
+                type_values[key] = str(id_value(selected.symbol.Id))
                 type_labels[key].Text = selected.name
 
         pick_btn.Click += on_pick_type
@@ -640,7 +641,7 @@ def show_settings_form(doc, values):
                 )
 
                 if selected:
-                    category_type_ids[name] = str(selected.symbol.Id.IntegerValue)
+                    category_type_ids[name] = str(id_value(selected.symbol.Id))
                     category_type_labels[name].Text = selected.name
 
             pick_btn.Click += on_pick_schematic
@@ -688,7 +689,7 @@ def show_settings_form(doc, values):
                 )
 
                 if selected is not None:
-                    category_device_type_ids[name] = [str(o.symbol.Id.IntegerValue) for o in selected]
+                    category_device_type_ids[name] = [str(id_value(o.symbol.Id)) for o in selected]
                     category_device_labels[name].Text = _type_names_display(doc, category_device_type_ids[name])
 
             pick_btn2.Click += on_pick_devices

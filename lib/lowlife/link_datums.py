@@ -12,6 +12,7 @@ link_datums_core (без Revit API).
 «Базе отсчёта отметок» = базовая точка проекта), в мм.
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     Arc, BasePoint, Element, FilteredElementCollector, Grid, Level, Line,
     RevitLinkInstance, XYZ,
@@ -71,11 +72,7 @@ def _xy_mm(point):
     return (point.X * FT_TO_MM, point.Y * FT_TO_MM)
 
 
-def _id_int(eid):
-    try:
-        return eid.Value  # Revit 2024+
-    except Exception:
-        return eid.IntegerValue
+_id_int = id_value
 
 
 def collect_levels(source_doc, transform, base_z):

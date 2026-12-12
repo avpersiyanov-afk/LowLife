@@ -16,9 +16,11 @@ route_preview.schedule_preview_cleanup — Idling, а не DocumentChanged,
 Idling — специально безопасный момент между действиями пользователя).
 """
 
+from lowlife.element_ids import id_value
+from lowlife.i18n import tr
 from Autodesk.Revit.DB import (
-    BuiltInCategory, Color, ElementId, FilteredElementCollector, FillPatternElement,
-    OverrideGraphicSettings, Transaction
+    BuiltInCategory, Color, FilteredElementCollector, FillPatternElement,
+    Transaction, TransactionStatus
 )
 from pyrevit import script
 
@@ -39,8 +41,8 @@ _EXCLUDED_CATEGORY_IDS = set([
     int(BuiltInCategory.OST_GenericModel),
 ])
 
-_HIGHLIGHT_KEY = "LowLife_CircuitHighlight_ByView"
-_IDLING_KEY = "LowLife_CircuitHighlight_Idling"
+_HIGHLIGHT_KEY = "LowLife_CircuitHighlight_ByView_v2"
+_IDLING_KEY = "LowLife_CircuitHighlight_Idling_v2"
 
 
 def _highlighted_views():
@@ -55,10 +57,7 @@ def _highlighted_views():
 
 
 def _doc_key(doc):
-    try:
-        return doc.PathName or doc.Title
-    except:
-        return u""
+    return doc.GetHashCode()
 
 
 def has_circuit(el):
@@ -84,33 +83,28 @@ def _find_solid_fill_pattern_id(doc):
     return None
 
 
-def _build_overrides(doc):
-    ogs = OverrideGraphicSettings()
-
-    try:
-        ogs.SetProjectionLineColor(HIGHLIGHT_COLOR)
-        ogs.SetProjectionLineWeight(LINE_WEIGHT)
-        ogs.SetCutLineColor(HIGHLIGHT_COLOR)
-        ogs.SetCutLineWeight(LINE_WEIGHT)
-    except:
-        pass
-
-    # Заливка — необязательное усиление подсветки для "объёмных" семейств
-    # (у которых обводка почти не видна); при любой несовместимости с
-    # версией API просто остаёмся с одной обводкой линий.
-    solid_id = _find_solid_fill_pattern_id(doc)
+def _highlight_fields(solid_id):
+    fields = {}
+    for prefix in ("Projection", "Cut"):
+        fields[prefix + "LineColor"] = HIGHLIGHT_COLOR
+        fields[prefix + "LineWeight"] = LINE_WEIGHT
     if solid_id is not None:
-        try:
-            ogs.SetSurfaceForegroundPatternId(solid_id)
-            ogs.SetSurfaceForegroundPatternColor(HIGHLIGHT_COLOR)
-            ogs.SetSurfaceForegroundPatternVisible(True)
-            ogs.SetCutForegroundPatternId(solid_id)
-            ogs.SetCutForegroundPatternColor(HIGHLIGHT_COLOR)
-            ogs.SetCutForegroundPatternVisible(True)
-        except:
-            pass
+        for prefix in ("SurfaceForeground", "CutForeground"):
+            fields[prefix + "PatternId"] = solid_id
+            fields[prefix + "PatternColor"] = HIGHLIGHT_COLOR
+            fields[prefix + "PatternVisible"] = True
+    return fields
 
-    return ogs
+
+def _field(settings, name):
+    return getattr(settings, ("Is" if name.endswith("Visible") else "") + name)
+
+
+def _matches(current, expected):
+    if isinstance(expected, Color):
+        return (current.IsValid and current.Red == expected.Red
+                and current.Green == expected.Green and current.Blue == expected.Blue)
+    return current == expected
 
 
 def collect_elements_without_circuit(doc, view):
@@ -120,7 +114,7 @@ def collect_elements_without_circuit(doc, view):
     result = []
     for el in candidates:
         try:
-            if el.Category is not None and el.Category.Id.IntegerValue in _EXCLUDED_CATEGORY_IDS:
+            if el.Category is not None and id_value(el.Category.Id) in _EXCLUDED_CATEGORY_IDS:
                 continue
             if count_electrical_connectors(el) > 0 and not has_circuit(el):
                 result.append(el)
@@ -130,94 +124,75 @@ def collect_elements_without_circuit(doc, view):
     return result
 
 
-def highlight_elements_without_circuit(doc, view):
-    """
-    Подсвечивает на view все элементы без цепи (см.
-    collect_elements_without_circuit), снимая предыдущую подсветку этой
-    кнопки на этом же виде. Возвращает число подсвеченных элементов.
-    Вызывать внутри revit.Transaction.
-    """
-    view_key = (_doc_key(doc), view.Id.IntegerValue)
-    highlighted = _highlighted_views()
-    clear_highlight(doc, view)
+def _restore(view, eid, snapshot):
+    # Only undo fields that still have our values. Keep subsequent manual edits.
+    current = view.GetElementOverrides(eid)
+    original, applied = snapshot
+    for name in sorted(applied):
+        if _matches(_field(current, name), applied[name]):
+            getattr(current, "Set" + name)(original[name])
+    view.SetElementOverrides(eid, current)
 
-    without_circuit = collect_elements_without_circuit(doc, view)
-    ogs = _build_overrides(doc)
 
-    marked_ids = set()
-    for el in without_circuit:
+def _update(doc, view, mark, automatic, title):
+    views = _highlighted_views()
+    key = (_doc_key(doc), view.Id)
+    pending = dict(views.get(key, {}))
+    restore = []
+    for eid in list(pending):
+        el = doc.GetElement(eid)
+        if el is None:
+            del pending[eid]
+        elif not automatic or has_circuit(el):
+            restore.append(eid)
+    candidates = collect_elements_without_circuit(doc, view) if mark else []
+    if restore or candidates:
+        transaction = Transaction(doc, title)
+        transaction.Start()
         try:
-            view.SetElementOverrides(el.Id, ogs)
-            marked_ids.add(el.Id.IntegerValue)
-        except:
-            pass
+            for eid in restore:
+                _restore(view, eid, pending[eid])
+                del pending[eid]
+            if candidates:
+                fields = _highlight_fields(_find_solid_fill_pattern_id(doc))
+                for el in candidates:
+                    settings = view.GetElementOverrides(el.Id)
+                    original = dict((name, _field(settings, name)) for name in fields)
+                    for name in sorted(fields):
+                        getattr(settings, "Set" + name)(fields[name])
+                    view.SetElementOverrides(el.Id, settings)
+                    pending[el.Id] = (original, fields)
+            if transaction.Commit() != TransactionStatus.Committed:
+                raise RuntimeError(title)
+        except Exception:
+            if transaction.GetStatus() == TransactionStatus.Started:
+                transaction.RollBack()
+            raise
+    if pending:
+        views[key] = pending
+    else:
+        views.pop(key, None)
+    return len(pending) if mark else len(restore)
 
-    if marked_ids:
-        highlighted[view_key] = marked_ids
 
-    return len(marked_ids)
-
-
-def _recheck_and_clear(doc):
-    """
-    Снимает подсветку с элементов, у которых уже появилась цепь — только
-    по видам ТЕКУЩЕГО активного документа (записи других открытых
-    документов не трогаем: у них другая нумерация ElementId, и приняли бы
-    чужой вид за отсутствующий).
-    """
-    highlighted = _highlighted_views()
-    current_doc_key = _doc_key(doc)
-    emptied_views = []
-
-    for view_key, ids in list(highlighted.items()):
-        doc_key, view_id_int = view_key
-        if doc_key != current_doc_key:
-            continue
-
-        view = doc.GetElement(ElementId(view_id_int))
-        if view is None:
-            emptied_views.append(view_key)
-            continue
-
-        still_pending = set()
-        for eid in ids:
-            el = doc.GetElement(ElementId(eid))
-            if el is None:
-                continue
-            if has_circuit(el):
-                try:
-                    view.SetElementOverrides(ElementId(eid), OverrideGraphicSettings())
-                except:
-                    pass
-            else:
-                still_pending.add(eid)
-
-        if still_pending:
-            highlighted[view_key] = still_pending
-        else:
-            emptied_views.append(view_key)
-
-    for view_key in emptied_views:
-        highlighted.pop(view_key, None)
+def highlight_elements_without_circuit(doc, view):
+    return _update(doc, view, True, False, tr(u"Подсветить элементы без цепи"))
 
 
 def clear_highlight(doc, view):
-    """
-    Снимает подсветку, поставленную highlight_elements_without_circuit на
-    этом виде (Shift+клик по кнопке «Подсветить без цепи»). Возвращает
-    число элементов, с которых снята подсветка. Вызывать внутри
-    revit.Transaction.
-    """
-    view_key = (_doc_key(doc), view.Id.IntegerValue)
+    return _update(doc, view, False, False, tr(u"Снять подсветку без цепи"))
 
-    ids = _highlighted_views().pop(view_key, set())
-    for eid in ids:
-        try:
-            view.SetElementOverrides(ElementId(eid), OverrideGraphicSettings())
-        except:
-            pass
 
-    return len(ids)
+def _recheck_and_clear(doc):
+    views = _highlighted_views()
+    for key in list(views):
+        if key[0] != _doc_key(doc):
+            continue
+        view = doc.GetElement(key[1])
+        if view is None:
+            views.pop(key, None)
+        else:
+            _update(doc, view, False, True, tr(u"Снять подсветку без цепи"))
 
 
 def install_idling_watch(uiapp):
@@ -238,16 +213,10 @@ def install_idling_watch(uiapp):
         if doc is None:
             return
 
-        t = Transaction(doc, u"Снять подсветку без цепи")
         try:
-            t.Start()
             _recheck_and_clear(doc)
-            t.Commit()
-        except:
-            try:
-                t.RollBack()
-            except:
-                pass
+        except Exception:
+            script.get_logger().debug("Circuit highlight cleanup failed", exc_info=True)
 
     try:
         uiapp.Idling += _on_idling

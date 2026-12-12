@@ -12,6 +12,7 @@
 (см. SPS.panel/ShowCircuitRoute, fire_alarm_loops.parse_route_edges).
 """
 
+from lowlife.element_ids import id_value
 import time
 from lowlife.i18n import tr
 
@@ -103,7 +104,7 @@ def pick_circuit(uidoc, doc, prompt):
         label = u"{} — {} (ID {})".format(
             circuit_panel_name(s) or tr(u"без панели"),
             (s.Name or u"?"),
-            s.Id.IntegerValue
+            id_value(s.Id)
         )
         labels.append(label)
         by_label[label] = s

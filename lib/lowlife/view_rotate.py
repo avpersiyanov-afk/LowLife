@@ -20,6 +20,7 @@
 `tests/test_view_rotate.py`; Revit API импортируется лениво.
 """
 
+from lowlife.element_ids import id_value
 import math
 from lowlife.i18n import tr
 import re
@@ -215,8 +216,7 @@ def selected_cable_tray(doc, uidoc):
             category_id = None
             if category is not None:
                 category_element_id = category.Id
-                category_id = (category_element_id.Value if hasattr(category_element_id, "Value")
-                               else category_element_id.IntegerValue)
+                category_id = id_value(category_element_id)
         except Exception:
             category_id = None
         if category_id == tray_category:

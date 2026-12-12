@@ -9,6 +9,7 @@
 Значения общие для всех кнопок SKUD.panel.
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 import clr
 from lowlife.i18n import N_, tr
@@ -668,7 +669,7 @@ def show_settings_form(doc, values, keys=None):
             )
 
             if selected:
-                type_values[key] = str(selected.symbol.Id.IntegerValue)
+                type_values[key] = str(id_value(selected.symbol.Id))
                 type_labels[key].Text = selected.name
 
         pick_btn.Click += on_pick
@@ -726,7 +727,7 @@ def show_settings_form(doc, values, keys=None):
             )
             if selected is not None:
                 group_values["passage_point_group_ids"] = [
-                    str(o.group_type.Id.IntegerValue) for o in selected
+                    str(id_value(o.group_type.Id)) for o in selected
                 ]
                 pp_group_value.Text = tr(u"выбрано групп: {}").format(len(selected))
 
@@ -813,7 +814,7 @@ def show_settings_form(doc, values, keys=None):
                 )
 
                 if selected:
-                    category_type_ids[name] = str(selected.symbol.Id.IntegerValue)
+                    category_type_ids[name] = str(id_value(selected.symbol.Id))
                     category_type_labels[name].Text = selected.name
 
             pick_btn.Click += on_pick_schematic
@@ -866,7 +867,7 @@ def show_settings_form(doc, values, keys=None):
 
                 if selected is not None:
                     category_device_type_ids[name] = [
-                        str(o.symbol.Id.IntegerValue) for o in selected
+                        str(id_value(o.symbol.Id)) for o in selected
                     ]
                     category_device_labels[name].Text = tr(u"выбрано типов: {}").format(len(selected))
 
@@ -922,7 +923,7 @@ def show_settings_form(doc, values, keys=None):
                 )
 
                 if selected:
-                    category_wire_type_ids[name] = str(selected.wire_type.Id.IntegerValue)
+                    category_wire_type_ids[name] = str(id_value(selected.wire_type.Id))
                     category_wire_labels[name].Text = selected.name
 
             pick_btn4.Click += on_pick_wire

@@ -22,6 +22,7 @@ WPF, есть тесты. Сбор имён (collect_parameter_names) и окн�
     param_autocomplete.attach(box, names)             # одиночное поле
 """
 
+from lowlife.element_ids import id_value
 from lowlife import text_search
 from lowlife.i18n import N_, tr
 from lowlife.text_search import normalize  # noqa: F401 — реэкспорт, им же сортируются списки
@@ -226,7 +227,7 @@ class _Collector(object):
             return
         for param in params:
             try:
-                pid = param.Id.IntegerValue
+                pid = id_value(param.Id)
             except Exception:
                 pid = None
             if pid is not None:
@@ -268,7 +269,7 @@ class _Collector(object):
                     category = element.Category
                     if category is None:
                         continue
-                    type_key = (category.Id.IntegerValue, element.GetTypeId().IntegerValue)
+                    type_key = (id_value(category.Id), id_value(element.GetTypeId()))
                 except Exception:
                     continue
                 if type_key in seen_types:
@@ -276,7 +277,7 @@ class _Collector(object):
                 seen_types.add(type_key)
                 self.add_parameters(element)
                 type_id = element.GetTypeId()
-                if type_id is not None and type_id.IntegerValue > 0:
+                if type_id is not None and id_value(type_id) > 0:
                     element_type = doc.GetElement(type_id)
                     if element_type is not None:
                         self.add_parameters(element_type)
@@ -416,10 +417,10 @@ def collect_param_values(doc, param_name, budget_ms=3000):
         if param is None:
             try:
                 type_id = element.GetTypeId()
-                if type_id is None or type_id.IntegerValue <= 0 \
-                        or type_id.IntegerValue in seen_types:
+                if type_id is None or id_value(type_id) <= 0 \
+                        or id_value(type_id) in seen_types:
                     continue
-                seen_types.add(type_id.IntegerValue)
+                seen_types.add(id_value(type_id))
                 element_type = doc.GetElement(type_id)
                 param = element_type.LookupParameter(param_name) if element_type else None
             except Exception:

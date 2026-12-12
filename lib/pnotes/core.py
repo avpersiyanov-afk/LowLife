@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Заметки по проекту: настройки, связь с Google Таблицей, сведения из модели."""
+from lowlife.element_ids import id_value
 import os
 from lowlife.i18n import tr, N_
 from pnotes.localization import server_error
@@ -272,11 +273,6 @@ def short_file(path):
 
 def project_key(doc, settings):
     return read_param(doc, settings.get('key_param')) or file_key(doc)
-
-
-def id_value(eid):
-    v = getattr(eid, 'Value', None)  # Revit 2024+
-    return v if v is not None else eid.IntegerValue
 
 
 def to_element_id(n):

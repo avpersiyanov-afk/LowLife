@@ -27,6 +27,7 @@ tray_boxes_settings.py.
 основе грани/стены не поддерживается. Вызывать внутри открытой транзакции.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode
 except NameError:
@@ -77,11 +78,7 @@ def _xyz(t):
     return XYZ(t[0], t[1], t[2])
 
 
-def _id_int(eid):
-    try:
-        return eid.Value  # Revit 2024+
-    except Exception:
-        return eid.IntegerValue
+_id_int = id_value
 
 
 # ------------------------------------------------------------
@@ -532,7 +529,7 @@ class BoxPlacer(object):
         if self.workset is not None:
             param = inst.get_Parameter(BuiltInParameter.ELEM_PARTITION_PARAM)
             if param is not None and not param.IsReadOnly:
-                param.Set(self.workset.Id.IntegerValue)
+                param.Set(id_value(self.workset.Id))
         param = inst.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)
         if param is not None and not param.IsReadOnly:
             param.Set(self.comment)

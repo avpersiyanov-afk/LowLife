@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Диагностика\nконнекторов"
 __doc__ = (
     u"Тестовая кнопка: выберите панель, затем несколько устройств шлейфа. "
@@ -30,7 +31,7 @@ output = pyrevit_script.get_output()
 
 
 def describe_element(el, label):
-    output.print_md(u"### {} — ID {}".format(label, el.Id.IntegerValue))
+    output.print_md(u"### {} — ID {}".format(label, id_value(el.Id)))
 
     try:
         type_el = doc.GetElement(el.GetTypeId())

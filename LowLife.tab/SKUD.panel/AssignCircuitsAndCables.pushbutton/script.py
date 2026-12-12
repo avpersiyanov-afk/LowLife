@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Цепи\nи кабели"
 __doc__ = (
     u"Находит контроллеры СКУД и их цепи, назначает подключённым устройствам "
@@ -136,7 +137,7 @@ no_cable_match = []
 
 with revit.Transaction("Assign SKUD Circuits And Cables"):
 
-    for controller in sorted(controllers, key=lambda x: (norm(x.Name) or u"", x.Id.IntegerValue)):
+    for controller in sorted(controllers, key=lambda x: (norm(x.Name) or u"", id_value(x.Id))):
         controller_name = norm(controller.Name)
 
         controller_addr = clean_text_value(get_string_param(controller, DEVICE_ADDRESS_PARAM))
@@ -150,7 +151,7 @@ with revit.Transaction("Assign SKUD Circuits And Cables"):
         processed_controllers += 1
 
         controller_circuits = circuits_by_controller_name.get(controller_name, [])
-        controller_circuits.sort(key=lambda x: (norm(x.Name) or u"", x.Id.IntegerValue))
+        controller_circuits.sort(key=lambda x: (norm(x.Name) or u"", id_value(x.Id)))
 
         device_index = 1
 
@@ -196,7 +197,7 @@ with revit.Transaction("Assign SKUD Circuits And Cables"):
             else:
                 no_cable_match.append(
                     tr(u"Цепь «{}» (контроллер {}, устройство ID {}) — не найдена категория/тип проводника.").format(
-                        norm(c.Name) or c.Id.IntegerValue, controller_name, dev.Id.IntegerValue
+                        norm(c.Name) or id_value(c.Id), controller_name, id_value(dev.Id)
                     )
                 )
 

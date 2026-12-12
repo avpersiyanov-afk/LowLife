@@ -32,6 +32,7 @@
 «Скрыть элементы» нет — скрытие тысяч элементов по одному роняло Revit.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -416,7 +417,7 @@ def _field_via_elements(doc, by_id, param_name, elements):
             if sf is not None:
                 return sf, None
             try:
-                if not p.IsShared and p.Id.IntegerValue > 0:
+                if not p.IsShared and id_value(p.Id) > 0:
                     seen_family_param = True
             except Exception:
                 pass
@@ -558,8 +559,8 @@ def _keep_with_nested(doc, keep_ids):
             except Exception:
                 continue
             for sid in sub_ids:
-                if sid.IntegerValue not in keep:
-                    keep.add(sid.IntegerValue)
+                if id_value(sid) not in keep:
+                    keep.add(id_value(sid))
                     sub = doc.GetElement(sid)
                     if isinstance(sub, FamilyInstance):
                         stack.append(sub)
@@ -577,7 +578,7 @@ def _hide_other_categories(doc, view, keep_category_ids, include_annotations=Fal
                 continue
             if not view.CanCategoryBeHidden(cat.Id):
                 continue
-            hide = cat.Id.IntegerValue not in keep_category_ids
+            hide = id_value(cat.Id) not in keep_category_ids
             view.SetCategoryHidden(cat.Id, hide)
             if hide:
                 count += 1
@@ -662,15 +663,15 @@ def build_3d_view(doc, elements, categories, view_name, filter_name):
     except Exception:
         pass
 
-    category_ids = set(cat.Id.IntegerValue for cat in categories)
+    category_ids = set(id_value(cat.Id) for cat in categories)
     hidden_categories = _hide_other_categories(doc, view, category_ids)
 
-    keep = _keep_with_nested(doc, set(el.Id.IntegerValue for el in elements))
+    keep = _keep_with_nested(doc, set(id_value(el.Id) for el in elements))
     others = []
     for cat in categories:
         for el in collect_elements(doc, cat):
-            if el.Id.IntegerValue not in keep:
-                others.append(el.Id.IntegerValue)
+            if id_value(el.Id) not in keep:
+                others.append(id_value(el.Id))
     hidden = _hide_by_filter(doc, view, others, filter_name)
     return view, hidden, hidden_categories
 
@@ -701,7 +702,7 @@ def build_3d_views(doc, results):
             for param in row.missing_params:
                 if param not in groups:
                     groups[param] = {}
-                groups[param][row.element.Id.IntegerValue] = row.element
+                groups[param][id_value(row.element.Id)] = row.element
     names = core.parameter_view_names(VIEW_3D_NAME, order)
     categories = [result.category for result in results]
     views = []

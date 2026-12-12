@@ -16,6 +16,7 @@ link.Id)` (Revit 2024+), суженный до проверяемых элеме
 видимым, если не скрыт сам экземпляр связи.
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     BuiltInParameter, Element, ElementId, ElementIdSetFilter,
     FilteredElementCollector, Level,
@@ -39,11 +40,7 @@ LEVEL_BIPS = (
 )
 
 
-def _id_int(eid):
-    try:
-        return eid.Value  # Revit 2024+
-    except Exception:
-        return eid.IntegerValue
+_id_int = id_value
 
 
 def _safe_name(el):

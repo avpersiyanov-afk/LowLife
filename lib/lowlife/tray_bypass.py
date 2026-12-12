@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Build a local cable-tray bypass around communication in linked models."""
 
+from lowlife.element_ids import id_value
 try:
     unicode
 except NameError:
@@ -38,11 +39,7 @@ def _title(document):
         return u""
 
 
-def _id_int(element_id):
-    try:
-        return element_id.Value
-    except Exception:
-        return element_id.IntegerValue
+_id_int = id_value
 
 
 def is_architecture_or_structure_model(title):

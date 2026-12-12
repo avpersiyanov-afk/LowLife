@@ -42,6 +42,8 @@ except NameError:  # Python 3
 
 
 import os
+from collections import Counter
+from lowlife.file_names import valid_name
 from lowlife.i18n import N_, tr
 
 from lowlife import settings_core
@@ -200,7 +202,8 @@ def plan_renames(folder, cfg=None):
     for root, _dirs, files in walk:
         seen_dirs += 1
         if seen_dirs > MAX_WALK_DIRS:
-            break
+            raise ValueError(tr(u"Обход прерван после {} папок. Выберите папку меньшего размера.").format(MAX_WALK_DIRS))
+        occupied = set(n.lower() for n in files + _dirs)
         for name in files:
             stem, ext = os.path.splitext(name)
             if exts and ext.lower() not in exts:
@@ -210,13 +213,18 @@ def plan_renames(folder, cfg=None):
             new_name = name.replace(frm, to)
             if new_name == name:
                 continue
+            if not valid_name(new_name):
+                raise ValueError(tr(u"Недопустимое имя файла: {}").format(new_name))
             src = os.path.join(root, name)
             dst = os.path.join(root, new_name)
-            if os.path.exists(dst):
+            if new_name.lower() in occupied or os.path.exists(dst):
                 plans.append((src, dst, "collision"))
             else:
                 plans.append((src, dst, "ok"))
 
+    targets = Counter(dst.lower() for _, dst, _status in plans)
+    plans = [(src, dst, "collision" if targets[dst.lower()] > 1 else status)
+             for src, dst, status in plans]
     plans.sort(key=lambda p: p[0].lower())
     return plans
 
@@ -233,6 +241,8 @@ def apply_renames(plans):
         if status != "ok":
             continue
         try:
+            if os.path.exists(dst):
+                raise OSError(dst)
             os.rename(src, dst)
             renamed += 1
         except Exception as exc:
@@ -302,7 +312,11 @@ def rename_folder_interactive(folder, cfg=None, source_label=None,
     if not folder or not os.path.isdir(folder):
         return "nothing"
 
-    plans = plan_renames(folder, cfg)
+    try:
+        plans = plan_renames(folder, cfg)
+    except ValueError as exc:
+        _toast(unicode(exc))
+        return "declined"
     ok = [p for p in plans if p[2] == "ok"]
     collisions = [p for p in plans if p[2] == "collision"]
 

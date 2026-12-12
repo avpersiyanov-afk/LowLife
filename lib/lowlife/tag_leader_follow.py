@@ -30,6 +30,7 @@ Updater необязательный (``isOptional=True``): у пользова�
 (совместная работа), не трогаются.
 """
 
+from lowlife.element_ids import id_value
 from System import Guid, String
 
 from Autodesk.Revit.DB import (
@@ -46,11 +47,7 @@ UPDATER_GUID = Guid("b7f4c8a2-3d1e-4f6a-8c5b-9e0d2a1f3b64")
 FIELD = "EndLocal"
 
 
-def _id_int(eid):
-    try:
-        return eid.Value  # Revit 2024+
-    except AttributeError:
-        return eid.IntegerValue
+_id_int = id_value
 
 
 # ------------------------------------------------------------

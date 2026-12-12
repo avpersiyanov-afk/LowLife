@@ -6,6 +6,7 @@
 настроек (см. fire_alarm_settings.set_system), поэтому логика здесь одна.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -109,7 +110,7 @@ def category_title(builtin_category):
 def device_category_id(el):
     """int(BuiltInCategory) устройства, если это одна из DEVICE_CATEGORIES, иначе None."""
     try:
-        cat_id = el.Category.Id.IntegerValue
+        cat_id = id_value(el.Category.Id)
     except:
         return None
     return cat_id if cat_id in CATEGORY_TITLE_BY_ID else None
@@ -205,7 +206,7 @@ def find_devices(doc, config):
                     skipped.append((el, raw))
                 continue
 
-            eid = el.Id.IntegerValue
+            eid = id_value(el.Id)
             devices.append(el)
             address_by_id[eid] = parsed
             address_text_by_id[eid] = raw
@@ -245,7 +246,7 @@ def find_risers(doc, config):
             continue
 
         for el in found:
-            eid = el.Id.IntegerValue
+            eid = id_value(el.Id)
             if eid in seen_ids:
                 continue
 
@@ -321,7 +322,7 @@ def circuit_membership_map(doc, number_param):
         except:
             continue
         for m in members:
-            result[m.Id.IntegerValue] = (number, c.Id.IntegerValue)
+            result[id_value(m.Id)] = (number, id_value(c.Id))
 
     return result
 
@@ -364,7 +365,7 @@ def isolator_branch_device_map(doc, isolator_ids=None):
         if base is None:
             continue
         try:
-            base_id = base.Id.IntegerValue
+            base_id = id_value(base.Id)
         except:
             continue
         if wanted is not None and base_id not in wanted:
@@ -395,7 +396,7 @@ def build_loop_nodes(doc, device_els, address_by_id, isolator_keyword, level_par
         if pt is None:
             continue
 
-        eid = el.Id.IntegerValue
+        eid = id_value(el.Id)
         nodes.append({
             "id": eid,
             "index": address_by_id[eid][2],

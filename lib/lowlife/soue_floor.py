@@ -25,6 +25,7 @@
      помещений).
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     XYZ, FilteredElementCollector, BuiltInCategory, BuiltInParameter, RevitLinkInstance,
     SpatialElementBoundaryOptions, Level, LocationPoint, StorageType
@@ -365,7 +366,7 @@ class CeilingProbe(object):
             for context in self.intersector.Find(origin, XYZ.BasisZ):
                 element = self._element(context.GetReference())
                 try:
-                    category = element.Category.Id.IntegerValue
+                    category = id_value(element.Category.Id)
                 except Exception:
                     continue
                 hits.append((context.Proximity, self._KINDS.get(category)))
@@ -542,7 +543,7 @@ class ReportRow(object):
         self.tap = tap
         self.link = task.source.label
         self.name = task.name
-        self.room_id = task.room.Id.IntegerValue
+        self.room_id = id_value(task.room.Id)
         self.level = task.level.Name
         self.category = category
         self.noise = noise
@@ -610,7 +611,7 @@ def room_sources(doc):
             label = safe_element_name(link) or tr(u"связь")
         except Exception:
             label = tr(u"связь")
-        sources.append(RoomSource(link_doc, link.GetTotalTransform(), label, link.Id.IntegerValue))
+        sources.append(RoomSource(link_doc, link.GetTotalTransform(), label, id_value(link.Id)))
     host = RoomSource(doc, Transform.Identity, tr(u"модель"))
     if host.rooms():
         sources.append(host)
@@ -638,7 +639,7 @@ def gather(doc, levels, settings, table):
         rooms = {}
         entries = []
         for room in source.rooms():
-            key = room.Id.IntegerValue
+            key = id_value(room.Id)
             name = room_name(room)
             lot = ss1_easy._room_text_param(room, lot_param) if lot_param else u""
             level_z = _room_level_z(source.doc, room)
@@ -739,7 +740,7 @@ def _place(doc, task, placements, symbol, height_mm, text, room_param, result,
         _write_tap(instance, power_name, tap)
         if room_param and text and not set_text_param(instance, room_param, text):
             result.diagnostics.append(tr(u"Оповещатель Id {}: не удалось записать «{}».").format(
-                instance.Id.IntegerValue, room_param))
+                id_value(instance.Id), room_param))
         result.placed[task.role] += 1
     return len(done)
 
@@ -768,7 +769,7 @@ def _place_apartment(task, settings, probe, result):
                 result.diagnostics.append(
                     tr(u"{}: помещение «{}» Id {} — все стены у дверей/окон, оповещатель "
                     u"поставлен в ближайшую точку стены.").format(
-                        task.source.label, task.name, room.Id.IntegerValue))
+                        task.source.label, task.name, id_value(room.Id)))
             placements.append((x, y, XYZ(nx, ny, 0)))
     else:
         placements = [(x, y, None) for x, y in points]
@@ -811,7 +812,7 @@ def _place_room(task, settings, speakers, table, probe, result):
     """
     row = table.get(task.key)
     noise = row.effective_noise() if row is not None else None
-    room_id = task.room.Id.IntegerValue
+    room_id = id_value(task.room.Id)
     if noise is None:
         result.skipped_no_noise += 1
         result.diagnostics.append(tr(u"{}: помещение «{}» Id {} — не задан уровень шума, пропущено.").format(
@@ -870,20 +871,20 @@ def existing_points(doc, symbols, levels):
     {Id уровня: [точка XYZ в координатах модели]}.
     """
     from Autodesk.Revit.DB import FamilyInstance
-    type_ids = set(symbol.Id.IntegerValue for symbol in symbols)
-    level_ids = set(level.Id.IntegerValue for level in levels)
+    type_ids = set(id_value(symbol.Id) for symbol in symbols)
+    level_ids = set(id_value(level.Id) for level in levels)
     result = {}
     for instance in FilteredElementCollector(doc).OfClass(FamilyInstance):
         try:
-            if instance.GetTypeId().IntegerValue not in type_ids:
+            if id_value(instance.GetTypeId()) not in type_ids:
                 continue
             level_id = ss1_easy._instance_level_id(instance)
-            if level_id is None or level_id.IntegerValue not in level_ids:
+            if level_id is None or id_value(level_id) not in level_ids:
                 continue
             location = instance.Location
             if not isinstance(location, LocationPoint):
                 continue
-            result.setdefault(level_id.IntegerValue, []).append(location.Point)
+            result.setdefault(id_value(level_id), []).append(location.Point)
         except Exception:
             continue
     return result
@@ -927,7 +928,7 @@ def run(doc, levels, tasks, settings, apartment_symbol, speakers, table, progres
         activate_symbol(doc, symbol)
     existing = {}
     if replace:
-        level_ids = set(level.Id.IntegerValue for level in levels)
+        level_ids = set(id_value(level.Id) for level in levels)
         result.deleted = sum(delete_old(doc, unique, level_ids).values())
     else:
         existing = existing_points(doc, unique, levels)
@@ -942,7 +943,7 @@ def run(doc, levels, tasks, settings, apartment_symbol, speakers, table, progres
                 continue
             if task.role == core.ROLE_ROOM and not speakers:
                 continue
-            if existing and _room_has_speaker(task, existing.get(task.level.Id.IntegerValue)):
+            if existing and _room_has_speaker(task, existing.get(id_value(task.level.Id))):
                 result.skipped_existing += 1
                 continue
             result.rooms[task.role] += 1
@@ -963,14 +964,14 @@ def run(doc, levels, tasks, settings, apartment_symbol, speakers, table, progres
                 if not placements:
                     result.failed[task.role] += 1
                     result.diagnostics.append(tr(u"{}: помещение «{}» Id {} — не найдена точка.").format(
-                        task.source.label, task.name, task.room.Id.IntegerValue))
+                        task.source.label, task.name, id_value(task.room.Id)))
                     continue
                 _place(doc, task, placements, symbol, height_mm, text, room_param, result,
                        power_name, tap)
             except Exception as ex:
                 result.failed[task.role] += 1
                 result.diagnostics.append(tr(u"{}: помещение «{}» Id {} — ошибка: {}").format(
-                    task.source.label, task.name, task.room.Id.IntegerValue, ex))
+                    task.source.label, task.name, id_value(task.room.Id), ex))
     finally:
         probe.close()
     if probe.error is not None:

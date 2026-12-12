@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 from pyrevit import revit, forms, script
 from lowlife.service_circuit_runtime import build_document_graph, collect_element_points
 from lowlife.service_circuit_adapters import adapt_revit_circuits, element_point
@@ -20,11 +21,11 @@ try:
     # model devices whose category and location vary between families.
     for electrical in FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_ElectricalCircuit).WhereElementIsNotElementType():
         for element in electrical.Elements:
-            if element.Category is not None and element.Category.Id.IntegerValue == int(BuiltInCategory.OST_GenericModel):
+            if element.Category is not None and id_value(element.Category.Id) == int(BuiltInCategory.OST_GenericModel):
                 continue
             point = element_point(element)
             if point is not None:
-                points[element.Id.IntegerValue] = point
+                points[id_value(element.Id)] = point
     results = calculate_circuit_paths(graph, circuits, points)
     output = script.get_output()
     output.print_md("### Служебный расчёт цепей")

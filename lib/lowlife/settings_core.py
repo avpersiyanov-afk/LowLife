@@ -266,7 +266,7 @@ def remember_shared(old, new):
     if all(shared.get(key) == value for key, value in changed.items()):
         return
     shared.update(changed)
-    _write_file(shared_settings_path(), shared)
+    _write_file_atomically(shared_settings_path(), shared)
 
 
 def rename_keys(data, renames):
@@ -303,7 +303,7 @@ class JsonStore(object):
     atomic  — заменять файл только после успешной записи временной копии.
     """
 
-    def __init__(self, file_name, label=None, share=True, renames=None, atomic=False):
+    def __init__(self, file_name, label=None, share=True, renames=None, atomic=True):
         self._file_name = file_name
         self._label = label
         self._share = share

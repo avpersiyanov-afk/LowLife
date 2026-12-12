@@ -13,11 +13,7 @@ from lowlife import link_hide_core
 from lowlife.i18n import tr
 
 
-def id_value(element_id):
-    try:
-        return element_id.Value
-    except AttributeError:
-        return element_id.IntegerValue
+from lowlife.element_ids import id_value
 
 
 def safe_name(element):

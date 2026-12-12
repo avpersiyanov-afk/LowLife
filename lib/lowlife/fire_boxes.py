@@ -5,6 +5,7 @@ Enclosures are rectangular DuctType or CableTrayType system families.
 Model-specific parameter/type names live only in per-user settings.
 Every route operation is atomic: a failed fitting rolls the entire operation back.
 """
+from lowlife.element_ids import id_value
 try:
     unicode
 except NameError:
@@ -31,8 +32,7 @@ CURVE_CATS = (DB.BuiltInCategory.OST_DuctCurves, DB.BuiltInCategory.OST_CableTra
 FITTING_CATS = (DB.BuiltInCategory.OST_DuctFitting, DB.BuiltInCategory.OST_CableTrayFitting)
 
 
-def eid(value):
-    return value.Value if hasattr(value, 'Value') else value.IntegerValue
+eid = id_value
 
 
 def xyz(point):

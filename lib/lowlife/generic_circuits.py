@@ -29,6 +29,7 @@
 electrical_circuits.create_circuit.
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import ElementId
 from lowlife.i18n import tr
 
@@ -145,13 +146,13 @@ def build_generic_circuits(doc, panel_el, device_els, conductor_id, settings):
                 circuit, error = create_circuit(doc, panel_el, [dev], system_type)
 
                 if circuit is None:
-                    errors.append(tr(u"Устройство ID {}: {}").format(dev.Id.IntegerValue, error))
+                    errors.append(tr(u"Устройство ID {}: {}").format(id_value(dev.Id), error))
                     continue
 
                 created += 1
 
                 if error:
-                    errors.append(tr(u"Устройство ID {}: {}").format(dev.Id.IntegerValue, error))
+                    errors.append(tr(u"Устройство ID {}: {}").format(id_value(dev.Id), error))
 
                 _apply_conductor(doc, circuit, conductor_id)
 

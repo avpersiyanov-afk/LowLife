@@ -12,6 +12,7 @@ script.py одного расширения).
 поэтому достаточно настроить один раз.
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 import clr
 from lowlife.i18n import N_, tr
@@ -431,7 +432,7 @@ class TypeOption(object):
 
         self.name = u"{} : {}".format(
             fam_name or u"?",
-            type_name or str(symbol.Id.IntegerValue)
+            type_name or str(id_value(symbol.Id))
         )
 
     def __str__(self):
@@ -480,8 +481,8 @@ class WireTypeOption(object):
 
     def __init__(self, wire_type):
         self.wire_type = wire_type
-        base_name = _safe_element_name(wire_type) or str(wire_type.Id.IntegerValue)
-        self.name = u"{} (ID {})".format(base_name, wire_type.Id.IntegerValue)
+        base_name = _safe_element_name(wire_type) or str(id_value(wire_type.Id))
+        self.name = u"{} (ID {})".format(base_name, id_value(wire_type.Id))
 
     def __str__(self):
         return self.name
@@ -539,7 +540,7 @@ class GroupTypeOption(object):
 
     def __init__(self, group_type):
         self.group_type = group_type
-        self.name = _safe_element_name(group_type) or str(group_type.Id.IntegerValue)
+        self.name = _safe_element_name(group_type) or str(id_value(group_type.Id))
 
     def __str__(self):
         return self.name
@@ -560,7 +561,7 @@ def list_detail_group_types(doc):
             category = None
         if category is None:
             continue
-        if category.Id.IntegerValue == int(BuiltInCategory.OST_IOSDetailGroups):
+        if id_value(category.Id) == int(BuiltInCategory.OST_IOSDetailGroups):
             result.append(group_type)
 
     return result
@@ -627,12 +628,12 @@ def list_used_symbols_by_categories(doc, builtin_categories):
             if type_id is None or type_id == ElementId.InvalidElementId:
                 continue
 
-            if type_id.IntegerValue in seen_ids:
+            if id_value(type_id) in seen_ids:
                 continue
 
             symbol = doc.GetElement(type_id)
             if symbol is not None:
-                seen_ids.add(type_id.IntegerValue)
+                seen_ids.add(id_value(type_id))
                 symbols.append(symbol)
 
     return symbols
@@ -899,7 +900,7 @@ def show_settings_form(doc, values, keys=None):
             )
 
             if selected:
-                type_values[key] = str(selected.symbol.Id.IntegerValue)
+                type_values[key] = str(id_value(selected.symbol.Id))
                 type_labels[key].Text = selected.name
 
         pick_btn.Click += on_pick
@@ -983,7 +984,7 @@ def show_settings_form(doc, values, keys=None):
                 )
 
                 if selected:
-                    category_type_ids[name] = str(selected.symbol.Id.IntegerValue)
+                    category_type_ids[name] = str(id_value(selected.symbol.Id))
                     category_type_labels[name].Text = selected.name
 
             pick_btn.Click += on_pick_schematic
@@ -1031,7 +1032,7 @@ def show_settings_form(doc, values, keys=None):
                 )
 
                 if selected is not None:
-                    category_device_type_ids[name] = [str(o.symbol.Id.IntegerValue) for o in selected]
+                    category_device_type_ids[name] = [str(id_value(o.symbol.Id)) for o in selected]
                     category_device_labels[name].Text = _type_names_display(doc, category_device_type_ids[name])
 
             pick_btn2.Click += on_pick_devices
@@ -1180,7 +1181,7 @@ def show_settings_form(doc, values, keys=None):
             )
 
             if selected:
-                conductor_values[conductor_key] = str(selected.wire_type.Id.IntegerValue)
+                conductor_values[conductor_key] = str(id_value(selected.wire_type.Id))
                 conductor_value_label.Text = selected.name
 
         conductor_pick_btn.Click += on_pick_conductor

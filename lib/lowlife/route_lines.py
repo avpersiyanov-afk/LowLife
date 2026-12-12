@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Размещение линейных обобщённых моделей «Участок трассы»."""
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit import DB
 from pyrevit import forms
 
@@ -30,7 +31,7 @@ def find_route_line_symbols(doc, type_name, family_filter=FAMILY_FILTER):
             continue
         if (_safe_element_name(symbol) or u"") == type_name:
             result.append(symbol)
-    return sorted(result, key=lambda symbol: (_family_name(symbol), symbol.Id.IntegerValue))
+    return sorted(result, key=lambda symbol: (_family_name(symbol), id_value(symbol.Id)))
 
 
 def _activate_symbol(doc, symbol):

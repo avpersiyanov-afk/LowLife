@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Host control views containing selected linked datums for native Copy/Monitor."""
+from lowlife.element_ids import id_value
 from lowlife.i18n import tr
 
 
@@ -69,7 +70,7 @@ def prepare(doc, link, choices):
             view.Discipline = DB.ViewDiscipline.Coordination
             view.AreAnnotationCategoriesHidden = False
             loi_check._hide_other_categories(doc, view,
-                set([category.IntegerValue, int(DB.BuiltInCategory.OST_RvtLinks)]),
+                set([id_value(category), int(DB.BuiltInCategory.OST_RvtLinks)]),
                 include_annotations=True)
             view.SetCategoryHidden(category, False)
             # Force source datums to follow our category/name filters, never a linked view.
@@ -77,8 +78,8 @@ def prepare(doc, link, choices):
             graphics.LinkVisibilityType = DB.LinkVisibility.ByHostView
             view.SetLinkOverrides(link.Id, graphics)
             _name_filter(doc, view, category, selected)
-            hidden = [el.Id.IntegerValue for el in DB.FilteredElementCollector(doc).OfClass(host_class)]
-            hidden.extend(el.Id.IntegerValue for el in DB.FilteredElementCollector(doc).OfClass(DB.RevitLinkInstance)
+            hidden = [id_value(el.Id) for el in DB.FilteredElementCollector(doc).OfClass(host_class)]
+            hidden.extend(id_value(el.Id) for el in DB.FilteredElementCollector(doc).OfClass(DB.RevitLinkInstance)
                           if el.Id != link.Id)
             loi_check._hide_by_filter(doc, view, hidden, view.Name + u' - host elements')
             output.append((view, selected))

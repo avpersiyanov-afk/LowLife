@@ -20,6 +20,7 @@ family_section.level_above по шаблону имени уровня (тот �
 не даст изменить диапазон такого вида.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -60,7 +61,7 @@ class RangeResult(object):
         try:
             return self.view.Name
         except Exception:
-            return unicode(self.view.Id.IntegerValue)
+            return unicode(id_value(self.view.Id))
 
 
 def is_plan(view):
