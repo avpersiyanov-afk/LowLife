@@ -5,6 +5,10 @@ try:
     unicode
 except NameError:
     unicode = str
+try:
+    basestring
+except NameError:
+    basestring = str
 
 import copy
 import os
@@ -162,7 +166,34 @@ def in_background(window,work,done):
 
 def queue_store():
     from lowlife.settings_core import JsonStore
-    return JsonStore('LowLifeOpeningJournal_pending.json',share=False)
+    return JsonStore('LowLifeOpeningJournal_pending.json',share=False,atomic=True)
+
+
+def _read_queue(store):
+    """Distinguish a missing first-use file from a malformed existing queue."""
+    data = store.read(strict=True, missing={'items': []})
+    items = data.get('items')
+    if not isinstance(items, list):
+        raise ValueError("Invalid journal queue: expected an items list")
+    ids = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid journal queue item")
+        item_id, scope, payload = item.get('id'), item.get('scope'), item.get('payload')
+        if not isinstance(item_id, basestring) or not item_id.strip() or item_id in ids:
+            raise ValueError("Invalid or duplicate journal queue item ID")
+        ids.add(item_id)
+        keys = ('project', 'role', 'model')
+        if (not isinstance(scope, dict) or set(scope) != set(keys) or
+                any(not isinstance(scope[key], basestring) or not scope[key].strip() for key in keys) or
+                scope['role'] not in ('VIS', 'KR', 'AR')):
+            raise ValueError("Invalid journal queue scope")
+        if not isinstance(payload, basestring):
+            raise ValueError("Missing or invalid journal queue payload")
+        snapshot_data = core.loads(payload)
+        if any(snapshot_data.get(key) != scope[key] for key in keys):
+            raise ValueError("Journal queue payload does not match its scope")
+    return data
 
 
 def enqueue(items, data):
@@ -230,13 +261,7 @@ def queue_status(project, role, model):
     with QueueLock(_QUEUE_LOCK):
         errors = _session_queue_errors(project, role, model)
         try:
-            items = queue_store().read(strict=True).get('items', [])
-            if not isinstance(items, list):
-                raise ValueError("Expected a queue list")
-            for item in items:
-                item_scope = item['scope']
-                if not isinstance(item_scope, dict) or set(item_scope) != set(scope):
-                    raise ValueError("Invalid queue scope")
+            items = _read_queue(queue_store())['items']
             pending = sum(item['scope'] == scope for item in items)
         except Exception:
             pending = None
@@ -268,8 +293,8 @@ def auto_publish(window,settings):
     with QueueLock(_QUEUE_LOCK):
         try:
             store=queue_store()
-            data=store.read()
-            data['items']=enqueue(data.get('items',[]),capture(window,settings))
+            data=_read_queue(store)
+            data['items']=enqueue(data['items'],capture(window,settings))
             if not store.write(data,notify=False):
                 raise ValueError(tr(u'Изменения в модели зафиксированы, но очередь журнала не сохранена. Обратитесь к администратору.',
                                     u'Model changes were committed, but the journal queue was not saved. Contact the administrator.'))
@@ -283,13 +308,16 @@ def auto_publish(window,settings):
 def drain_pending(store,send,lock):
     """Read without holding a network lock; acknowledge only delivered IDs."""
     with lock():
-        items=store.read().get('items',[])
+        items=_read_queue(store)['items']
     sent,blocked=deliver(items,send)
     if sent:
         with lock():
-            data=store.read()
-            data['items']=[i for i in data.get('items',[]) if i['id'] not in set(sent)]
-            store.write(data,notify=False)
+            data=_read_queue(store)
+            sent_ids=set(sent)
+            data['items']=[i for i in data['items'] if i['id'] not in sent_ids]
+            if not store.write(data,notify=False):
+                # The prior queue stays intact; the background timer can retry.
+                raise IOError("Could not save journal acknowledgements")
     return sent,blocked
 
 
@@ -318,6 +346,8 @@ def retry_pending(window=None):
     domain=AppDomain.CurrentDomain
     flag='lowlife_opening_journal_sending'
     with QueueLock(_QUEUE_LOCK):
+        # This is only a wake-up hint; the worker strictly validates before
+        # sending or rewriting any record.
         if domain.GetData(flag) or not queue_store().read().get('items',[]):
             return
         domain.SetData(flag,True)

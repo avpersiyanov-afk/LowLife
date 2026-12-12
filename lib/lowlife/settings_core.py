@@ -68,6 +68,7 @@ WPF и pyrevit импортируются лениво (внутри функц�
 from lowlife import ui_theme
 import io
 import errno
+import tempfile
 from lowlife.i18n import tr
 import json
 import os
@@ -166,13 +167,15 @@ class SavedSettings(dict):
         return dict.get(self, key, default)
 
 
-def _read_file(path, strict=False):
+def _read_file(path, strict=False, missing=None):
     """Read a JSON object; strict readers distinguish missing from unreadable."""
     try:
         with io.open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
     except IOError as ex:
-        if strict and ex.errno != errno.ENOENT:
+        if ex.errno == errno.ENOENT:
+            return {} if missing is None else missing
+        if strict:
             raise
         return {}
     except Exception:
@@ -195,6 +198,42 @@ def _write_file(path, data):
         return True
     except Exception:
         return False
+
+
+def _replace_file(source, destination):
+    replace = getattr(os, "replace", None)
+    if replace is not None:
+        replace(source, destination)
+    elif os.name == "nt":
+        # IronPython 2: os.rename on Windows cannot replace an existing file.
+        from System.IO import File
+        if File.Exists(destination):
+            File.Replace(source, destination, None)
+        else:
+            File.Move(source, destination)
+    else:
+        os.rename(source, destination)
+
+
+def _write_file_atomically(path, data):
+    temporary = None
+    try:
+        # Keep the stage on the same volume. Never truncate the active file.
+        fd, temporary = tempfile.mkstemp(prefix=".lowlife-queue-", suffix=".tmp",
+                                         dir=os.path.dirname(path))
+        os.close(fd)
+        if not _write_file(temporary, data):
+            return False
+        _replace_file(temporary, path)
+        return True
+    except Exception:
+        return False
+    finally:
+        if temporary is not None:
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
 
 
 def shared_settings_path():
@@ -261,13 +300,15 @@ class JsonStore(object):
                 переносят значение старого ключа в новый (если новый пуст)
                 и убирают старый, так что сохранённые раньше настройки и
                 выгруженные файлы читаются как прежде.
+    atomic  — заменять файл только после успешной записи временной копии.
     """
 
-    def __init__(self, file_name, label=None, share=True, renames=None):
+    def __init__(self, file_name, label=None, share=True, renames=None, atomic=False):
         self._file_name = file_name
         self._label = label
         self._share = share
         self._renames = dict(renames or {})
+        self._atomic = atomic
 
     def _resolve(self, value):
         return value() if callable(value) else value
@@ -275,14 +316,16 @@ class JsonStore(object):
     def path(self):
         return os.path.join(settings_folder(), self._resolve(self._file_name))
 
-    def read(self, strict=False):
+    def read(self, strict=False, missing=None):
         """
         Весь словарь из файла (SavedSettings); пустой — если файла нет, он
         пуст или битый. get() незаполненных общих ключей подставляет
-        значения из других кнопок. strict=True не скрывает ошибки чтения.
+        значения из других кнопок. strict=True не скрывает ошибки чтения;
+        missing задаёт словарь только для отсутствующего файла.
         """
-        data = rename_keys(_read_file(self.path(), strict=True) if strict else
-                           _read_file(self.path()), self._renames)
+        raw = (_read_file(self.path(), strict=strict, missing=missing)
+               if strict or missing is not None else _read_file(self.path()))
+        data = rename_keys(raw, self._renames)
         return SavedSettings(data, read_shared() if self._share else None)
 
     def write(self, data, notify=True):
@@ -291,7 +334,8 @@ class JsonStore(object):
         data = rename_keys(dict(data), self._renames)
         old = rename_keys(_read_file(path), self._renames) if self._share else None
 
-        if not _write_file(path, data):
+        writer = _write_file_atomically if self._atomic else _write_file
+        if not writer(path, data):
             if notify:
                 label = self._resolve(self._label)
                 what = tr(u"настройки {}").format(tr(label)) if label else tr(u"настройки")
