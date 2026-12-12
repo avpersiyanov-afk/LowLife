@@ -117,8 +117,8 @@ def restyle(im, palette):
     return res
 
 
-def preview(out_path, cols=10, cell=72):
-    paths = pyrevit_icons()
+def preview(out_path, cols=10, cell=72, paths=None, variant=None):
+    paths = paths or pyrevit_icons()
     rows = (len(paths) + cols - 1) // cols
     gap = 20
     sheet = Image.new("RGB", (cols * cell * 3 + gap * 2, rows * cell), (238, 240, 243))
@@ -127,6 +127,10 @@ def preview(out_path, cols=10, cell=72):
     sheet.paste((59, 68, 83), (dark_x - gap // 2, 0, sheet.width, sheet.height))
     for i, p in enumerate(paths):
         src = Image.open(p).convert("RGBA")
+        original = src
+        if variant:
+            p = os.path.join(os.path.dirname(p), variant + ".png")
+            src = Image.open(p).convert("RGBA")
         dp = dark_path(p)
         if os.path.exists(dp):
             light, dark = src, Image.open(dp).convert("RGBA")
@@ -135,7 +139,7 @@ def preview(out_path, cols=10, cell=72):
         else:
             light, dark = restyle(src, LIGHT), restyle(src, DARK)
         x, y = (i % cols) * cell, (i // cols) * cell
-        for dx, img in ((0, src), (cols * cell + gap, light), (dark_x, dark)):
+        for dx, img in ((0, original), (cols * cell + gap, light), (dark_x, dark)):
             t = img.resize((64, 64), Image.LANCZOS)
             sheet.paste(t, (x + dx + 4, y + 4), t)
     sheet.save(out_path)

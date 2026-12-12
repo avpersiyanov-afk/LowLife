@@ -3781,3 +3781,17 @@ SINGLE/LIST/MASK и `_hint`. Имена параметров не смешива
 подсказка, переход между двумя компоновками, подписка/отписка ThemeChanged.
 
 - `lowlife.access_zones` maintains separate DirectShape access volumes for straight tray and three-sided OSK segments; `access_zones_core.zone_profile` builds an extrusion outline without Revit. The add/modify/delete updater is optional and whole-model auto-creation is opt-in.
+
+## winter_icons.py
+
+`decorator()` возвращает обработчик для `ribbon_language.apply_language` при первом
+простое после запуска или перезагрузки pyRevit. До 19 января 2027 включительно
+он назначает `winter.png` или `winter.dark.png` через pyRevit `set_icon`.
+С 20 января по местной дате остаются штатные иконки, которые pyRevit загружает
+из неизменённых `icon*.png`. Для досрочного отключения создайте пустой файл
+`%APPDATA%\pyRevit\LowLifeWinter.off` и перезагрузите pyRevit. Для повторного
+включения до окончания сезона удалите файл и перезагрузите pyRevit.
+
+Генерация из корня проекта — `python docs/brand/winter.py` (CPython 3 с Pillow).
+[Лист сравнения](../docs/brand/winter-preview.png) показывает слева оригиналы,
+в центре светлую праздничную тему, справа тёмную.
