@@ -145,3 +145,12 @@ try:
     _model_filter.install(_model_host.uiapp)
 except Exception as exc:
     _crumb(u'фильтр наборов и связей: {}'.format(exc))
+
+
+# Background fetch only once per Revit process, even across a pyRevit reload.
+try:
+    from lowlife import updates as _updates
+    if _theme_app is not None:
+        _updates.start(_theme_app)
+except Exception as exc:
+    _crumb(u'LowLife update: {}'.format(exc))

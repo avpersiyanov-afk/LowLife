@@ -37,7 +37,9 @@ LowLife comes from Russian design practice, so the systems carry their Russian a
 
 Add the extension to pyRevit by this repository's URL (Extensions → Add from GitHub URL). pyRevit clones the repository into `%APPDATA%\pyRevit\Extensions\LowLife.extension\` by itself — the `LowLife.tab` folder must stay at the repository root; there is no separate `.extension` wrapper folder in the repository, and there must not be one.
 
-To update — pull again through the pyRevit extension manager and reload pyRevit / restart Revit.
+For older installations, update LowLife once through the pyRevit extension manager and restart Revit. At each Revit launch LowLife checks the official repository’s `main` branch in the background. When an update is available, LowLife saves the previous commit as a local `lowlife-backup/<hash>` branch, installs the update when Revit is idle and reloads pyRevit and all its extensions. No separate Git installation is required.
+
+In **About**, you can disable automatic updates and notifications, see the last check time and result or check manually. A manual check also installs available updates. LowLife keeps the current installation when offline, on a different branch or when local edits are present. ZIP installations cannot update automatically.
 
 ## Supported Revit versions
 
