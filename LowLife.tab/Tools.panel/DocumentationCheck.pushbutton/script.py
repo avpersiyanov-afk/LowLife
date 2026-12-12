@@ -102,19 +102,33 @@ def main():
         forms.alert(tr(u"Откройте проект Revit.", u"Open a Revit project."), title=TITLE)
         return
     manage = tr(u"Пользовательские проверки", u"Custom checks")
+    ar_settings = tr(u"Папка и категории снимков АР", u"AR snapshot folder and categories")
     if EXEC_PARAMS.config_mode:
         general = tr(u"Основные настройки", u"General settings")
-        selection = CommandSwitchWindow.show([general, manage], message=TITLE)
-        if selection == general:
+        selection = CommandSwitchWindow.show([general, manage, ar_settings], message=TITLE)
+        if selection == ar_settings:
+            from lowlife import ar_levels
+            ar_levels.configure()
+        elif selection == general:
             SETTINGS.get_settings_interactive()
         elif selection == manage:
             edit_rules()
         return
     check = tr(u"Выбрать проверки", u"Choose checks")
     export = tr(u"Выгрузить реестр в Excel", u"Export register to Excel")
+    capture = tr(u"Снимок уровней АР", u"AR level snapshot")
+    compare = tr(u"Проверить изменения АР", u"Check AR changes")
     selection = CommandSwitchWindow.show(
-        [check, export, manage], message=tr(u"Выберите действие", u"Choose an action"))
+        [check, capture, compare, export, manage], message=tr(u"Выберите действие", u"Choose an action"))
     if not selection:
+        return
+    if selection in (capture, compare):
+        from lowlife import ar_levels
+        try:
+            ar_levels.run(revit.doc, revit.uidoc, selection == compare)
+        except Exception as exc:
+            script.get_logger().error("AR snapshot failed", exc_info=True)
+            forms.alert(tr(u"Не удалось обработать снимок АР.\n{}", u"Unable to process AR snapshot.\n{}").format(exc), title=TITLE)
         return
     if selection == manage:
         edit_rules()

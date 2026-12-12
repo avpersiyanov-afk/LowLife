@@ -189,17 +189,17 @@ def link_info(entry):
     ])
 
 
-def _boundary(entry):
+def boundary_mm(room, transform):
     u"""Контуры в мм (координаты проекта): [[[x, y], ...], ...] — первый
     обычно внешний, остальные — вырезы (колонны, шахты)."""
     loops = []
     try:
-        segs = entry.el.GetBoundarySegments(SpatialElementBoundaryOptions())
+        segs = room.GetBoundarySegments(SpatialElementBoundaryOptions())
     except Exception:
         segs = None
     if not segs:
         return loops
-    t = entry.source.transform
+    t = transform
     for loop in segs:
         pts = []
         for seg in loop:
@@ -244,7 +244,7 @@ def room_record(entry, param_names):
         rec["height_mm"] = _mm(el.UnboundedHeight)
     except Exception:
         pass
-    rec["boundary_mm"] = _boundary(entry)
+    rec["boundary_mm"] = boundary_mm(entry.el, entry.source.transform)
     params = OrderedDict()
     for name in param_names or []:
         try:
