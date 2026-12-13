@@ -100,9 +100,44 @@ def decorate(src, tile, pos):
     return out
 
 
+def snow_preview(paths):
+    """Illustrate the same trajectories as WPF, in a six-second loop."""
+    from lowlife.ribbon_snow import STRIPS
+    base = Image.new("RGB", (112 * len(paths), 224), "#eef0f3")
+    base.paste("#3b4453", (0, 112, base.width, 224))
+    origins = []
+    for i, p in enumerate(paths):
+        for row, path in enumerate((p, dark_path(p))):
+            icon = Image.open(path)
+            xy = (112*i + 8, 112*row + 8)
+            base.paste(icon, xy, icon)
+            origins.append(xy)
+    frames = []
+    palette = base.resize((base.width // 2, 112), Image.Resampling.LANCZOS).quantize(256)
+    mask = Image.new("L", (96, 96))
+    ImageDraw.Draw(mask).rounded_rectangle((3, 3, 92, 92), radius=15, fill=255)
+    for frame in range(72):
+        layer = Image.new("RGBA", (96, 96))
+        draw = ImageDraw.Draw(layer)
+        for seconds, flakes in STRIPS:
+            for x, y, r in flakes:
+                y = (y + 32 * frame / (12 * seconds)) % 32
+                draw.ellipse(((x-r)*3, (y-r)*3, (x+r)*3, (y+r)*3),
+                             "white", "#00bfff", 1)
+        layer = Image.composite(layer, Image.new("RGBA", layer.size), mask)
+        out = base.copy()
+        for xy in origins:
+            out.paste(layer, xy, layer)
+        small = out.resize(palette.size, Image.Resampling.LANCZOS)
+        frames.append(small.quantize(palette=palette, dither=Image.Dither.NONE))
+    frames[0].save(os.path.join(HERE, 'winter-snow.gif'), save_all=True,
+                   append_images=frames[1:], duration=[80, 80, 90]*24, loop=0)
+
+
 if __name__ == '__main__':
     paths = []
-    for p in pyrevit_icons():
+    # Append the two late additions without shifting the original ornament cycle.
+    for p in sorted(pyrevit_icons(), key=lambda p: 'ServiceCircuit' in Path(p).parent.name):
         if any(s.endswith('.panel') and is_slot(Path(s).stem) for s in Path(p).parts):
             continue
         tile, pos = placement(Image.open(p), len(paths) % 6)
@@ -112,3 +147,4 @@ if __name__ == '__main__':
                 dest = Path(source).with_name(Path(source).name.replace('icon.', 'winter.'))
                 decorate(Image.open(source), tile, pos).save(dest)
     preview(os.path.join(HERE, 'winter-preview.png'), paths=paths, variant='winter')
+    snow_preview(paths[:4] + paths[-2:])
