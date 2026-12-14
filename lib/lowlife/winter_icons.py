@@ -6,23 +6,17 @@ import os
 from lowlife import settings_core, ui_theme
 
 
-def decorator(today=None):
-    """Return a per-item callback only during the season, using local time."""
+def in_season(today=None):
     if (today or date.today()) > date(2027, 1, 19):
-        return None
+        return False
     settings = settings_core.settings_folder()
-    if os.path.exists(os.path.join(settings, 'LowLifeWinter.off')):
+    return not os.path.exists(os.path.join(settings, 'LowLifeWinter.off'))
+
+
+def decorator(today=None):
+    """Keep the original PNG sizes and never animate a ribbon ImageSource."""
+    if not in_season(today):
         return None
-    compose = None
-    try:
-        # A shared animated DrawingGroup still invalidates every ribbon image.
-        # Keep static PNGs unless this user explicitly opts into animation.
-        if (os.path.isfile(os.path.join(settings, 'LowLifeSnow.on'))
-                and not os.path.exists(os.path.join(settings, 'LowLifeSnow.off'))):
-            from lowlife import ribbon_snow
-            compose = ribbon_snow.compositor()
-    except Exception:
-        pass  # WPF animation is optional.
     dark = ui_theme.current_theme() == 'dark'
 
     def apply(item, folder):
@@ -44,14 +38,5 @@ def decorator(today=None):
             for key, value in original:
                 setattr(api, key, value)
             return
-        if compose:
-            for key, _ in original:
-                try:
-                    bitmap = getattr(api, key)
-                    if bitmap is not None:
-                        setattr(api, key, compose(bitmap))
-                except Exception:
-                    # Some hosts only accept bitmap sources. Keep set_icon's PNG.
-                    continue
 
     return apply

@@ -104,34 +104,89 @@ def test_idle_failure_keeps_standard_ribbon(monkeypatch):
     assert calls == [dict(capture=True, decorate=None)]
 
 
-def test_snow_optional_and_fallback(folder, monkeypatch):
+def test_snow_options_never_replace_png(folder, monkeypatch):
     from lowlife import ribbon_snow
+    monkeypatch.setattr(winter, 'in_season', lambda *args: True)
     (folder / 'winter.png').write_bytes(b'winter')
-    from unittest.mock import Mock
-    compositor = Mock(return_value=lambda img: ('snow', img))
-    monkeypatch.setattr(ribbon_snow, 'compositor', compositor)
-    item = Button()
-    day = date(2027, 1, 19)
-    winter.decorator(day)(item, str(folder))
-    compositor.assert_not_called()
-    assert (item.Image, item.LargeImage) == ('winter.png', 32)
+    assert not ribbon_snow.enabled()
     (folder / 'LowLifeSnow.on').touch()
-    winter.decorator(day)(item, str(folder))
-    assert item.Image == ('snow', 'winter.png')
-    assert item.LargeImage == ('snow', 32)
+    assert ribbon_snow.enabled()
+    item = Button()
+    winter.decorator()(item, str(folder))
+    assert (item.Image, item.LargeImage) == ('winter.png', 32)
+    monkeypatch.setattr(ribbon_snow, 'restart', ribbon_snow.enabled)
+    assert ribbon_snow.set_enabled(False)
+    assert not ribbon_snow.enabled()
+    assert ribbon_snow.set_enabled(True)
+    assert ribbon_snow.enabled()
     flag = folder / 'LowLifeSnow.off'
     flag.touch()
-    winter.decorator(day)(item, str(folder))
-    assert (item.Image, item.LargeImage) == ('winter.png', 32)
-    compositor.assert_called_once()
+    assert not ribbon_snow.enabled()
     flag.unlink()
+    monkeypatch.setattr(winter, 'in_season', lambda: False)
+    assert not ribbon_snow.enabled()
 
-    def unsupported(bitmap):
-        raise TypeError('no WPF')
 
-    monkeypatch.setattr(ribbon_snow, 'compositor', lambda: unsupported)
-    winter.decorator(day)(item, str(folder))
-    assert (item.Image, item.LargeImage) == ('winter.png', 32)
+def test_snow_pauses_and_reuses_overlay(monkeypatch):
+    from lowlife import ribbon_snow as snow
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    tab = SimpleNamespace(Title='LowLife', Id='LowLife')
+    ribbon = SimpleNamespace(ActiveTab=tab, IsVisible=True, IsArrangeValid=True)
+    session = snow._Session(ribbon, None)
+    boxes = [(0, 0, 32)]
+    remove = Mock()
+    attach = Mock(return_value=remove)
+    monkeypatch.setattr(snow, '_images', lambda: [])
+    monkeypatch.setattr(snow, '_boxes', lambda *args: tuple(boxes))
+    monkeypatch.setattr(snow, '_attach', attach)
+    session.tick(None, None)
+    boxes[0] = (5, 0, 16)
+    session.tick(None, None)
+    attach.assert_not_called()
+    for _ in range(10):
+        session.tick(None, None)
+    attach.assert_called_once_with(ribbon, tuple(boxes))
+    session.pause()
+    remove.assert_called_once()
+    session.tick(None, None)
+    attach.assert_called_once()
+    session.tick(None, None)
+    assert attach.call_count == 2
+    tab.Id = tab.Title = 'Other'
+    session.tick(None, None)
+    assert remove.call_count == 2
+    assert session.images is None
+
+
+def test_snow_reload_disposes_old_session(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from lowlife import ribbon_snow as snow
+
+    class Event:
+        def __isub__(self, handler):
+            self.removed = handler
+            return self
+
+    timer = SimpleNamespace(Tick=Event(), Stop=Mock())
+    ribbon = SimpleNamespace(SizeChanged=Event())
+    session = snow._Session(ribbon, timer)
+    remove = Mock()
+    session.remove = remove
+    state = {snow._KEY: session}
+    domain = SimpleNamespace(GetData=state.get, SetData=state.__setitem__)
+    system = SimpleNamespace(AppDomain=SimpleNamespace(CurrentDomain=domain), TimeSpan=None)
+    monkeypatch.setitem(sys.modules, 'System', system)
+    monkeypatch.setattr(snow, 'enabled', lambda: False)
+    snow.restart()
+    snow.restart()
+    timer.Stop.assert_called_once()
+    remove.assert_called_once()
+    assert timer.Tick.removed == session.tick
+    assert ribbon.SizeChanged.removed == session.pause
+    assert state[snow._KEY] is None
 
 
 def test_all_panels_by_folder_name(monkeypatch):
@@ -174,3 +229,20 @@ def test_preserve_medium_icon_size(folder):
     (folder / 'winter.png').write_bytes(b'winter')
     winter.decorator(date(2027, 1, 19))(item, str(folder))
     assert item.LargeImage == 24
+
+
+def test_snow_boxes_exclude_hidden_and_clipped(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from lowlife import ribbon_snow as snow
+    monkeypatch.setitem(sys.modules, 'System.Windows', SimpleNamespace(Point=lambda x, y: (x, y)))
+    ribbon = SimpleNamespace(ActualWidth=140, ActualHeight=100)
+
+    def image(x, size, visible=True):
+        return SimpleNamespace(IsVisible=visible, IsArrangeValid=True,
+                               ActualWidth=size, ActualHeight=size,
+                               TranslatePoint=lambda p, root: SimpleNamespace(X=x, Y=10))
+
+    images = [image(10, 16), image(35, 32), image(70, 32, False),
+              image(100, 8), image(-2, 16), image(120, 32)]
+    assert snow._boxes(ribbon, images) == ((10, 10, 16), (35, 10, 32))
