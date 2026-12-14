@@ -18,7 +18,7 @@ from System.Windows import Visibility
 from System.Windows.Media.Imaging import BitmapCacheOption, BitmapImage
 from pyrevit import forms
 
-from lowlife import about, updates, greeting_window, wordmark_wpf, xaml_i18n
+from lowlife import about, ribbon_snow, updates, greeting_window, wordmark_wpf, xaml_i18n
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -71,6 +71,11 @@ class AboutWindow(forms.WPFWindow):
         self.greeting_cb.Checked += lambda s, e: greeting_window.set_startup_enabled(True)
         self.greeting_cb.Unchecked += lambda s, e: greeting_window.set_startup_enabled(False)
         self._init_usage()
+        try:
+            self.snow_cb.IsChecked = ribbon_snow.enabled()
+            self.snow_cb.Click += self._snow
+        except Exception:
+            self.snow_cb.Visibility = Visibility.Collapsed
         prefs = updates.OPTIONS.read()
         self.auto_cb.IsChecked = prefs.get('enabled', True)
         self.notify_cb.IsChecked = prefs.get('notify', True)
@@ -79,6 +84,12 @@ class AboutWindow(forms.WPFWindow):
         self.update_status.Text = updates.status()
         self.check_btn.Click += self._check_updates
         self.close_btn.Click += lambda s, e: self.Close()
+
+    def _snow(self, sender, args):
+        if not ribbon_snow.set_enabled(bool(sender.IsChecked)):
+            sender.IsChecked = False
+            forms.alert(tr(u'Снег недоступен. Проверьте сезон, эффекты Windows и файл LowLifeSnow.off.'),
+                        title=u'LowLife')
 
     def _save_updates(self, sender, args):
         if not updates.OPTIONS.write({'enabled': bool(self.auto_cb.IsChecked),

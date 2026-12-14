@@ -27,12 +27,12 @@ from lowlife.i18n import tr
 from pyrevit import forms
 from System import Object, TimeSpan
 from System.Windows import (Thickness, CornerRadius, FontWeights, TextTrimming, TextWrapping,
-                            FrameworkElement, Rect)
+                            Rect)
 from System.Windows.Controls import ListBoxItem, StackPanel, TextBlock, DockPanel, Dock, Border
 from System.Windows.Controls.Primitives import Popup, PlacementMode
 from System.Windows.Documents import Adorner, AdornerLayer
 from System.Windows.Input import Key, Keyboard, ModifierKeys
-from System.Windows.Media import SolidColorBrush, Color, Pen, Visual, VisualTreeHelper
+from System.Windows.Media import SolidColorBrush, Color, Pen
 from System.Windows.Threading import DispatcherTimer
 
 from lowlife import xaml_i18n, ribbon_catalog, ribbon_language, ribbon_focus
@@ -262,16 +262,9 @@ def _ribbon_visual(item):
     Ищется обходом в ширину по дереву ленты — в нём только открытая вкладка, поэтому вкладку
     открывают до поиска. None — кнопка не нарисована (панель свёрнута, лента ещё не обновилась).
     """
-    from Autodesk.Windows import ComponentManager
-    queue = [ComponentManager.Ribbon]
-    while queue:
-        el = queue.pop(0)
-        if (isinstance(el, FrameworkElement) and Object.ReferenceEquals(el.DataContext, item)
-                and el.IsVisible and el.ActualWidth > 0):
+    for el in ribbon_focus.visible_elements():
+        if Object.ReferenceEquals(el.DataContext, item):
             return el
-        if isinstance(el, Visual):
-            for i in range(VisualTreeHelper.GetChildrenCount(el)):
-                queue.append(VisualTreeHelper.GetChild(el, i))
     return None
 
 

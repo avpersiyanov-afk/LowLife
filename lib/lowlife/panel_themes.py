@@ -431,6 +431,8 @@ def apply_theme(selected_theme):
             if panel is not None:
                 panel_changes.append((panel, target))
 
+    from lowlife import ribbon_snow
+    ribbon_snow.pause()
     # Hide outgoing panels first. Prepare incoming buttons while their panels
     # are still hidden. The AdWindows strip can remain visible independently.
     for showing in (False, True):
