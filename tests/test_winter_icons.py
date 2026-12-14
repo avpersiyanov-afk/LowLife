@@ -102,3 +102,59 @@ def test_idle_failure_keeps_standard_ribbon(monkeypatch):
     app.Idling.callback(None, None)
     app.Idling.callback(None, None)
     assert calls == [dict(capture=True, decorate=None)]
+
+
+def test_snow_optional_and_fallback(folder, monkeypatch):
+    from lowlife import ribbon_snow
+    (folder / 'winter.png').write_bytes(b'winter')
+    monkeypatch.setattr(ribbon_snow, 'compositor', lambda: lambda img: ('snow', img))
+    item = Button()
+    day = date(2027, 1, 19)
+    winter.decorator(day)(item, str(folder))
+    assert item.Image == ('snow', 'winter.png')
+    assert item.LargeImage == ('snow', 32)
+    flag = folder / 'LowLifeSnow.off'
+    flag.touch()
+    winter.decorator(day)(item, str(folder))
+    assert (item.Image, item.LargeImage) == ('winter.png', 32)
+    flag.unlink()
+
+    def unsupported(bitmap):
+        raise TypeError('no WPF')
+
+    monkeypatch.setattr(ribbon_snow, 'compositor', lambda: unsupported)
+    winter.decorator(day)(item, str(folder))
+    assert (item.Image, item.LargeImage) == ('winter.png', 32)
+
+
+def test_all_panels_by_folder_name(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from lowlife import i18n
+
+    class Container(list):
+        def __init__(self, name, items):
+            list.__init__(self, items)
+            self.name = name
+
+        def get_rvtapi_object(self):
+            return self
+
+    panels = []
+    for folder, buttons in ribbon_language.panel_index().values():
+        items = [Container(name, []) for name in buttons]
+        panels.append(Container(Path(folder).stem, items))
+    tab = Container('LowLife', panels)
+    other = Container('Other', panels)
+    ui = SimpleNamespace(get_pyrevit_tabs=lambda: [tab, other])
+    monkeypatch.setitem(sys.modules, 'pyrevit.coreutils.ribbon',
+                        SimpleNamespace(get_current_ui=lambda: ui))
+    monkeypatch.setattr(ribbon_language, '_originals', dict)
+    visited = []
+    ribbon_language.apply_language(i18n.RU, capture=True,
+                                   decorate=lambda item, folder: visited.append(Path(folder)))
+    root = Path(__file__).resolve().parents[1] / 'LowLife.tab'
+    expected = set(root.rglob('*.pushbutton')) | set(root.rglob('*.combobox'))
+    assert set(visited) == expected
+    assert len(visited) == len(expected)
+    assert all((folder / 'winter.png').exists() for folder in expected)

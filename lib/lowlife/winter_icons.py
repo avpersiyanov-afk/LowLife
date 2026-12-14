@@ -12,6 +12,13 @@ def decorator(today=None):
         return None
     if os.path.exists(os.path.join(settings_core.settings_folder(), 'LowLifeWinter.off')):
         return None
+    compose = None
+    try:
+        if not os.path.exists(os.path.join(settings_core.settings_folder(), 'LowLifeSnow.off')):
+            from lowlife import ribbon_snow
+            compose = ribbon_snow.compositor()
+    except Exception:
+        pass  # WPF animation is optional.
     dark = ui_theme.current_theme() == 'dark'
 
     def apply(item, folder):
@@ -29,5 +36,15 @@ def decorator(today=None):
         except Exception:
             for key, value in original:
                 setattr(api, key, value)
+            return
+        if compose:
+            for key, _ in original:
+                try:
+                    bitmap = getattr(api, key)
+                    if bitmap is not None:
+                        setattr(api, key, compose(bitmap))
+                except Exception:
+                    # Some hosts only accept bitmap sources. Keep set_icon's PNG.
+                    continue
 
     return apply
