@@ -403,55 +403,48 @@ def apply_theme(selected_theme):
         for ref in button_refs:
             visibility[ref] = visibility.get(ref, False) or (theme_name == selected_theme)
 
-    touched_panel_names = set(panel_name for panel_name, _ in visibility)
-
-    for panel_name in touched_panel_names:
+    # Compute the final layout before touching the live ribbon. Temporarily
+    # showing both themes can make Revit repeatedly collapse/expand panels.
+    panel_changes = []
+    button_changes = []
+    for panel_name in sorted(set(name for name, _ in visibility)):
         panel = _find_panel(panels, panel_name)
         if panel is None:
             continue
         panel_visible = False
         for child in panel:
-            if not hasattr(child, "visible"):
+            current = getattr(child, "visible", None)
+            if current is None:
                 continue
-            child_visible = visibility.get((panel_name, child.name), False)
-            child.visible = child_visible
-            panel_visible = panel_visible or child_visible
-        panel.visible = panel_visible
-        # RibbonPanel.Visible alone can leave an empty strip on the ribbon
-        # until the layout is rebuilt; the underlying Autodesk.Windows
-        # panel's IsVisible is what the ribbon actually renders from.
-        adwindows_panel = ribbon_language.adwindows_panel(panel)  # и с переведённым заголовком
-        if adwindows_panel is not None:
-            adwindows_panel.IsVisible = panel_visible
+            target = visibility.get((panel_name, child.name), False)
+            if current != target:
+                button_changes.append((child, target))
+            panel_visible = panel_visible or target
+        panel_changes.append((panel, panel_visible))
 
-    # Панели вне THEMES («Заметки», «Фильтр выбора», …): при «Моя панель» прячутся, при остальных — видны.
-    # ALWAYS_VISIBLE показываем всегда — вдруг их спрятала прежняя версия темы «Моя панель».
-    show_mine = selected_theme == MINE
-    for folder, title in _favorite_panels():
-        panel = _find_panel(panels, folder, title)
-        if panel is None:
-            continue
-        panel.visible = show_mine
-        adwindows_panel = ribbon_language.adwindows_panel(panel)
-        if adwindows_panel is not None:
-            adwindows_panel.IsVisible = show_mine
+    mine = selected_theme == MINE
+    for group, target in ((_favorite_panels(), mine),
+                          (_always_visible_panels(), True),
+                          (_other_panels(), not mine)):
+        for folder, title in group:
+            panel = _find_panel(panels, folder, title)
+            if panel is not None:
+                panel_changes.append((panel, target))
 
-    show_other = selected_theme != MINE
-    for folder, title in _always_visible_panels():
-        panel = _find_panel(panels, folder, title)
-        if panel is not None:
-            panel.visible = True
-            adwindows_panel = ribbon_language.adwindows_panel(panel)  # и с переведённым заголовком
-            if adwindows_panel is not None:
-                adwindows_panel.IsVisible = True
-    for folder, title in _other_panels():
-        panel = _find_panel(panels, folder, title)
-        if panel is None:
-            continue
-        panel.visible = show_other
-        adwindows_panel = ribbon_language.adwindows_panel(panel)  # и с переведённым заголовком
-        if adwindows_panel is not None:
-            adwindows_panel.IsVisible = show_other
+    # Hide outgoing panels first. Prepare incoming buttons while their panels
+    # are still hidden. The AdWindows strip can remain visible independently.
+    for showing in (False, True):
+        if showing:
+            for child, target in sorted(button_changes, key=lambda pair: pair[1]):
+                child.visible = target
+        for panel, target in panel_changes:
+            if target != showing:
+                continue
+            if panel.visible != target:
+                panel.visible = target
+            strip = ribbon_language.adwindows_panel(panel)
+            if strip is not None and strip.IsVisible != target:
+                strip.IsVisible = target
 
 
 # ------------------------------------------------------------
