@@ -10,11 +10,15 @@ def decorator(today=None):
     """Return a per-item callback only during the season, using local time."""
     if (today or date.today()) > date(2027, 1, 19):
         return None
-    if os.path.exists(os.path.join(settings_core.settings_folder(), 'LowLifeWinter.off')):
+    settings = settings_core.settings_folder()
+    if os.path.exists(os.path.join(settings, 'LowLifeWinter.off')):
         return None
     compose = None
     try:
-        if not os.path.exists(os.path.join(settings_core.settings_folder(), 'LowLifeSnow.off')):
+        # A shared animated DrawingGroup still invalidates every ribbon image.
+        # Keep static PNGs unless this user explicitly opts into animation.
+        if (os.path.isfile(os.path.join(settings, 'LowLifeSnow.on'))
+                and not os.path.exists(os.path.join(settings, 'LowLifeSnow.off'))):
             from lowlife import ribbon_snow
             compose = ribbon_snow.compositor()
     except Exception:

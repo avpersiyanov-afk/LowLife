@@ -107,9 +107,15 @@ def test_idle_failure_keeps_standard_ribbon(monkeypatch):
 def test_snow_optional_and_fallback(folder, monkeypatch):
     from lowlife import ribbon_snow
     (folder / 'winter.png').write_bytes(b'winter')
-    monkeypatch.setattr(ribbon_snow, 'compositor', lambda: lambda img: ('snow', img))
+    from unittest.mock import Mock
+    compositor = Mock(return_value=lambda img: ('snow', img))
+    monkeypatch.setattr(ribbon_snow, 'compositor', compositor)
     item = Button()
     day = date(2027, 1, 19)
+    winter.decorator(day)(item, str(folder))
+    compositor.assert_not_called()
+    assert (item.Image, item.LargeImage) == ('winter.png', 32)
+    (folder / 'LowLifeSnow.on').touch()
     winter.decorator(day)(item, str(folder))
     assert item.Image == ('snow', 'winter.png')
     assert item.LargeImage == ('snow', 32)
@@ -117,6 +123,7 @@ def test_snow_optional_and_fallback(folder, monkeypatch):
     flag.touch()
     winter.decorator(day)(item, str(folder))
     assert (item.Image, item.LargeImage) == ('winter.png', 32)
+    compositor.assert_called_once()
     flag.unlink()
 
     def unsupported(bitmap):
