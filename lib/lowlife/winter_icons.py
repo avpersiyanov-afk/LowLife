@@ -36,7 +36,10 @@ def decorator(today=None):
         original = [(key, getattr(api, key)) for key in ('Image', 'LargeImage')
                     if hasattr(api, key)]
         try:
-            item.set_icon(path, icon_size=32)
+            # Keep the host's medium/large layout when the ribbon is compact.
+            large = getattr(api, 'LargeImage', None)
+            size = 24 if getattr(large, 'Width', None) == 24 else 32
+            item.set_icon(path, icon_size=size)
         except Exception:
             for key, value in original:
                 setattr(api, key, value)

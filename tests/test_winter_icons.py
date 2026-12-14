@@ -165,3 +165,12 @@ def test_all_panels_by_folder_name(monkeypatch):
     assert set(visited) == expected
     assert len(visited) == len(expected)
     assert all((folder / 'winter.png').exists() for folder in expected)
+
+
+def test_preserve_medium_icon_size(folder):
+    from types import SimpleNamespace
+    item = Button()
+    item.LargeImage = SimpleNamespace(Width=24)
+    (folder / 'winter.png').write_bytes(b'winter')
+    winter.decorator(date(2027, 1, 19))(item, str(folder))
+    assert item.LargeImage == 24
