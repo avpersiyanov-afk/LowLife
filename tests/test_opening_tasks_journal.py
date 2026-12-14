@@ -84,6 +84,18 @@ def test_queue_preserves_each_release_and_reissue_without_tokens():
     assert items[0]['id']!=items[1]['id']
 
 
+def test_queue_preserves_a_return_to_an_earlier_pending_snapshot():
+    first = j.snapshot(registry(), 'P', 'KR', 'kr', 'A')
+    second = dict(first, model_title='B')
+    items = j.enqueue(j.enqueue(j.enqueue([], first), second), first)
+    assert len(items) == 3
+    assert j.enqueue(items, first) == items
+    assert len({item['payload'] for item in items}) == 3
+    repeated = c.loads(items[-1]['payload'])
+    assert repeated.pop('publication_id') == items[-1]['id']
+    assert repeated == first
+
+
 def test_failed_revision_blocks_later_revisions_but_not_other_models():
     data=j.snapshot(registry(),'P','VIS','vis','Name')
     items=j.enqueue([],data)

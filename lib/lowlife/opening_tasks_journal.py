@@ -13,11 +13,12 @@ except NameError:
 import copy
 import os
 import re
+from functools import partial
+
+from lowlife.cloud_io import Transport, AppDomainLock
 from lowlife import opening_tasks_core as core
 from lowlife.i18n import tr
 from lowlife.opening_tasks_manifest import canonical_discipline, INSTALL_DISCIPLINES
-from functools import partial
-from lowlife.cloud_io import Transport, AppDomainLock
 
 TRANSPORT=Transport()
 
@@ -201,11 +202,20 @@ def _read_queue(store):
 
 def enqueue(items, data):
     """Keep every changed snapshot in order, without credentials."""
-    payload=core.dumps(data)
-    scope=dict(project=data['project'],role=data['role'],model=data['model'])
-    if any(item['scope']==scope and item['payload']==payload for item in items):
-        return list(items)
-    return list(items)+[dict(id=core.guid(),scope=scope,payload=payload)]
+    payload = core.dumps(data)
+    scope = dict(project=data['project'], role=data['role'], model=data['model'])
+    previous = [item['payload'] for item in items if item['scope'] == scope]
+    if previous:
+        latest = core.loads(previous[-1])
+        latest.pop('publication_id', None)
+        if core.dumps(latest) == payload:
+            return list(items)
+    item_id = core.guid()
+    if payload in previous:
+        # A -> B -> A in one backlog contains two distinct publications of A.
+        # The server hashes the payload, so retries of the second A need their own hash.
+        payload = core.dumps(dict(data, publication_id=item_id))
+    return list(items) + [dict(id=item_id, scope=scope, payload=payload)]
 
 
 def deliver(items, send):
