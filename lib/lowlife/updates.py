@@ -11,6 +11,7 @@ LAST = settings_core.JsonStore('LowLifeUpdateStatus.json', share=False)
 _STARTED = 'LowLife.updates.started'
 _PENDING = 'LowLife.updates.pending'
 _FETCHING = 'LowLife.updates.fetching'
+_INSTALL_INTENT = 'lowlife-update-pending.json'
 _MESSAGES = {
     'current': N_(u'Установлена последняя версия'),
     'updated': N_(u'LowLife обновлён'),
@@ -49,6 +50,17 @@ def _fetch(git):
     try:
         if not _official(repo):
             return 'local'
+        if os.path.exists(os.path.join(root, '.git', _INSTALL_INTENT)):
+            from System.IO import IOException
+            try:
+                lock = _checkout_lock(root)
+            except IOException:
+                return 'busy'
+            try:
+                if os.path.exists(os.path.join(root, '.git', _INSTALL_INTENT)):
+                    return 'repair'
+            finally:
+                lock.Dispose()
         before = repo.Head.Tip.Sha
         spec = 'refs/heads/main:refs/remotes/origin/main'
         git.libgit.Commands.Fetch(repo, 'origin', Array[String]([spec]),
@@ -67,6 +79,9 @@ def _fetch(git):
 def _install(repo, lib, revisions, signature):
     """Revalidate both ends after the worker hands control back to Revit."""
     before, after = revisions
+    intent = os.path.join(repo.Info.WorkingDirectory, '.git', _INSTALL_INTENT)
+    if os.path.exists(intent):
+        return 'repair'
     if not _official(repo):
         return 'local'
     old = repo.Head.Tip
@@ -93,12 +108,14 @@ def _install(repo, lib, revisions, signature):
         repo.Branches.Add(backup, old)
     elif existing.Tip.Sha != before:
         return 'local'
+    if not settings_core._write_file_atomically(intent, {'before': before, 'after': after}):
+        return 'failed'
     try:
         repo.Merge(target, signature, options)
         if repo.Head.Tip.Sha != after:
             raise RuntimeError('Unexpected HEAD')
         favorites.reload_pyrevit()
-        return 'updated'
+        outcome = 'updated'
     except Exception:
         # Never discard edits made while pyRevit was loading.
         if (not _official(repo) or repo.Head.Tip.Sha not in revisions
@@ -110,16 +127,25 @@ def _install(repo, lib, revisions, signature):
                 favorites.reload_pyrevit()
             except Exception:
                 return 'repair'
-        return 'rollback'
+        outcome = 'rollback'
+    try:
+        os.remove(intent)
+    except OSError:
+        return 'repair'
+    return outcome
+
+
+def _checkout_lock(root):
+    from System.IO import File, FileMode, FileAccess, FileShare
+    # Separate Revit processes can share the same extension directory.
+    return File.Open(os.path.join(root, '.git', 'lowlife-update.lock'),
+                     FileMode.OpenOrCreate, FileAccess.ReadWrite, getattr(FileShare, 'None'))
 
 
 def _apply(git, revisions):
     from System import DateTimeOffset
-    from System.IO import File, FileMode, FileAccess, FileShare
     root = about.extension_root()
-    # Separate Revit processes can share the same extension directory.
-    lock = File.Open(os.path.join(root, '.git', 'lowlife-update.lock'),
-                     FileMode.OpenOrCreate, FileAccess.ReadWrite, getattr(FileShare, 'None'))
+    lock = _checkout_lock(root)
     try:
         repo = git.get_repo(root).repo
         try:
@@ -166,6 +192,8 @@ def start(app, manual=False):
 
     def finish():
         outcome = result[0] if result else 'failed'
+        if outcome == 'busy':
+            return
         prefs = {}
         try:
             prefs = OPTIONS.read(strict=True)

@@ -68,6 +68,19 @@ def test_revit_failure_does_not_publish_partial_file(tmp_path, revit_api):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_unusable_output_folder_never_calls_revit_export(tmp_path, revit_api):
+    unavailable = tmp_path / "not-a-directory"
+    unavailable.write_bytes(b"existing")
+
+    def export(*args):
+        pytest.fail("No export should start without a staging directory")
+
+    with pytest.raises(OSError):
+        _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=7),
+                     str(unavailable), "План", "PDF", object())
+    assert unavailable.read_bytes() == b"existing"
+
+
 def test_view_name_is_safe_for_windows_file_output():
     assert _file_stem("План: этаж 1. ", {":"}) == "План_ этаж 1"
     assert _file_stem("NUL.1", set()) == "_NUL.1"

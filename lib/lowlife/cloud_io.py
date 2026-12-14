@@ -180,10 +180,22 @@ class Transport(object):
 class AppDomainLock(object):
     """Блокировка файла очереди на весь процесс Revit: её трогают окна разных кнопок (каждая — в своём
     движке pyRevit со своей копией модуля) и фоновая отправка. Объект блокировки — в AppDomain."""
-    def __init__(self, key='lowlife_queue_lock'):
+    def __init__(self, key='lowlife_queue_lock', cross_process=False):
         self.key = key
+        self.cross_process = cross_process
 
     def __enter__(self):
+        if self.cross_process:
+            from System.Threading import AbandonedMutexException, Mutex
+            self.obj = Mutex(False, self.key)
+            try:
+                self.obj.WaitOne()
+            except AbandonedMutexException:
+                pass  # The OS granted ownership after a process exited.
+            except Exception:
+                self.obj.Dispose()
+                raise
+            return self
         import System
         from System.Threading import Monitor
         domain = System.AppDomain.CurrentDomain
@@ -197,6 +209,12 @@ class AppDomainLock(object):
         return self
 
     def __exit__(self, *args):
+        if self.cross_process:
+            try:
+                self.obj.ReleaseMutex()
+            finally:
+                self.obj.Dispose()
+            return False
         from System.Threading import Monitor
         Monitor.Exit(self.obj)
         return False

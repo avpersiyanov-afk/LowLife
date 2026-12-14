@@ -52,6 +52,27 @@ def test_changed_and_moved():
     assert core.rectangle([0]*6, 50) == [(-50, -50), (50, -50), (50, 50), (-50, 50)]
 
 
+def test_empty_level_elevation_and_deleted_level_are_reported():
+    before = snapshot()
+    before.update(level_names={'A': 'Ground', 'B': 'Roof'},
+                  level_z_mm={'A': 0.0, 'B': 3000.0})
+    current = snapshot()
+    current.update(level_names={'B': 'Roof'}, level_z_mm={'B': 3500.0})
+    current['rows']['A'].clear()
+    assert core.level_differences(before, current) == ['A', 'B']
+    assert core.differences(before, current)['A'][0][0] == 'removed'
+    assert core.level_differences(current, current) == []
+    assert core.differences(current, current) == {}
+
+
+def test_legacy_baseline_adopts_elevations_without_false_changes():
+    before, current = snapshot(), snapshot()
+    before['level_names'] = current['level_names'] = {'A': 'Ground', 'B': 'Roof'}
+    current['level_z_mm'] = {'A': 0.0, 'B': 3000.0}
+    assert core.level_differences(before, current) == []
+    assert core.differences(before, current) == {}
+
+
 def adapter(name, **scope):
     path = Path(core.__file__).with_name('ar_levels.py')
     tree = ast.parse(path.read_text(encoding='utf-8'))

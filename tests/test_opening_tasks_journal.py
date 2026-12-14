@@ -302,6 +302,13 @@ def test_status_counts_only_the_exact_local_scope(local_queue, monkeypatch):
     assert open(store.path(), 'rb').read() == before
 
 
+def test_queue_and_delivery_use_distinct_named_mutexes():
+    queue = j.QueueLock(j._QUEUE_LOCK)
+    delivery = j.QueueLock(j._SEND_LOCK)
+    assert queue.cross_process and delivery.cross_process
+    assert queue.key != delivery.key
+
+
 @pytest.mark.parametrize('bad_queue', ['', '{', '{}', '[]', '{"items":null}', '{"items":[{}]}'])
 def test_unreadable_queue_is_not_reported_as_empty(local_queue, bad_queue):
     store, _ = local_queue

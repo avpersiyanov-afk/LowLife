@@ -20,7 +20,7 @@ from lowlife.room_tags import _is_orphaned, _room_placed, _tagged_room_key
 
 
 SheetRow = namedtuple("SheetRow", "kit number name sheet")
-Finding = namedtuple("Finding", "kit number sheet target rule detail")
+Finding = namedtuple("Finding", "kit number sheet target check_id rule detail")
 Placement = namedtuple("Placement", "element view boxes")
 CodeCheck = namedtuple("CodeCheck", "option handler")
 NodeMatch = namedtuple("NodeMatch", "sheet view node kit value devices")
@@ -41,14 +41,14 @@ def collect_sheets(doc, settings):
     return sorted(rows, key=core.sheet_sort_key)
 
 
-def _finding(row, rule, detail=u"", target=None):
-    return Finding(row.kit, row.number, row.sheet, target, rule, detail)
+def _finding(row, check_id, rule, detail=u"", target=None):
+    return Finding(row.kit, row.number, row.sheet, target, check_id, rule, detail)
 
 
 def _number_findings(doc, rows, settings):
     invalid, duplicates, gaps = core.numbering(rows)
     findings = [
-        _finding(row, tr(u"Неверный номер листа", u"Invalid sheet number"),
+        _finding(row, "numbering", tr(u"Неверный номер листа", u"Invalid sheet number"),
                  row.number or tr(u"Параметр пуст", u"Empty parameter"))
         for row in invalid
     ]
@@ -56,11 +56,11 @@ def _number_findings(doc, rows, settings):
         for row in group:
             others = u", ".join(other.name for other in group if other is not row)
             findings.append(_finding(
-                row, tr(u"Дубль номера листа", u"Duplicate sheet number"), others))
+                row, "numbering", tr(u"Дубль номера листа", u"Duplicate sheet number"), others))
     for kit, start, end in gaps:
         label = u"{}".format(start) if start == end else u"{}–{}".format(start, end)
         findings.append(Finding(
-            kit, label, None, None, tr(u"Пропуск номера листа", u"Missing sheet number"), u""))
+            kit, label, None, None, "numbering", tr(u"Пропуск номера листа", u"Missing sheet number"), u""))
     return findings
 
 
@@ -97,7 +97,7 @@ def register_findings(rows, register):
             (missing, tr(u"Лишний лист в Revit", u"Extra sheet in Revit")),
             (extra, tr(u"Лист отсутствует в Revit", u"Sheet missing in Revit"))):
         for (kit, name), count in sorted(counts.items()):
-            findings.append(Finding(kit, u"", None, None, label, u"{} × {}".format(count, name)))
+            findings.append(Finding(kit, u"", None, None, "register", label, u"{} × {}".format(count, name)))
     return findings
 
 
@@ -143,16 +143,16 @@ def _frame_findings(doc, row, placements, frame_token):
     frames = [frame for frame in frames if frame]
     findings = []
     if not frames:
-        findings.append(_finding(row, tr(u"Рамка не найдена", u"Frame not found"), frame_token))
+        findings.append(_finding(row, "frame", tr(u"Рамка не найдена", u"Frame not found"), frame_token))
     else:
         for item in placements:
             boxes = [box for box in item.boxes if box]
             if not boxes:
-                findings.append(_finding(row, tr(u"Границы вида недоступны", u"View bounds unavailable"),
+                findings.append(_finding(row, "frame", tr(u"Границы вида недоступны", u"View bounds unavailable"),
                                          safe_name(item.view), item.element))
             elif not any(all(core.contains_box(frame, box, PAPER_TOLERANCE_FT)
                              for box in boxes) for frame in frames):
-                findings.append(_finding(row, tr(u"За границей рамки", u"Outside the frame"),
+                findings.append(_finding(row, "frame", tr(u"За границей рамки", u"Outside the frame"),
                                          safe_name(item.view), item.element))
     return findings
 
@@ -164,15 +164,15 @@ def _required_placement_findings(row, placements, settings, checks):
         prefix = settings["view_prefix"].strip()
         if not any(isinstance(item.element, Viewport) and item.view.ViewType != ViewType.Legend
                    and name.startswith(prefix) for item, (_, name) in zip(placements, views)):
-            findings.append(_finding(row, tr(u"Нет обязательного вида", u"Required view missing"), prefix))
+            findings.append(_finding(row, "required_view", tr(u"Нет обязательного вида", u"Required view missing"), prefix))
     if "legend" in checks:
         legend = settings["legend_token"].strip()
         if not any(kind == ViewType.Legend and core.contains(name, legend) for kind, name in views):
-            findings.append(_finding(row, tr(u"Нет обязательной легенды", u"Required legend missing"), legend))
+            findings.append(_finding(row, "legend", tr(u"Нет обязательной легенды", u"Required legend missing"), legend))
     if "explication" in checks and core.contains(row.name, u"План"):
         explication = settings["explication_token"].strip()
         if not any(core.contains(name, explication) for _, name in views):
-            findings.append(_finding(row, tr(u"Нет экспликации помещений", u"Room schedule missing"), explication))
+            findings.append(_finding(row, "explication", tr(u"Нет экспликации помещений", u"Room schedule missing"), explication))
     return findings
 
 
@@ -252,13 +252,13 @@ def _node_findings(doc, row, view, settings, keys, devices, matches):
             missing = [name for name, text in ((kit_param, kit), (match_param, value))
                        if not (text or u"").strip()]
             findings.append(_finding(
-                row, tr(u"У узла неполные данные сопоставления", u"Incomplete node matching data"),
+                row, "schematic", tr(u"У узла неполные данные сопоставления", u"Incomplete node matching data"),
                 u"{} · {}".format(view_name, u", ".join(missing)), node))
             continue
         candidates = devices.get(key, ())
         if not candidates:
             findings.append(_finding(
-                row, tr(u"Устройство с таким комплектом и значением не найдено",
+                row, "schematic", tr(u"Устройство с таким комплектом и значением не найдено",
                         u"No device with this set and parameter value was found"),
                 u"{} · {} · {} = {}".format(view_name, key[0], match_param, key[1]), node))
             continue
@@ -266,7 +266,7 @@ def _node_findings(doc, row, view, settings, keys, devices, matches):
             matches.append(NodeMatch(row.sheet, view, node, key[0], key[1], candidates))
         if len(candidates) > 1:
             findings.append(_finding(
-                row, tr(u"Несколько устройств подходят к узлу схемы", u"Multiple devices match the schematic node"),
+                row, "schematic", tr(u"Несколько устройств подходят к узлу схемы", u"Multiple devices match the schematic node"),
                 u"{} · {} · {} = {} · {}".format(view_name, key[0], match_param, key[1], len(candidates)), node))
             continue
         source = candidates[0]
@@ -277,7 +277,7 @@ def _node_findings(doc, row, view, settings, keys, devices, matches):
                 continue
             absent = tr(u"Параметр отсутствует", u"Parameter absent")
             findings.append(_finding(
-                row, tr(u"Параметр узла схемы", u"Schematic node parameter"),
+                row, "schematic", tr(u"Параметр узла схемы", u"Schematic node parameter"),
                 tr(u"{} · {} · модель [#{}]: {} · схема: {}",
                    u"{} · {} · model [#{}]: {} · schematic: {}").format(
                        view_name, name, source.Id, model if model_found else absent,
@@ -320,7 +320,7 @@ def _parameter_findings(doc, row, element, rules):
         expectation = u"{} {}".format(operation, rule.expected).strip()
         detail = tr(u"{} · {} · ожидается «{}», получено «{}»",
                     u"{} · {} · expected “{}”, got “{}”").format(target_name, label, expectation, value)
-        findings.append(_finding(row, rule.name, detail, element))
+        findings.append(_finding(row, core.custom_check_key(rule.name), rule.name, detail, element))
     return findings
 
 
@@ -374,11 +374,11 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
                 missing, unavailable = room_results[view.Id]
                 for label, target in missing:
                     findings.append(_finding(
-                        row, tr(u"Нет требуемой марки помещения", u"Required room tag missing"),
+                        row, "room_tags", tr(u"Нет требуемой марки помещения", u"Required room tag missing"),
                         u"{} · {}".format(safe_name(view), label), target))
                 for label in unavailable:
                     findings.append(_finding(
-                        row, tr(u"Помещения источника не проверены", u"Rooms could not be checked"),
+                        row, "room_tags", tr(u"Помещения источника не проверены", u"Rooms could not be checked"),
                         u"{} · {}".format(safe_name(view), label), view))
             if check_nodes and view.ViewType == ViewType.DraftingView and view.Id not in visited_schemes:
                 visited_schemes.add(view.Id)

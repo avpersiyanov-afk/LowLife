@@ -29,6 +29,19 @@ def _export(rows):
         len(rows), path), title=TITLE)
 
 
+def _export_findings(findings):
+    name = tr(u"Замечания", u"Findings")
+    path = forms.save_file(file_ext="xlsx", default_name=name)
+    if not path:
+        return
+    headers = [tr(u"ID проверки", u"Check ID"), tr(u"Комплект", u"Sheet set"),
+               tr(u"Номер", u"Number"), tr(u"Проверка", u"Check"),
+               tr(u"ID листа", u"Sheet ID"), tr(u"ID элемента", u"Element ID"),
+               tr(u"Описание", u"Details")]
+    write_xlsx(path, [headers] + [core.finding_export_row(f) for f in findings],
+               sheet_name=name, col_widths=[30, 30, 10, 52, 22, 22, 105], literal_text=True)
+
+
 def _report(findings, count, nodes, selected, matches):
     output = script.get_output()
     output.set_title(TITLE)
@@ -170,6 +183,13 @@ def main():
     if register is not None:
         findings.extend(audit.register_findings(active, register))
     _report(findings, len(active), nodes, selected, matches)
+    if findings and forms.alert(tr(u"Выгрузить замечания в Excel?", u"Export findings to Excel?"),
+                                yes=True, no=True, title=TITLE):
+        try:
+            _export_findings(findings)
+        except Exception as exc:
+            forms.alert(tr(u"Не удалось выгрузить замечания.\n{}",
+                           u"Could not export findings.\n{}").format(exc), title=TITLE)
 
 
 if __name__ == "__main__":

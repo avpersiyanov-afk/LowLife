@@ -79,6 +79,31 @@ def test_fast_forward_backup_and_reload(checkout):
     u.favorites.reload_pyrevit.assert_called_once()
 
 
+def test_install_keeps_interrupted_checkout_for_repair(checkout, tmp_path):
+    repo, lib = checkout
+    intent = tmp_path / '.git' / u._INSTALL_INTENT
+
+    def interrupted(*args):
+        assert intent.exists()
+        raise KeyboardInterrupt
+
+    repo.Merge.side_effect = interrupted
+    with pytest.raises(KeyboardInterrupt):
+        u._install(repo, lib, ('old', 'new'), None)
+    assert intent.exists()
+    repo.Merge.reset_mock()
+    assert u._install(repo, lib, ('old', 'new'), None) == 'repair'
+    repo.Merge.assert_not_called()
+    repo.Reset.assert_not_called()
+
+
+def test_failed_intent_write_prevents_install(checkout, monkeypatch):
+    repo, lib = checkout
+    monkeypatch.setattr(u.settings_core, '_write_file_atomically', lambda *args: False)
+    assert u._install(repo, lib, ('old', 'new'), None) == 'failed'
+    repo.Merge.assert_not_called()
+
+
 @pytest.mark.parametrize('edited', [False, True])
 def test_reload_error(checkout, edited):
     repo, lib = checkout

@@ -1,11 +1,20 @@
 # -*- coding: utf-8 -*-
 
 from collections import namedtuple
+from types import SimpleNamespace
 
 from lowlife import documentation_check_core as core
 
 
 Row = namedtuple("Row", "kit number name")
+
+
+def test_finding_export_preserves_original_rule_key_and_wide_ids():
+    element = SimpleNamespace(Id=SimpleNamespace(Value=9223372036854775807))
+    finding = SimpleNamespace(check_id="schematic", kit=u"СС", number="001",
+                              rule=u"Проверка", sheet=None, target=element, detail="=42")
+    assert core.finding_export_row(finding) == [
+        "schematic", u"СС", "001", u"Проверка", None, "9223372036854775807", "=42"]
 
 
 def test_numbering_by_set_reports_invalid_duplicates_and_intervals():

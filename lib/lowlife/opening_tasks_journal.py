@@ -16,12 +16,15 @@ import re
 from lowlife import opening_tasks_core as core
 from lowlife.i18n import tr
 from lowlife.opening_tasks_manifest import canonical_discipline, INSTALL_DISCIPLINES
-from lowlife.cloud_io import Transport, AppDomainLock as QueueLock
+from functools import partial
+from lowlife.cloud_io import Transport, AppDomainLock
 
 TRANSPORT=Transport()
 
 CONFIG_FILE = 'LowLifeOpeningJournal_connections.json'
 _QUEUE_LOCK = 'lowlife_opening_journal_queue'
+_SEND_LOCK = 'lowlife_opening_journal_delivery'
+QueueLock = partial(AppDomainLock, cross_process=True)
 _QUEUE_ERRORS_PREFIX = 'lowlife_opening_journal_enqueue_errors:'
 
 
@@ -358,7 +361,9 @@ def retry_pending(window=None):
                 connection=load_connection(scope['project'],scope['role'],scope['model'])
                 status=request(connection,'status',scope)
                 request(connection,'publish',dict(scope,base_version=status['version'],payload=item['payload']))
-            drain_pending(queue_store(),send,lambda:QueueLock(_QUEUE_LOCK))
+            # Serialize senders separately. Enqueue and status never wait for Google.
+            with QueueLock(_SEND_LOCK):
+                drain_pending(queue_store(),send,lambda:QueueLock(_QUEUE_LOCK))
         except Exception:
             pass
         finally:
