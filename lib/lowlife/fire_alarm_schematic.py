@@ -132,6 +132,7 @@ SATELLITE_EXTRA_BOTTOM_MM (см. подробности отступов в ко
 константам ниже); без этого рамка этажа наложится на ряд-спутник/ветку.
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import XYZ
 
 from lowlife.params import get_string_param, set_param_any
@@ -295,7 +296,7 @@ def sync_loop_connections(doc, view, old_loop_line_ids, loops, node_placement_by
                 x2 + dx_gap * offset, y2 + dy_gap * offset
             )
             if elem is not None:
-                new_ids.append(elem.Id.IntegerValue)
+                new_ids.append(id_value(elem.Id))
 
     def draw_branch(isolator_pt, device_pts):
         """Излом по Y от изолятора, затем по устройствам ветви по прямой (без возврата)."""
@@ -309,7 +310,7 @@ def sync_loop_connections(doc, view, old_loop_line_ids, loops, node_placement_by
         for (x1, y1), (x2, y2) in zip(path, path[1:]):
             elem = draw_segment(doc, view, x1, y1, x2, y2)
             if elem is not None:
-                new_ids.append(elem.Id.IntegerValue)
+                new_ids.append(id_value(elem.Id))
 
     riser_index = 0
 
@@ -418,9 +419,9 @@ def _place_inline_branch_devices(doc, view, start_x, y, valid_devices, room_para
 
             tag = place_node_annotation(doc, view, node_instance, annotation_symbol, x, y, label_offset_mm)
 
-            new_ids.append(node_instance.Id.IntegerValue)
+            new_ids.append(id_value(node_instance.Id))
             if tag is not None:
-                new_ids.append(tag.Id.IntegerValue)
+                new_ids.append(id_value(tag.Id))
 
         x += step
 
@@ -452,7 +453,7 @@ def _redraw_room_frame(doc, view, room_y, group_left_x, group_right_x, bottom_y)
         draw_horizontal_line(doc, view, group_left_x, group_right_x, top_y),
     ):
         if elem is not None:
-            line_ids.append(elem.Id.IntegerValue)
+            line_ids.append(id_value(elem.Id))
 
     return line_ids
 

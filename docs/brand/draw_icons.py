@@ -856,7 +856,26 @@ def change_clouds(c):
     c.d.text((70 * K, 79.5 * K), u"12", font=font, fill=BLUE, anchor="mm")
 
 
+def service_graph(c):
+    _graph(c)
+    for x, y in ((57, 72), (68, 61), (79, 49)):
+        c.line([(x, 81), (x, y)], ORANGE, 7)
+
+
+def service_mark(c):
+    c.line([(14, 23), (14, 48), (73, 48), (73, 76)], BLUE, 5)
+    for center in ((14, 23), (73, 76)):
+        c.circle(center, 8, BLUE, WHITE, 4)
+    _name_tag(c, (33, 14, 80, 36))
+    c.line([(55, 36), (55, 48)], ORANGE, 3)
+    c.line([(11, 77), (51, 77)], BLUE, 4)
+    for x in range(11, 52, 10):
+        c.line([(x, 77), (x, 65 if x % 20 == 11 else 71)], BLUE, 3)
+
+
 ICONS = [
+    ("Tools.panel/ServiceCircuitGraph.pushbutton", service_graph),
+    ("Tools.panel/ServiceCircuitCalculateAndMark.pushbutton", service_mark),
     ("Tools.panel/ARTaskAnnotations.pushbutton", ar_task_annotations),
     ("Schematic.panel/UgoLegends.pushbutton", ugo_legends),
     ("ToolsExport.panel/ExportViews.pushbutton", export_views),

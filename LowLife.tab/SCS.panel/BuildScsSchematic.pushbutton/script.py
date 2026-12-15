@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Структурная\nсхема"
 __doc__ = (
     u"Строит/обновляет структурную схему СКС. Сама находит устройства через "
@@ -229,15 +230,15 @@ for panel, devices in panel_devices:
     panels_order.append(panel.UniqueId)
     panel_names[panel.UniqueId] = norm(panel.Name) or panel.UniqueId
 
-    if panel.Id.IntegerValue not in seen_ids:
-        seen_ids.add(panel.Id.IntegerValue)
+    if id_value(panel.Id) not in seen_ids:
+        seen_ids.add(id_value(panel.Id))
         elements.append(panel)
 
     member_uids = set([panel.UniqueId])
     for d in devices:
         member_uids.add(d.UniqueId)
-        if d.Id.IntegerValue not in seen_ids:
-            seen_ids.add(d.Id.IntegerValue)
+        if id_value(d.Id) not in seen_ids:
+            seen_ids.add(id_value(d.Id))
             elements.append(d)
 
     panel_device_uids[panel.UniqueId] = member_uids
@@ -260,7 +261,7 @@ def _symbol_display(symbol):
     except:
         pass
     type_name = safe_element_name(symbol)
-    return u"{} : {}".format(fam_name or u"?", type_name or symbol.Id.IntegerValue)
+    return u"{} : {}".format(fam_name or u"?", type_name or id_value(symbol.Id))
 
 
 def _real_type_display(el):
@@ -629,7 +630,7 @@ if unmatched_report:
             device_name = device.Name
         except:
             device_name = u"?"
-        output.print_md(u"- {} / {} — {} (ID {})".format(level_label, room_key, device_name, device.Id.IntegerValue))
+        output.print_md(u"- {} / {} — {} (ID {})".format(level_label, room_key, device_name, id_value(device.Id)))
 
 forms.alert(
     tr(u"{}"

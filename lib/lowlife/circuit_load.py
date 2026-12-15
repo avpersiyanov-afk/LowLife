@@ -2,6 +2,7 @@
 """Read electrical circuit data and calculate reserve and voltage drop."""
 
 from __future__ import division
+from lowlife.element_ids import id_value
 import re
 
 
@@ -161,7 +162,7 @@ def circuit_record(circuit, settings=None):
         family_name = getattr(getattr(getattr(element, "Symbol", None), "Family", None), "Name", u"") or u""
         parameter_name = family_rules.get(family_name.lower(), settings.get("power_param", u"Мощность"))
         power = _double(_param(element, None, (parameter_name, u"Мощность", u"Power", u"Apparent Load")))
-        equipment.append({"id": getattr(getattr(element, "Id", None), "IntegerValue", None), "name": getattr(element, "Name", u"") or u"", "category": category, "type": type_name, "family": family_name,
+        equipment.append({"id": id_value(getattr(element, "Id", None)), "name": getattr(element, "Name", u"") or u"", "category": category, "type": type_name, "family": family_name,
                           "voltage_v": _double(_param(element, None, (u"Напряжение", u"Voltage"))),
                           "current_a": _double(_param(element, None, (u"Ток", u"Current", u"Номинальный ток"))),
                           "power_w": power, "power_param": parameter_name})
@@ -172,7 +173,7 @@ def circuit_record(circuit, settings=None):
         current_a = load_va / voltage_v if voltage_v else None
     drop = voltage_drop(current_a, length_m, conductor["section_mm2"], voltage_v)
     return {
-        "id": getattr(getattr(circuit, "Id", None), "IntegerValue", None),
+        "id": id_value(getattr(circuit, "Id", None)),
         "number": number,
         "name": getattr(circuit, "Name", u""),
         "panel": getattr(panel, "Name", u"") if panel else u"",

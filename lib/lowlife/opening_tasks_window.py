@@ -75,7 +75,6 @@ class Handler(IExternalEventHandler):
             manifest.validate_action(w.role,action)
             if action=='refresh':
                 w.refresh()
-                from lowlife import opening_tasks_journal as journal
                 journal.retry_pending(w)
                 return
             if action=='settings':
@@ -105,17 +104,18 @@ class Handler(IExternalEventHandler):
                 from lowlife.opening_tasks_neighbors import run
                 run(uidoc)
                 return
+            if action=='journal_status':
+                journal.show_status(w.document,w.role,settings['opening_project'])
+                return
             before_registry=api.core.dumps(store.registry(w.document))
             if action=='parts_refresh':
                 if not w.parts_loading:
                     parts.fetch(w,settings)
                 return
             if action=='journal_open':
-                from lowlife import opening_tasks_journal as journal
                 journal.open_sheet(w.document,w.role,settings['opening_project'])
                 return
             if action=='journal_setup':
-                from lowlife import opening_tasks_journal as journal
                 journal.setup(w.document,w.role,settings['opening_project'])
                 return
             if action=='remark_show':
@@ -200,7 +200,6 @@ class Handler(IExternalEventHandler):
                     w.refresh()
                 except Exception:
                     w.rows=[]
-                from lowlife import opening_tasks_journal as journal
                 try:
                     journal.auto_publish(w,settings)
                 except Exception:
@@ -362,6 +361,7 @@ class TaskWindow(forms.WPFWindow):
             'refresh':tr(u'Обновить обмен',u'Refresh exchange'),
             'settings':tr(u'Настройки',u'Settings'),
             'journal_open':tr(u'Открыть таблицу',u'Open spreadsheet'),
+            'journal_status':tr(u'Состояние отправки',u'Send status'),
             'parts_refresh':tr(u'Обновить номера корпусов',u'Refresh building numbers'),
             'journal_setup':tr(u'Подключение таблицы',u'Sheet connection')})
         for title,actions in manifest.action_groups(role):

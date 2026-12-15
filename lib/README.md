@@ -3432,7 +3432,9 @@ See [workflow](../docs/opening-tasks.md).
 Automatic Google journal publication after committed VIS/KR/AR decisions. Durable
 local queue preserves release order and retries silently every minute through
 a process-wide .NET timer, independent of task windows. Startup/document hooks
-resume queued deliveries. Background JsonStore writes suppress alerts. Pure project/model
+resume queued deliveries. Background JsonStore writes suppress alerts. The on-demand
+status reads the queue under the same lock and reports session enqueue failures per
+project/model/role; it does not contact Google. Pure project/model
 snapshot assembly plus lazy Windows DPAPI credential storage through a non-shared
 JsonStore. Connection settings are available to every user and stored in their Windows profile; Apps Script separately enforces
 department token grants across projects (legacy project/model grants remain supported).
@@ -3834,3 +3836,93 @@ SINGLE/LIST/MASK и `_hint`. Имена параметров не смешива
 подсказка, переход между двумя компоновками, подписка/отписка ThemeChanged.
 
 - `lowlife.access_zones` maintains separate DirectShape access volumes for straight tray and three-sided OSK segments; `access_zones_core.zone_profile` builds an extrusion outline without Revit. The add/modify/delete updater is optional and whole-model auto-creation is opt-in.
+
+## winter_icons.py
+
+`decorator()` возвращает обработчик для `ribbon_language.apply_language` при первом
+простое после запуска или перезагрузки pyRevit. До 19 января 2027 включительно
+он назначает `winter.png` или `winter.dark.png` через pyRevit `set_icon`.
+С 20 января по местной дате остаются штатные иконки, которые pyRevit загружает
+из неизменённых `icon*.png`. Для досрочного отключения создайте пустой файл
+`%APPDATA%\pyRevit\LowLifeWinter.off` и перезагрузите pyRevit. Для повторного
+включения до окончания сезона удалите файл и перезагрузите pyRevit.
+
+Генерация из корня проекта — `python docs/brand/winter.py` (CPython 3 с Pillow).
+[Лист сравнения](../docs/brand/winter-preview.png) показывает слева оригиналы,
+в центре светлую праздничную тему, справа тёмную.
+
+### ribbon_snow.py
+
+По умолчанию иконки статичны. Включение без перезапуска — «О программе» →
+«Анимация снега на праздничных иконках». Выбор хранится в `LowLifeSnow_settings.json`.
+Пока выбор не сохранён, учитывается прежний `LowLifeSnow.on`. Для аварийного
+отключения создайте `%APPDATA%\pyRevit\LowLifeSnow.off` и перезапустите Revit.
+
+`restart()` снимает прежний слой и обработчики перед запуском. `pause()` убирает
+снег перед сменой темы и при изменении размера ленты. Два одинаковых замера
+через 400 мс разрешают показ одного прозрачного Adorner над видимыми иконками
+LowLife. Снежинки рисует WPF (до 8 кадров/с), размеры и источники картинок
+кнопок не меняются. Без слоя Adorner или при отключённых эффектах Windows
+остаются статичные PNG. Действуют те же даты и флаг `LowLifeWinter.off`.
+[Пример движения](../docs/brand/winter-snow.gif) генерирует тот же скрипт Pillow.
+
+## updates.py
+
+`start(app, manual=False)` из `startup.py` запускает одну проверку на процесс Revit.
+Флаги в AppDomain предотвращают повторный запуск после перезагрузки pyRevit.
+Кнопка «О программе» вызывает `start(app, manual=True)` и показывает `status()`.
+Оба режима устанавливают обновление. Настройки в `LowLifeUpdates_settings.json`
+(`enabled`, `notify`, по умолчанию включены), результат в `LowLifeUpdateStatus.json`.
+
+`pnotes.core.run_detached` выполняет `_fetch` через встроенную LibGit2Sharp, без Revit API.
+Только HTTPS origin из `about.REPO_URL`, только main, только продвижение вперёд.
+`_apply` при Idling открывает исключительную блокировку в .git. `_install` повторно
+проверяет обе ревизии, чистоту рабочей копии и пересечения новых файлов с локальными.
+Резервная ветка `lowlife-backup/<старый SHA>` остаётся локальной. При исключении
+перезагрузки чистая рабочая копия откатывается и pyRevit загружается повторно.
+Если появились правки или остались частично записанные файлы, автоматический откат
+блокируется для защиты данных. Перед восстановлением из резервной ветки сохраните
+локальные изменения и отключите автообновление. Ошибки отдельных команд, которые
+сам pyRevit перехватил при перезагрузке, механизм не распознаёт.
+
+## Совместимость ElementId и сохранность данных
+
+- `element_ids.id_value(eid)` возвращает число через `Value` (Revit 2024+) или
+  `IntegerValue` (старые версии). Для отсутствующего ID возвращает `None`.
+- `settings_core.JsonStore` по умолчанию сохраняет JSON через временный файл
+  в том же каталоге. Общие настройки записываются так же.
+- `file_names.valid_name(name)` проверяет имя файла Windows без пути.
+  `export_rename.plan_renames` помечает все совпадающие цели как collision.
+  При недопустимом имени или превышении лимита папок выбрасывает ValueError.
+- `circuit_highlight.highlight_elements_without_circuit` и `clear_highlight`
+  сами открывают транзакцию. Снимки изменяемых свойств графики живут в сеансе
+  pyRevit. Снимайте подсветку перед закрытием проекта.
+
+## Сравнение уровней АР в «Проверке документации»
+
+1. Shift+клик → «Папка и категории снимков АР». Выберите локальную или сетевую
+   папку и отметьте категории. При первом запуске настройка откроется автоматически.
+2. «Снимок уровней АР» → загруженный экземпляр связи → один или несколько уровней
+   связи. Новый ручной снимок задаёт набор уровней для последующих проверок.
+3. После обновления связи выберите «Проверить изменения АР» и тот же экземпляр.
+   Проверяется текущее состояние загруженной связи. Перезагрузка связи не выполняется.
+4. Подтвердите создание отдельных планов изменённых этажей. Отметки сопоставляются
+   в координатах проекта с допуском 10 мм. При неоднозначности выберите уровень вручную.
+   Красные рамки показывают прежние габариты, зелёные — новые, оранжевые — изменение
+   без смены рамки в плане. Откройте нужный план из списка. Откат видов через Ctrl+Z
+   не удаляет файлы снимков.
+
+«Проверить изменения АР» берёт последний JSON для пары проект–экземпляр связи.
+Каждая завершённая проверка сохраняет новый файл, включая проверки без изменений.
+Смена категорий, состава закрытых рабочих наборов или утрата уровня требует нового
+снимка. Для независимых наборов этажей используйте разные папки.
+
+`ar_levels.py` использует JsonStore настроек документации, loaded_links,
+document_levels, get_element_level, location_record, boundary_mm, _transform_bbox,
+xyz_mm, clean_view_name и unique_name. Рамки — линии детализации на новых планах.
+Сравниваются только элементы с определяемым уровнем и габаритами, по привязке
+к уровню, а не по пересечению этажей. Проверяются тип, положение, габариты,
+флаги отражения, а для помещений также номер, площадь и контуры. Изменения
+внутренней геометрии при тех же характеристиках могут быть пропущены.
+`ar_levels_core.py` сопоставляет записи по UniqueId, находит файлы истории
+и рассчитывает рамки. Сравнение не записывает изменения в связь.

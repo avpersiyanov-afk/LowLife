@@ -65,6 +65,7 @@ v — ``UpDirection``, начало — ``view.Origin``), там же раскл
 AttributeError — старый.
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     BuiltInCategory, CategoryType, Element, ElementId, Family,
     FamilyInstance, FamilySymbol, FilteredElementCollector, IndependentTag,
@@ -98,11 +99,7 @@ TAGGABLE_VIEW_TYPES = (
 # МЕЛОЧИ
 # ------------------------------------------------------------
 
-def id_int(eid):
-    try:
-        return eid.Value  # Revit 2024+
-    except AttributeError:
-        return eid.IntegerValue
+id_int = id_value
 
 
 def _safe_name(el):

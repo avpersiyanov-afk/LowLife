@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Диагностика\nУстройства схемы"
 __doc__ = (
     u"Тестовая кнопка: выберите контроллер СКУД на виде. Показывает все его "
@@ -82,7 +83,7 @@ controller = doc.GetElement(ref.ElementId)
 controller_name = norm(controller.Name)
 controller_addr = clean_text_value(get_string_param(controller, DEVICE_ADDRESS_PARAM))
 
-output.print_md(tr(u"### Контроллер: {} (ID {})").format(safe_element_name(controller), controller.Id.IntegerValue))
+output.print_md(tr(u"### Контроллер: {} (ID {})").format(safe_element_name(controller), id_value(controller.Id)))
 output.print_md(tr(u"Адрес: `{}`").format(controller_addr))
 output.print_md(tr(u"Нормализованное имя (norm): `{}`").format(controller_name))
 
@@ -105,7 +106,7 @@ output.print_md(tr(u"### Цепей с «Панель» = «{}»: {}").format(
 all_device_ids_flat = []
 
 for c in matching_circuits:
-    output.print_md(tr(u"#### Цепь «{}» (ID {})").format(safe_element_name(c), c.Id.IntegerValue))
+    output.print_md(tr(u"#### Цепь «{}» (ID {})").format(safe_element_name(c), id_value(c.Id)))
     try:
         all_elements = list(c.Elements)
     except Exception as ex:
@@ -123,10 +124,10 @@ for c in matching_circuits:
         if is_excl:
             tag.append(tr(u"ИСКЛЮЧЁН по ключевому слову"))
         output.print_md(u"  - ID {}: name=`{}` addr=`{}` {}".format(
-            el.Id.IntegerValue, safe_element_name(el), addr, u" / ".join(tag)
+            id_value(el.Id), safe_element_name(el), addr, u" / ".join(tag)
         ))
         if not is_ctrl and not is_excl:
-            all_device_ids_flat.append(el.Id.IntegerValue)
+            all_device_ids_flat.append(id_value(el.Id))
 
 
 output.print_md(tr(u"### Итог: устройства, которые попадут на схему для этого контроллера"))
@@ -174,6 +175,6 @@ for pp_key, pp_devices in pps.items():
         addr = clean_text_value(get_string_param(d, DEVICE_ADDRESS_PARAM))
         cat = category_of_real(d)
         output.print_md(tr(u"  - ID {}: `{}` addr=`{}` категория=`{}`").format(
-            d.Id.IntegerValue, safe_element_name(d), addr, cat or u"—"))
+            id_value(d.Id), safe_element_name(d), addr, cat or u"—"))
 
 forms.alert(tr(u"Готово, смотрите окно вывода pyRevit."))

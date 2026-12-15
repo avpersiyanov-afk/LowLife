@@ -12,6 +12,7 @@ u"""
     BoundingBoxIntersectsFilter. Без подрезки берутся все лотки связи.
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     BuiltInCategory, BuiltInParameter, BoundingBoxIntersectsFilter, Element,
     ElementId, FilteredElementCollector, Outline, PlanViewPlane,
@@ -28,11 +29,7 @@ HEADER = [
 COL_WIDTHS = [12, 40, 30, 22, 28, 40]
 
 
-def _id_int(eid):
-    try:
-        return eid.Value  # Revit 2024+
-    except Exception:
-        return eid.IntegerValue
+_id_int = id_value
 
 
 def _safe_name(el):

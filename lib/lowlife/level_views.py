@@ -13,6 +13,7 @@
 назначается шаблон. Имя, занятое видом другого уровня, — ошибка в отчёте.
 """
 
+from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
     FilteredElementCollector, Level, View, ViewFamily, ViewFamilyType,
     ViewPlan, ViewType
@@ -77,11 +78,7 @@ def _plan_types(doc):
                 for f, items in found.items())
 
 
-def _id_int(eid):
-    try:
-        return eid.Value  # Revit 2024+
-    except Exception:
-        return eid.IntegerValue
+_id_int = id_value
 
 
 class ViewResult(object):

@@ -5,3 +5,6 @@ tooltip: |
 tooltip_en: >-
   About LowLife: the logo, the extension version (the commit pyRevit installed it from) and a link to
   the repository.
+
+engine:
+  persistent: true

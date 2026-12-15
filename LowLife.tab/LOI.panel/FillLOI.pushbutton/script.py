@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 __title__ = u"Заполнение\nLOI"
 __author__ = "Pipers"
 
@@ -91,7 +92,7 @@ def main():
             if not ok:
                 failed_params.append(u"{} (ID {}): {}".format(
                     loi_fill.element_display_name(doc, target_el),
-                    target_el.Id.IntegerValue, name
+                    id_value(target_el.Id), name
                 ))
 
     if singles or split_plans:

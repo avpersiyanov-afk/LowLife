@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Маршрут\nцепи"
 __doc__ = (
     u"Показывает маршрут выбранной цепи СКС на модели — для визуальной "
@@ -187,7 +188,7 @@ forms.alert(
     u"Не найдено узлов по адресу: {}\n\n"
     u"{}"
     u"Устройство, узлы и панель выделены в модели.").format(
-        norm(circuit.Name) or circuit.Id.IntegerValue,
+        norm(circuit.Name) or id_value(circuit.Id),
         len(route_elements),
         len(created_ids),
         len(missing_addrs),

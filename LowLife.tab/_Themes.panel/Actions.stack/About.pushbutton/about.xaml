@@ -4,6 +4,7 @@
         Title="О программе LowLife" Width="560" SizeToContent="Height"
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
         FontFamily="Segoe UI" FontSize="13" Background="White">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="650">
     <StackPanel>
         <Border Background="Black" Padding="24,22">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -54,6 +55,17 @@
                     </Hyperlink>
                 </TextBlock>
             </Grid>
+            <CheckBox x:Name="auto_cb" Margin="0,14,0,0"
+                      Content="Автоматически обновлять LowLife при запуске Revit"/>
+            <CheckBox x:Name="notify_cb" Margin="0,8,0,0"
+                      Content="Уведомлять об успешном обновлении"/>
+            <DockPanel Margin="0,10,0,0">
+                <Button x:Name="check_btn" Content="Проверить обновления" Padding="10,4"
+                        DockPanel.Dock="Right" Margin="10,0,0,0"/>
+                <TextBlock x:Name="update_status" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
+            <CheckBox x:Name="snow_cb" Margin="0,10,0,0"
+                      Content="Анимация снега на праздничных иконках"/>
             <CheckBox x:Name="greeting_cb" Content="Показывать приветствие при запуске Revit"
                       Margin="0,14,0,0"/>
             <CheckBox x:Name="usage_cb" Margin="0,8,0,0">
@@ -65,4 +77,5 @@
                     x:Name="close_btn" IsCancel="True" IsDefault="True"/>
         </StackPanel>
     </StackPanel>
+    </ScrollViewer>
 </Window>

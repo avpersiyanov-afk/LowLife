@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Read-only checks for documentation on Revit sheets."""
 
+from lowlife.element_ids import id_value
 from collections import Counter, defaultdict, namedtuple
 from itertools import combinations
 
@@ -312,11 +313,11 @@ def _unmarked_rooms(doc, view, tag_token, links):
         except Exception:
             unavailable.append(safe_name(link) if link is not None else doc.Title)
             continue
-        source_id = link.Id.IntegerValue if link is not None else 0
+        source_id = id_value(link.Id) if link is not None else 0
         for room in rooms:
             if not _room_placed(room):
                 continue
-            if (source_id, room.Id.IntegerValue) not in marked:
+            if (source_id, id_value(room.Id)) not in marked:
                 label = u"{} {}".format(room.Number, safe_name(room)).strip()
                 if link is not None:
                     label = u"{} · {} [#{}]".format(label, safe_name(link), room.Id)

@@ -6,13 +6,15 @@ tooltip: >-
   Выгружает реестр листов в Excel и сравнивает модель с выбранным реестром.
   В результатах доступны фильтры, переход к элементу или листу и выгрузка замечаний в Excel.
   Перед запуском можно выбрать проверки и добавить собственные правила для листов и видов.
-  Shift+клик открывает настройки.
+  Сохраняет снимки уровней связи АР и создаёт планы изменений при повторной проверке.
+  Shift+клик открывает настройки, включая папку снимков и категории АР.
 tooltip_en: >-
   Checks sheet numbers, frame bounds, bounds and graphics overlaps, required views, legends and room tags.
   Compares room schedules with plans and matches schematic nodes to model devices by set and a selected parameter.
   Exports the sheet register to Excel and compares the model with a selected register.
   Filter results, locate elements, open sheets and export findings to Excel.
   Choose checks before running and add custom rules for sheets and placed views.
-  Shift+click opens settings.
+  Saves linked AR levels and creates change plans on comparison.
+  Shift+click opens settings including snapshot folder and AR categories.
 engine:
   persistent: true

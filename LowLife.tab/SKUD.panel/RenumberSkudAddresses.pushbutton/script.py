@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Адреса узлов\nСКУД"
 __doc__ = (
     u"Нумерует адреса узлов трассы СКУД по этажу, начиная от контроллеров/"
@@ -161,7 +162,7 @@ for c in all_circuits:
     for d in raw_devs:
         if is_excluded_device(d, EXCLUDED_DEVICE_KEYWORDS):
             continue
-        devices_by_id[d.Id.IntegerValue] = d
+        devices_by_id[id_value(d.Id)] = d
 
 targets = list(controllers) + list(devices_by_id.values())
 

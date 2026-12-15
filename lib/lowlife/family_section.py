@@ -27,6 +27,7 @@ facing_direction). Разрез сразу обрезан:
 Min.Z — дальняя граница подрезки.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -131,7 +132,7 @@ def is_sectionable(el):
     try:
         if cat.CategoryType != CategoryType.Model:
             return False
-        if cat.Id.IntegerValue in _NOT_SECTIONABLE_CATEGORY_IDS:
+        if id_value(cat.Id) in _NOT_SECTIONABLE_CATEGORY_IDS:
             return False
     except Exception:
         return False
@@ -580,7 +581,7 @@ def build_view_name(doc, el, level, mask):
         u"{Тип}": type_name,
         u"{Марка}": _instance_mark(el),
         u"{Уровень}": geometry.level_name(level) if level is not None else u"",
-        u"{Id}": unicode(el.Id.IntegerValue),
+        u"{Id}": unicode(id_value(el.Id)),
     }
 
     name = unicode(mask or u"")
@@ -589,7 +590,7 @@ def build_view_name(doc, el, level, mask):
 
     name = _BAD_NAME_CHARS.sub(u"_", name)
     name = u" ".join(name.split())
-    return name or u"Разрез {}".format(el.Id.IntegerValue)
+    return name or u"Разрез {}".format(id_value(el.Id))
 
 
 def existing_view_names(doc):
@@ -630,7 +631,7 @@ class SectionResult(object):
         self.error = None
 
     def ids_label(self):
-        ids = [unicode(e.Id.IntegerValue) for e in self.elements]
+        ids = [unicode(id_value(e.Id)) for e in self.elements]
         if len(ids) > 5:
             ids = ids[:5] + [tr(u"… всего {}").format(len(self.elements))]
         return u"Id " + u", ".join(ids)
@@ -661,7 +662,7 @@ def compute_section_box(doc, elements, side_mm, front_mm, back_mm, flip=False,
             if len(elements) == 1:
                 raise ValueError(tr(u"не удалось получить геометрию элемента"))
             warnings.append(tr(u"Id {}: нет геометрии — не учтён в границах").format(
-                el.Id.IntegerValue))
+                id_value(el.Id)))
             continue
         points.extend(el_points)
         lv = base_level(doc, el, fallback_z=min(p.Z for p in el_points))
@@ -699,7 +700,7 @@ def compute_section_box(doc, elements, side_mm, front_mm, back_mm, flip=False,
         if facing_direction(el, flip).DotProduct(toward_viewer) < _FACING_MISMATCH_COS:
             warnings.append(
                 tr(u"элементы смотрят в разные стороны — общий разрез построен "
-                u"по направлению первого (Id {})").format(elements[0].Id.IntegerValue))
+                u"по направлению первого (Id {})").format(id_value(elements[0].Id)))
             break
     up = XYZ.BasisZ                               # BasisY
     right = up.CrossProduct(toward_viewer)        # BasisX = Y × Z

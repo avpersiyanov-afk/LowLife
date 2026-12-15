@@ -17,6 +17,7 @@ export_rename.configure()/RenameExportFiles.pushbutton.
 не гарантированно совпадает между документами, а имя обычно стабильно.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -76,7 +77,7 @@ def resolve_category_ids(doc, names):
         except Exception:
             continue
         if nm and nm.lower() in wanted:
-            ids.add(cat.Id.IntegerValue)
+            ids.add(id_value(cat.Id))
     return ids
 
 

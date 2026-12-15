@@ -13,6 +13,7 @@
 каждый по отдельности).
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -74,7 +75,7 @@ def schedule_name(el):
         try:
             return el.Name
         except Exception:
-            return u"ID {}".format(el.Id.IntegerValue)
+            return u"ID {}".format(id_value(el.Id))
 
 
 def list_schedules(doc):
@@ -346,7 +347,7 @@ def schedule_to_rows(doc, sched):
     rows = [[ID_HEADER] + names]
     for idx, (el, is_link) in enumerate(zip(els, link_rows)):
         pmap = _parameter_map(doc, el)
-        eid = el.Id.IntegerValue
+        eid = id_value(el.Id)
         cm = calc_map.get(idx, {})
         row = [eid]
         for j, nm in enumerate(names):
@@ -622,7 +623,7 @@ def rows_to_model(doc, rows):
             p = pmap.get(h)
             if not value or p is None:
                 continue
-            key = (p.Element.Id.IntegerValue, h)
+            key = (id_value(p.Element.Id), h)
             if key in type_values and type_values[key] != value:
                 conflicts.add(key)
             type_values[key] = value
@@ -669,7 +670,7 @@ def rows_to_model(doc, rows):
                 miss[h] = miss.get(h, 0) + 1
                 continue
             hit[h] = hit.get(h, 0) + 1
-            if h.startswith(TYPE_PREFIX) and (p.Element.Id.IntegerValue, h) in conflicts:
+            if h.startswith(TYPE_PREFIX) and (id_value(p.Element.Id), h) in conflicts:
                 continue
             if p.IsReadOnly or p.StorageType == eid_type:
                 read_only += 1

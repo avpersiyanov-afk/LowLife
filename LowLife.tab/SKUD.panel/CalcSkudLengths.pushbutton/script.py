@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Длины\nи маркировка"
 __doc__ = (
     u"Считает длину проводника для каждой цепи контроллер-устройство: по "
@@ -179,7 +180,7 @@ for e in all_generic:
     if sid in segments:
         duplicate_addr_report.append(
             tr(u"Адрес «{}»: элементы {} и {} — оставлен первый, второй проигнорирован.").format(
-                sid, segments[sid]["el"].Id.IntegerValue, e.Id.IntegerValue
+                sid, id_value(segments[sid]["el"].Id), id_value(e.Id)
             )
         )
         continue
@@ -284,7 +285,7 @@ with revit.Transaction("Calc SKUD Lengths And Marking"):
             if device_addr and set_param_any(dev, DEVICE_MARKING_PARAM, device_addr):
                 devices_marked += 1
 
-            circuit_label = clean_text_value(norm(c.Name)) or u"Circuit {}".format(c.Id.IntegerValue)
+            circuit_label = clean_text_value(norm(c.Name)) or u"Circuit {}".format(id_value(c.Id))
 
             if is_near_controller(controller_pt, dev_pt, NEAR_THRESHOLD_FT):
                 near_count += 1
@@ -313,7 +314,7 @@ with revit.Transaction("Calc SKUD Lengths And Marking"):
                     no_segment_report.append(
                         tr(u"Цепь «{}» (контроллер {}): нет привязки к узлу маршрута "
                         u"{}.").format(
-                            norm(c.Name) or c.Id.IntegerValue, controller_name,
+                            norm(c.Name) or id_value(c.Id), controller_name,
                             tr(u"у контроллера") if not controller_start else tr(u"у устройства")
                         )
                     )
@@ -324,7 +325,7 @@ with revit.Transaction("Calc SKUD Lengths And Marking"):
                     no_segment_report.append(
                         tr(u"Цепь «{}» (контроллер {}): узел «{}» не найден среди "
                         u"адресованных узлов трассы.").format(
-                            norm(c.Name) or c.Id.IntegerValue, controller_name,
+                            norm(c.Name) or id_value(c.Id), controller_name,
                             controller_start if controller_start not in segments else dev_end
                         )
                     )
@@ -341,7 +342,7 @@ with revit.Transaction("Calc SKUD Lengths And Marking"):
                     no_path_report.append(
                         tr(u"Цепь «{}» (контроллер {}): {} -> {} — путь не найден. "
                         u"Ближайший разрыв: {} <-> {} (зазор {:.2f} м)").format(
-                            norm(c.Name) or c.Id.IntegerValue, controller_name,
+                            norm(c.Name) or id_value(c.Id), controller_name,
                             controller_start, dev_end,
                             near_a, near_b,
                             (gap * FT_TO_M) if gap is not None else 0.0

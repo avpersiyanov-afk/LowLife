@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 __title__ = u"DWG →\nчертёжный"
 __doc__ = (
     u"Обводит DWG-подложку аннотациями: линии, дуги и полилинии DWG "
@@ -64,7 +65,7 @@ if not imports:
                 exitscript=True)
 imp = imports[0]
 if len(imports) > 1:
-    labels = [u"{} (id {})".format(dt.import_label(doc, i), i.Id.IntegerValue) for i in imports]
+    labels = [u"{} (id {})".format(dt.import_label(doc, i), id_value(i.Id)) for i in imports]
     picked = select_list.SelectFromList.show(labels, title=TITLE, button_name=tr(u"Перенести"),
                                        multiselect=False)
     if not picked:

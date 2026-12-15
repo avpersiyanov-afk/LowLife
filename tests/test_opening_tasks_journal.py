@@ -119,7 +119,7 @@ def test_background_drain_keeps_failed_items_and_concurrent_additions():
     second=dict(first,id='next')
     class Store:
         data={'items':[first]}
-        def read(self):return copy.deepcopy(self.data)
+        def read(self, **kwargs):return copy.deepcopy(self.data)
         def write(self,value,notify=True):
             assert notify is False
             self.data=copy.deepcopy(value)
@@ -139,14 +139,15 @@ def test_failed_background_acknowledgement_leaves_item_for_idempotent_retry():
     from contextlib import nullcontext
     item=j.enqueue([],j.snapshot(registry(),'P','VIS','vis','Name'))[0]
     class Store:
-        def read(self):return {'items':[item]}
+        def read(self, **kwargs):return {'items':[item]}
         def write(self,value,notify=True):
             assert notify is False
             return False
     store=Store()
     calls=[]
-    j.drain_pending(store,lambda i:calls.append(i['id']),nullcontext)
-    j.drain_pending(store,lambda i:calls.append(i['id']),nullcontext)
+    for _ in range(2):
+        with pytest.raises(IOError):
+            j.drain_pending(store,lambda i:calls.append(i['id']),nullcontext)
     assert calls==[item['id'],item['id']]
     assert store.read()['items']==[item]
 
@@ -253,3 +254,233 @@ def test_discovery_rejects_unknown_department_and_legacy_scope_mismatch(monkeypa
     with pytest.raises(ValueError):j.discover_connection(url,'token',role='VIS',project='OTHER')
     response.update(department='UNKNOWN')
     with pytest.raises(ValueError):j.discover_connection(url,'token')
+
+
+@pytest.fixture
+def local_queue(monkeypatch, tmp_path):
+    import sys
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from lowlife.settings_core import JsonStore
+
+    class Domain(dict):
+        GetData = dict.get
+        SetData = dict.__setitem__
+
+    domain = Domain()
+    monkeypatch.setitem(sys.modules, 'System',
+                        SimpleNamespace(AppDomain=SimpleNamespace(CurrentDomain=domain)))
+    monkeypatch.setattr(j, 'QueueLock', lambda key: nullcontext())
+    store = JsonStore('pending.json', share=False, atomic=True)
+    monkeypatch.setattr(store, 'path', lambda: str(tmp_path / 'pending.json'))
+    monkeypatch.setattr(j, 'queue_store', lambda: store)
+    return store, domain
+
+
+def test_status_counts_only_the_exact_local_scope(local_queue, monkeypatch):
+    store, _ = local_queue
+    assert j.queue_status('Объект', 'VIS', 'model') == (0, 0)
+    items = []
+    for project, role, model, title in (
+            ('Объект', 'VIS', 'model', 'v1'),
+            ('Объект', 'VIS', 'model', 'v2'),
+            ('Объект', 'KR', 'model', 'v3'),
+            ('Объект', 'VIS', 'other', 'v4'),
+            ('Другой объект', 'VIS', 'model', 'v5')):
+        items = j.enqueue(items, j.snapshot(registry(), project, role, model, title))
+    assert store.write({'items': items}, notify=False)
+    before = open(store.path(), 'rb').read()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail('A local status check cannot trigger delivery or mutate the queue')
+
+    monkeypatch.setattr(j, 'retry_pending', unexpected)
+    monkeypatch.setattr(j, 'request', unexpected)
+    monkeypatch.setattr(store, 'write', unexpected)
+    assert j.queue_status('Объект', 'VIS', 'model') == (2, 0)
+    assert j.queue_status('Объект', 'AR', 'model') == (0, 0)
+    assert open(store.path(), 'rb').read() == before
+
+
+@pytest.mark.parametrize('bad_queue', ['', '{', '{}', '[]', '{"items":null}', '{"items":[{}]}'])
+def test_unreadable_queue_is_not_reported_as_empty(local_queue, bad_queue):
+    store, _ = local_queue
+    with open(store.path(), 'w', encoding='utf-8') as file:
+        file.write(bad_queue)
+    assert j.queue_status('P', 'VIS', 'model') == (None, 0)
+
+
+def test_failed_enqueue_stays_visible_after_success_and_does_not_leak_scope(local_queue, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    store, domain = local_queue
+    settings = {'opening_project': u'Проект'}
+    doc = object()
+    window = SimpleNamespace(role='VIS', document=doc)
+    monkeypatch.setitem(sys.modules, 'lowlife.opening_tasks_storage',
+                        SimpleNamespace(model_id=lambda value: 'model'))
+    monkeypatch.setattr(j, 'capture', lambda w, s: j.snapshot(registry(), s['opening_project'],
+                                                            w.role, 'model', 'Test'))
+    starts = []
+    monkeypatch.setattr(j, 'retry_pending', lambda w: starts.append(w))
+    write = store.write
+    monkeypatch.setattr(store, 'write', lambda value, notify: False)
+    with pytest.raises(ValueError):
+        j.auto_publish(window, settings)
+    assert not starts
+    assert j.queue_status(u'Проект', 'VIS', 'model') == (0, 1)
+    assert j.queue_status(u'Другой проект', 'VIS', 'model') == (0, 0)
+    assert j.queue_status(u'Проект', 'KR', 'model') == (0, 0)
+    assert j.queue_status(u'Проект', 'VIS', 'other') == (0, 0)
+    monkeypatch.setattr(store, 'write', write)
+    j.auto_publish(SimpleNamespace(role='VIS', document=doc), settings)
+    assert len(starts) == 1
+    assert j.queue_status(u'Проект', 'VIS', 'model') == (1, 1)
+    domain.clear()  # a new Revit process loses the counter, not the persisted queue
+    assert j.queue_status(u'Проект', 'VIS', 'model') == (1, 0)
+
+
+def test_status_dialog_does_not_claim_delivery(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    messages = []
+    monkeypatch.setitem(sys.modules, 'pyrevit', SimpleNamespace(
+        forms=SimpleNamespace(alert=lambda message, **kw: messages.append((message, kw)))))
+    monkeypatch.setitem(sys.modules, 'lowlife.opening_tasks_storage',
+                        SimpleNamespace(model_id=lambda doc: 'model'))
+    monkeypatch.setattr(j, 'tr', lambda ru, en: ru)
+
+    def status(project, role, model):
+        assert (project, role, model) == ('P', 'KR', 'model')
+        return 0, 2
+
+    monkeypatch.setattr(j, 'queue_status', status)
+    j.show_status(object(), 'KR', 'P')
+    message, kw = messages[0]
+    assert kw['title'] == u'Состояние отправки'
+    assert u'Нет записей в локальной очереди' in message
+    assert u'за сеанс Revit: 2' in message
+    assert u'не подтверждает доставку' in message
+
+
+@pytest.mark.parametrize('bad_entry', ['no_payload', 'bad_json', 'foreign_scope', 'no_id', 'duplicate_id'])
+def test_queue_rejects_unsendable_entries_without_touching_file(local_queue, bad_entry):
+    from contextlib import nullcontext
+    from pathlib import Path
+
+    store, _ = local_queue
+    item = j.enqueue([], j.snapshot(registry(), 'P', 'VIS', 'vis', 'A'))[0]
+    items = [item]
+    if bad_entry == 'no_payload':
+        del item['payload']
+    elif bad_entry == 'bad_json':
+        item['payload'] = '{broken'
+    elif bad_entry == 'foreign_scope':
+        item['scope']['model'] = 'another'
+    elif bad_entry == 'no_id':
+        del item['id']
+    else:
+        items.append(copy.deepcopy(item))
+    assert store.write({'items': items}, notify=False)
+    path = Path(store.path())
+    initial = path.read_bytes()
+    assert j.queue_status('P', 'VIS', 'vis') == (None, 0)
+    with pytest.raises(ValueError):
+        j.drain_pending(store, lambda item: pytest.fail('Must not send malformed data'), nullcontext)
+    assert path.read_bytes() == initial
+
+
+def test_publish_preserves_an_existing_broken_queue(local_queue, monkeypatch):
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    store, _ = local_queue
+    path = Path(store.path())
+    invalid = b'{"items": [{"interrupted"'
+    path.write_bytes(invalid)
+    monkeypatch.setitem(sys.modules, 'lowlife.opening_tasks_storage',
+                        SimpleNamespace(model_id=lambda value: 'vis'))
+    monkeypatch.setattr(j, 'capture', lambda *args: pytest.fail('Must not capture over broken data'))
+    monkeypatch.setattr(j, 'retry_pending', lambda *args: pytest.fail('Must not start sender'))
+    with pytest.raises(ValueError):
+        j.auto_publish(SimpleNamespace(role='VIS', document=object()), {'opening_project': 'P'})
+    assert path.read_bytes() == invalid
+    assert j.queue_status('P', 'VIS', 'vis') == (None, 1)
+
+
+@pytest.mark.parametrize('failure_point', ['stage', 'replace'])
+def test_failed_ack_keeps_previous_file_and_unsent_snapshot(local_queue, monkeypatch, failure_point):
+    from contextlib import nullcontext
+    from pathlib import Path
+    from lowlife import settings_core
+
+    store, _ = local_queue
+    a, b = [j.enqueue([], j.snapshot(registry(), 'P', 'VIS', 'vis', name))[0] for name in ('A', 'B')]
+    assert store.write({'items': [a, b]}, notify=False)
+    path = Path(store.path())
+    initial = path.read_bytes()
+    calls = []
+
+    def fail(source, data):
+        staged = Path(source)
+        assert staged.parent == path.parent and staged != path
+        if failure_point == 'stage':
+            staged.write_bytes(b'{"partially written":')
+            return False
+        assert staged.stat().st_size
+        raise OSError('injected replace failure')
+
+    monkeypatch.setattr(settings_core, '_write_file' if failure_point == 'stage' else '_replace_file', fail)
+
+    def send(item):
+        calls.append(item['id'])
+        if item['id'] == b['id']:
+            raise IOError('offline')
+
+    with pytest.raises(IOError):
+        j.drain_pending(store, send, nullcontext)
+    assert calls == [a['id'], b['id']]
+    assert path.read_bytes() == initial
+    assert j.queue_status('P', 'VIS', 'vis') == (2, 0)
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_successful_ack_removes_only_delivered_snapshot(local_queue):
+    from contextlib import nullcontext
+
+    store, _ = local_queue
+    a, b, added = [j.enqueue([], j.snapshot(registry(), 'P', 'VIS', 'vis', name))[0]
+                   for name in ('A', 'B', 'C')]
+    assert store.write({'items': [a, b]}, notify=False)
+
+    def send(item):
+        if item['id'] == a['id']:
+            assert store.write({'items': [a, b, added]}, notify=False)
+        else:
+            raise IOError('offline')
+
+    sent, blocked = j.drain_pending(store, send, nullcontext)
+    assert sent == [a['id']] and blocked
+    assert store.read()['items'] == [b, added]
+    assert j.queue_status('P', 'VIS', 'vis') == (2, 0)
+
+
+def test_atomic_file_replacement_uses_dotnet_on_windows_without_os_replace(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from lowlife import settings_core
+
+    calls = []
+    file_api = SimpleNamespace(Exists=lambda dst: dst == 'existing',
+                               Replace=lambda *args: calls.append(('replace', args)),
+                               Move=lambda *args: calls.append(('move', args)))
+    monkeypatch.setitem(sys.modules, 'System.IO', SimpleNamespace(File=file_api))
+    with monkeypatch.context() as patch:
+        patch.delattr(settings_core.os, 'replace')
+        patch.setattr(settings_core.os, 'name', 'nt')
+        settings_core._replace_file('staged', 'existing')
+        settings_core._replace_file('staged', 'missing')
+    assert calls == [('replace', ('staged', 'existing', None)), ('move', ('staged', 'missing'))]

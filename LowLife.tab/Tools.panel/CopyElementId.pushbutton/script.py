@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -86,14 +87,14 @@ def resolve_reference(ref):
                 linked_doc = None
         el = linked_doc.GetElement(linked_id) if linked_doc is not None else None
         return {
-            "id": linked_id.IntegerValue,
+            "id": id_value(linked_id),
             "element": el,
             "link_name": link_display_name(link_inst, linked_doc),
         }
 
     el = doc.GetElement(ref.ElementId)
     return {
-        "id": ref.ElementId.IntegerValue,
+        "id": id_value(ref.ElementId),
         "element": el,
         "link_name": None,
     }

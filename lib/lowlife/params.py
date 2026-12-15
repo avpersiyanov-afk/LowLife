@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Общие хелперы чтения/записи параметров элементов Revit."""
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -240,7 +241,7 @@ def param_to_text(p):
             if vs:
                 return vs
             eid = p.AsElementId()
-            return unicode(eid.IntegerValue) if eid is not None else u""
+            return unicode(id_value(eid)) if eid is not None else u""
     except Exception:
         return u""
     return u""

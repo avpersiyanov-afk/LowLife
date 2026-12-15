@@ -20,6 +20,7 @@
 транзакцию.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 - IronPython/Python 2
 except NameError:  # Python 3
@@ -68,9 +69,9 @@ def family_symbols(doc, family):
 
 def instances_of_family(doc, family):
     """Все вставленные экземпляры всех типов семейства."""
-    ids = set(s.Id.IntegerValue for s in family_symbols(doc, family))
+    ids = set(id_value(s.Id) for s in family_symbols(doc, family))
     return [inst for inst in FilteredElementCollector(doc).OfClass(FamilyInstance)
-            if inst.GetTypeId().IntegerValue in ids]
+            if id_value(inst.GetTypeId()) in ids]
 
 
 def next_order_on_view(doc, view, symbol, settings):
@@ -82,14 +83,14 @@ def next_order_on_view(doc, view, symbol, settings):
     учитывал и давал 2 первому по-настоящему пронумерованному облаку).
     """
     name = (settings.get(u"order_param") or u"").strip()
-    type_key = symbol.Id.IntegerValue
-    view_key = view.Id.IntegerValue
+    type_key = id_value(symbol.Id)
+    view_key = id_value(view.Id)
     best = 0
     if name:
         for inst in FilteredElementCollector(doc).OfClass(FamilyInstance):
-            if inst.GetTypeId().IntegerValue != type_key:
+            if id_value(inst.GetTypeId()) != type_key:
                 continue
-            if inst.OwnerViewId is None or inst.OwnerViewId.IntegerValue != view_key:
+            if inst.OwnerViewId is None or id_value(inst.OwnerViewId) != view_key:
                 continue
             try:
                 number = int(params.get_param_any(inst, name) or u"")
@@ -125,12 +126,12 @@ def list_changes(doc, settings):
         return None, []
     counts = {}
     for inst in instances_of_family(doc, family):
-        key = inst.GetTypeId().IntegerValue
+        key = id_value(inst.GetTypeId())
         counts[key] = counts.get(key, 0) + 1
     rows = []
     for symbol in family_symbols(doc, family):
         row = type_row(doc, symbol, family_name, settings)
-        row[u"placed"] = counts.get(symbol.Id.IntegerValue, 0)
+        row[u"placed"] = counts.get(id_value(symbol.Id), 0)
         rows.append(row)
     rows.sort(key=lambda r: (unicode(r.get(u"cipher") or u""),
                              _as_sort_number(r.get(u"number")),

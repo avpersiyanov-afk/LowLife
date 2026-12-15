@@ -15,6 +15,7 @@
                                                     панель 3, шлейф 1, №2
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -107,13 +108,13 @@ def group_devices_by_loop(devices, address_by_id):
     loops = {}
 
     for el in devices:
-        parsed = address_by_id.get(el.Id.IntegerValue)
+        parsed = address_by_id.get(id_value(el.Id))
         if parsed is None:
             continue
         panel_num, loop_num, _index = parsed
         loops.setdefault((panel_num, loop_num), []).append(el)
 
     for key in loops:
-        loops[key].sort(key=lambda e: address_by_id[e.Id.IntegerValue][2])
+        loops[key].sort(key=lambda e: address_by_id[id_value(e.Id)][2])
 
     return loops

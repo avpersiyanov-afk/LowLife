@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Структурная\nсхема"
 __doc__ = (
     u"Строит и обновляет структурную схему СКУД на отдельном чертёжном виде "
@@ -178,7 +179,7 @@ for id_str in PASSAGE_POINT_GROUP_IDS:
 def _dev_record(d):
     return {
         "uid": d.UniqueId,
-        "id": d.Id.IntegerValue,
+        "id": id_value(d.Id),
         "category": category_of_real(d) or u"",
         "address": clean_text_value(get_string_param(d, DEVICE_ADDRESS_PARAM)) or u"",
     }
@@ -216,7 +217,7 @@ for controller, devices in collect_controller_devices(
 
     desired_controllers.append({
         "uid": controller.UniqueId,
-        "id": controller.Id.IntegerValue,
+        "id": id_value(controller.Id),
         "address": addr,
         "elevation": elevation,
         "passage_points": pps,

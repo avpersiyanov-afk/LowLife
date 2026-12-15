@@ -55,6 +55,7 @@ _mark_wires_for_existing_companion) — иначе подпись никогда
 появилась на проводе, нарисованном уже после первого запуска.
 """
 
+from lowlife.element_ids import id_value
 import math
 
 from Autodesk.Revit.DB import XYZ, LocationPoint, FilteredElementCollector, Domain
@@ -409,7 +410,7 @@ def _electrical_systems_of(el):
             continue
 
         try:
-            system_id = system.Id.IntegerValue
+            system_id = id_value(system.Id)
         except:
             system_id = None
 

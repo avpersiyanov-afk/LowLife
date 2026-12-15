@@ -21,6 +21,7 @@ place_node_annotation), ничего в код для этого зашиват�
 чисто чертёжные константы, не связанные с настройками проекта.
 """
 
+from lowlife.element_ids import id_value
 import math
 import re
 import time
@@ -634,7 +635,7 @@ def _place_room_group(doc, view, x_pos, room_key, valid_devices, room_param_name
         draw_horizontal_line(doc, view, group_left_x, group_right_x, current_level_y + header_edge_mm * MM_TO_FT),
     ):
         if elem is not None:
-            line_ids.append(elem.Id.IntegerValue)
+            line_ids.append(id_value(elem.Id))
     _bump_time(timing, "lines", time.time() - _t0)
 
     # Шаг между устройствами — всегда полный STEP_MM, не сжимается: марки
@@ -685,8 +686,8 @@ def _place_room_group(doc, view, x_pos, room_key, valid_devices, room_param_name
 
             devices_state[uid] = {
                 "x": x_elem,
-                "instance_id": node_instance.Id.IntegerValue,
-                "tag_id": (tag.Id.IntegerValue if tag is not None else None)
+                "instance_id": id_value(node_instance.Id),
+                "tag_id": (id_value(tag.Id) if tag is not None else None)
             }
             report_rows.append((room_key, address_value or u""))
 
@@ -697,7 +698,7 @@ def _place_room_group(doc, view, x_pos, room_key, valid_devices, room_param_name
         "x_right": group_right_x,
         "y": current_level_y,
         "flipped": flipped,
-        "text_id": (text_note.Id.IntegerValue if text_note is not None else None),
+        "text_id": (id_value(text_note.Id) if text_note is not None else None),
         "line_ids": line_ids,
         "devices": devices_state
     }
@@ -757,16 +758,16 @@ def _draw_level_frame(doc, view, level_label, current_level_y, group_left, group
     for x in (first_level_line_x, second_level_line_x, third_level_line_x, right_level_line_x):
         elem = draw_segment(doc, view, x, bottom_level_line_y, x, level_lines_top_y)
         if elem is not None:
-            line_ids.append(elem.Id.IntegerValue)
+            line_ids.append(id_value(elem.Id))
 
     elem = draw_horizontal_line(doc, view, third_level_line_x, right_level_line_x, bottom_level_line_y)
     if elem is not None:
-        line_ids.append(elem.Id.IntegerValue)
+        line_ids.append(id_value(elem.Id))
 
     continuous_top_line_y = current_level_y + (HEADER_TOP_LINE_MM + CONTINUOUS_TOP_LINE_OFFSET_MM) * MM_TO_FT
     elem = draw_horizontal_line(doc, view, third_level_line_x, right_level_line_x, continuous_top_line_y)
     if elem is not None:
-        line_ids.append(elem.Id.IntegerValue)
+        line_ids.append(id_value(elem.Id))
 
     level_text_x = (second_level_line_x + third_level_line_x) / 2.0
     level_text_y = (level_lines_top_y + bottom_level_line_y) / 2.0
@@ -779,7 +780,7 @@ def _draw_level_frame(doc, view, level_label, current_level_y, group_left, group
             second_level_line_x, third_level_line_x,
             bottom_level_line_y, level_lines_top_y
         )
-        text_id = level_text_note.Id.IntegerValue
+        text_id = id_value(level_text_note.Id)
 
     return text_id, line_ids
 
@@ -1063,7 +1064,7 @@ def sync_rooms_in_level(doc, view, level_label, current_level_y, level_dy, room_
                         below=flipped
                     )
                     if new_tag is not None:
-                        tag_id = new_tag.Id.IntegerValue
+                        tag_id = id_value(new_tag.Id)
                         _bump(stats, "tags_added")
 
                 new_devices_state[uid] = {
@@ -1414,7 +1415,7 @@ def sync_section_groups(doc, view, groups, previous_state, unmatched_report, sta
                     delete_elements(doc, [prev_text_id])
                 text_note = create_section_text(doc, view, label, SECTION_HEADER_X_MM * MM_TO_FT, header_y)
                 if text_note is not None:
-                    header_text_id = text_note.Id.IntegerValue
+                    header_text_id = id_value(text_note.Id)
         elif prev_text_id is not None:
             delete_elements(doc, [prev_text_id])
 
@@ -1595,18 +1596,18 @@ def sync_cable_connections(doc, view, new_state, old_cable_line_ids, cabinet_uid
 
         elem = draw_segment(doc, view, x_min, collector_y, x_max, collector_y)
         if elem is not None:
-            new_ids.append(elem.Id.IntegerValue)
+            new_ids.append(id_value(elem.Id))
 
         for x, instance_id in x_instance_list:
             drop_top_y = _node_top_y(doc, view, instance_id, level_y) if flipped \
                 else _node_bottom_y(doc, view, instance_id, level_y)
             elem = draw_segment(doc, view, x, drop_top_y, x, collector_y)
             if elem is not None:
-                new_ids.append(elem.Id.IntegerValue)
+                new_ids.append(id_value(elem.Id))
 
     if collector_ys:
         elem = draw_segment(doc, view, riser_x, min(collector_ys), riser_x, max(collector_ys))
         if elem is not None:
-            new_ids.append(elem.Id.IntegerValue)
+            new_ids.append(id_value(elem.Id))
 
     return new_ids

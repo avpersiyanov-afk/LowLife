@@ -9,6 +9,7 @@
 результата, с дисциплиной, заданной конфигом.
 """
 
+from lowlife.element_ids import id_value
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -74,7 +75,7 @@ def collect_lines_and_points(doc, view, config):
         if isinstance(loc, LocationCurve):
             c = loc.Curve
             lines.append({
-                "id": el.Id.IntegerValue,
+                "id": id_value(el.Id),
                 "element": el,
                 "p1": pt2(c.GetEndPoint(0)),
                 "p2": pt2(c.GetEndPoint(1))
@@ -101,7 +102,7 @@ def collect_lines_and_points(doc, view, config):
             continue
 
         points.append({
-            "id": el.Id.IntegerValue,
+            "id": id_value(el.Id),
             "element": el,
             "point": pt2(pt),
             "is_route": is_route,

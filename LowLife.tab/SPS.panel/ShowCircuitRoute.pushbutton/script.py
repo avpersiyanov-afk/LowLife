@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Маршрут\nцепи"
 __doc__ = (
     u"Показывает маршрут выбранного шлейфа СПС на модели — для визуальной "
@@ -128,7 +129,7 @@ devices, address_by_id, address_text_by_id, skipped = find_devices(doc, settings
 
 elements_by_address = {}
 for el in devices:
-    addr = address_text_by_id.get(el.Id.IntegerValue)
+    addr = address_text_by_id.get(id_value(el.Id))
     if addr:
         elements_by_address[addr] = el
 
@@ -139,8 +140,8 @@ missing_addrs = []
 
 
 def _add_element(el):
-    if el is not None and el.Id.IntegerValue not in seen_ids:
-        seen_ids.add(el.Id.IntegerValue)
+    if el is not None and id_value(el.Id) not in seen_ids:
+        seen_ids.add(id_value(el.Id))
         route_elements.append(el)
 
 
@@ -187,7 +188,7 @@ forms.alert(
     u"Не найдено устройств по адресу: {}\n\n"
     u"{}"
     u"Устройства и панель выделены в модели.").format(
-        norm(circuit.Name) or circuit.Id.IntegerValue,
+        norm(circuit.Name) or id_value(circuit.Id),
         len(route_elements),
         len(created_ids),
         len(missing_addrs),

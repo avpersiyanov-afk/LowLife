@@ -11,7 +11,7 @@ pyRevit строит ленту по-русски (``title``/``tooltip`` из bu
 после перезагрузки pyRevit лента снова русская, и ``restore_on_idle`` из startup.py
 запоминает их заново.
 
-Панели распознаются по русскому или английскому имени: новый pyRevit-wrapper может
+Панели распознаются по папке, русскому или английскому имени: новый pyRevit-wrapper может
 получить уже переведённое имя. Ключ хранилища всегда русский, а исходный заголовок панели
 берётся из bundle.yaml, чтобы вернуть русский даже после ошибочного запоминания английского.
 pyRevit-овский ``get_adwindows_object()`` панели сверяет заголовок с именем — вместо него
@@ -165,7 +165,7 @@ def _translate_combobox(store, key, item, folder, lang, capture):
                     lambda o, t=en.get(u"tooltip"): english_tooltip(o, t), lang, capture)
 
 
-def apply_language(lang=None, capture=False):
+def apply_language(lang=None, capture=False, decorate=None):
     """Подписи и подсказки ленты LowLife на языке lang (по умолчанию — выбранном).
 
     capture=True — лента только что построена pyRevit (она русская): запомнить подписи заново,
@@ -182,9 +182,14 @@ def apply_language(lang=None, capture=False):
         english = _ribbon_text(ribbon_catalog.raw_bundle_text(info[0])[u"title_en"])
         if english:
             aliases.setdefault(english, info)
+    # pyRevit 7.1 uses the bundle stem as Name, independent of Title.
+    stems = {os.path.splitext(os.path.basename(info[0]))[0]: info
+             for info in index.values()}
     for tab in get_current_ui().get_pyrevit_tabs():
         for panel in tab:
             info = aliases.get(panel.name)
+            if getattr(tab, "name", None) == TAB_NAME:
+                info = stems.get(panel.name, info)
             if info is None:
                 continue
             panel_folder, buttons = info
@@ -199,6 +204,11 @@ def apply_language(lang=None, capture=False):
                 if folder is None:
                     continue
                 rvt = item.get_rvtapi_object()
+                if decorate and getattr(tab, "name", None) == TAB_NAME:
+                    try:
+                        decorate(item, folder)
+                    except Exception:
+                        pass  # An optional icon must never interrupt translation.
                 key = pkey + u"|" + item.name
                 text = ribbon_catalog.raw_bundle_text(folder)
                 _apply_text(store, key + u"|title", rvt, "ItemText",
@@ -234,7 +244,18 @@ def restore_on_idle(app):
         except Exception:
             pass
         try:
-            apply_language(capture=True)
+            from lowlife import winter_icons
+            decorate = winter_icons.decorator()
+        except Exception:
+            decorate = None
+        try:
+            apply_language(capture=True, decorate=decorate)
+        except Exception:
+            pass
+
+        try:
+            from lowlife import ribbon_snow
+            ribbon_snow.restart()
         except Exception:
             pass
 

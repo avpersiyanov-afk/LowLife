@@ -24,6 +24,8 @@ def scope():
               tr=lambda ru, en=None: en or ru,
               _param_to_text=lambda p: p.value if p else '',
               _set_param_text=lambda p, v: setattr(p, 'value', v) is None)
+    from lowlife.element_ids import id_value
+    ns['id_value'] = id_value
     exec(compile(tree, str(path), 'exec'), ns)
     return ns
 

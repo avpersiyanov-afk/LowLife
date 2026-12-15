@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Структурная\nсхема СПС"
 __doc__ = (
     u"Строит/обновляет структурную схему СПС (пожарная сигнализация и "
@@ -275,7 +276,7 @@ for cat_key in SCHEMATIC_SOURCE_CATEGORIES:
 
     for el in collected:
         try:
-            type_id = el.GetTypeId().IntegerValue
+            type_id = id_value(el.GetTypeId())
         except:
             continue
         if type_id in all_mapped_type_ids:
@@ -343,10 +344,10 @@ if CABINET_CATEGORY_NAME:
 # а не по адресу/геометрии — см. докстринг lowlife.fire_alarm_loops о том,
 # почему по одному адресу магистраль от ветви не отличить.
 
-element_ids_set = set(el.Id.IntegerValue for el in elements)
+element_ids_set = set(id_value(el.Id) for el in elements)
 
 isolator_keyword = settings.get("isolator_keyword") or u"изолятор"
-isolator_ids = set(el.Id.IntegerValue for el in elements if is_isolator(el, isolator_keyword))
+isolator_ids = set(id_value(el.Id) for el in elements if is_isolator(el, isolator_keyword))
 
 _mark(tr(u"Поиск изоляторов (is_isolator по всем устройствам)"))
 
@@ -362,17 +363,17 @@ satellite_branches_by_isolator = OrderedDict()
 branch_device_ids = set()
 
 for el in elements:
-    if el.Id.IntegerValue not in isolator_ids:
+    if id_value(el.Id) not in isolator_ids:
         continue
     branch_members = [
-        d for d in (branch_devices_by_isolator_id.get(el.Id.IntegerValue) or [])
-        if d.Id.IntegerValue in element_ids_set
+        d for d in (branch_devices_by_isolator_id.get(id_value(el.Id)) or [])
+        if id_value(d.Id) in element_ids_set
     ]
     if not branch_members:
         continue
     branch_members.sort(key=lambda d: parse_device_address(get_string_param(d, ADDRESS_PARAM_NAME)) or (0, 0, 0))
     satellite_branches_by_isolator[el] = branch_members
-    branch_device_ids.update(d.Id.IntegerValue for d in branch_members)
+    branch_device_ids.update(id_value(d.Id) for d in branch_members)
 
 branch_count = len(satellite_branches_by_isolator)
 branch_device_count = len(branch_device_ids)
@@ -507,7 +508,7 @@ with revit.Transaction(u"Sync SPS Schematic"):
     room_value_by_id = {}
 
     for el in elements:
-        el_id = el.Id.IntegerValue
+        el_id = id_value(el.Id)
         room_value_by_id[el_id] = resolve_room_value(
             doc, el, room_counters, is_branch=(el_id in branch_device_ids)
         )
@@ -532,11 +533,11 @@ with revit.Transaction(u"Sync SPS Schematic"):
     level_name_by_id = {}
     for level_name in level_order:
         for el in level_groups[level_name]["elements"]:
-            level_name_by_id[el.Id.IntegerValue] = level_name
+            level_name_by_id[id_value(el.Id)] = level_name
 
     extra_room_width_mm = {}
     for isolator_el, branch_devices in satellite_branches_by_isolator.items():
-        isolator_id = isolator_el.Id.IntegerValue
+        isolator_id = id_value(isolator_el.Id)
         isolator_room_value = room_value_by_id.get(isolator_id)
         if not isolator_room_value:
             continue
@@ -549,7 +550,7 @@ with revit.Transaction(u"Sync SPS Schematic"):
             continue
 
         same_room = all(
-            room_value_by_id.get(d.Id.IntegerValue) == isolator_room_value
+            room_value_by_id.get(id_value(d.Id)) == isolator_room_value
             for d in valid_branch_devices
         )
         if not same_room:
@@ -571,13 +572,13 @@ with revit.Transaction(u"Sync SPS Schematic"):
         room_groups = OrderedDict()
 
         for el in level_groups[level_name]["elements"]:
-            if el.Id.IntegerValue in branch_device_ids:
+            if id_value(el.Id) in branch_device_ids:
                 # Идёт в ряд-спутник своего изолятора (sync_isolator_satellites
                 # ниже), не в обычную раскладку по помещению — несмотря на
                 # то, что room_value_by_id для него тоже посчитан (см. выше).
                 continue
 
-            room_value = room_value_by_id[el.Id.IntegerValue]
+            room_value = room_value_by_id[id_value(el.Id)]
             room_key = room_value if room_value else u"(пусто)"
 
             if room_key not in room_groups:
@@ -685,7 +686,7 @@ with revit.Transaction(u"Sync SPS Schematic"):
             raw = get_string_param(el, ADDRESS_PARAM_NAME)
             parsed = parse_device_address(raw)
             if parsed is not None:
-                address_by_id[el.Id.IntegerValue] = parsed
+                address_by_id[id_value(el.Id)] = parsed
             else:
                 panel_num = parse_panel_address(raw)
                 if panel_num is not None:
@@ -709,7 +710,7 @@ with revit.Transaction(u"Sync SPS Schematic"):
 
             branches = {}
             for device in devices_in_loop:
-                if device.Id.IntegerValue not in isolator_ids:
+                if id_value(device.Id) not in isolator_ids:
                     continue
                 branch_uids = branches_by_isolator_uid.get(device.UniqueId)
                 if branch_uids:
@@ -721,7 +722,7 @@ with revit.Transaction(u"Sync SPS Schematic"):
             # спутнике под изолятором), магистрали идти не к чему.
             loops_for_drawing.append({
                 "panel_uid": panel_uid,
-                "device_uids": [d.UniqueId for d in devices_in_loop if d.Id.IntegerValue not in branch_device_ids],
+                "device_uids": [d.UniqueId for d in devices_in_loop if id_value(d.Id) not in branch_device_ids],
                 "branches": branches
             })
 
@@ -878,7 +879,7 @@ if unmatched_report:
             device_name = device.Name
         except:
             device_name = u"?"
-        output.print_md(u"- {} / {} — {} (ID {})".format(level_label, room_key, device_name, device.Id.IntegerValue))
+        output.print_md(u"- {} / {} — {} (ID {})".format(level_label, room_key, device_name, id_value(device.Id)))
 
 forms.alert(
     tr(u"{}"

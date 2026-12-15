@@ -74,6 +74,7 @@ companion_placement._expected_values_for_group).
 заполнены — ничего не делает.
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 import clr
 from lowlife.i18n import N_, tr
@@ -560,7 +561,7 @@ def show_settings_form(doc, values):
                 multiselect=True
             )
             if selected is not None:
-                pair_values["base_symbol_ids"] = [str(o.symbol.Id.IntegerValue) for o in selected]
+                pair_values["base_symbol_ids"] = [str(id_value(o.symbol.Id)) for o in selected]
                 base_value_label.Text = _type_names_display(doc, pair_values["base_symbol_ids"])
 
         base_pick_btn.Click += on_pick_base
@@ -602,7 +603,7 @@ def show_settings_form(doc, values):
                 multiselect=False
             )
             if selected:
-                pair_values["companion_symbol_id"] = str(selected.symbol.Id.IntegerValue)
+                pair_values["companion_symbol_id"] = str(id_value(selected.symbol.Id))
                 companion_value_label.Text = selected.name
 
         companion_pick_btn.Click += on_pick_companion
@@ -726,7 +727,7 @@ def show_settings_form(doc, values):
                 multiselect=False
             )
             if selected:
-                pair_values["group_companion_symbol_id"] = str(selected.symbol.Id.IntegerValue)
+                pair_values["group_companion_symbol_id"] = str(id_value(selected.symbol.Id))
                 group_companion_value_label.Text = selected.name
 
         group_companion_pick_btn.Click += on_pick_group_companion
@@ -872,7 +873,7 @@ def show_settings_form(doc, values):
                     multiselect=False
                 )
                 if selected:
-                    pair_values[conductor_key] = str(selected.wire_type.Id.IntegerValue)
+                    pair_values[conductor_key] = str(id_value(selected.wire_type.Id))
                     conductor_value_label.Text = selected.name
 
             conductor_pick_btn.Click += on_pick_conductor

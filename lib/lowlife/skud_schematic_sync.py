@@ -19,6 +19,7 @@ sot_schematic.sync_levels / sync_rooms_in_level.
 passage_point_changed, раскладочные точки) — в skud_schematic.py.
 """
 
+from lowlife.element_ids import id_value
 import clr
 from lowlife.i18n import tr
 clr.AddReference('RevitAPI')
@@ -106,20 +107,20 @@ def _place_group(doc, group_type, pt):
         freed = list(g.UngroupMembers())
     except:
         freed = []
-    return [mid.IntegerValue for mid in freed], (safe_element_name(group_type) or u"")
+    return [id_value(mid) for mid in freed], (safe_element_name(group_type) or u"")
 
 
 def _make_line(doc, view, p_from, p_to):
     try:
         dc = doc.Create.NewDetailCurve(view, Line.CreateBound(p_from, p_to))
-        return dc.Id.IntegerValue
+        return id_value(dc.Id)
     except:
         return None
 
 
 def _dev_state(d, schem_el):
     return {
-        "schematic_id": schem_el.Id.IntegerValue if schem_el is not None else None,
+        "schematic_id": id_value(schem_el.Id) if schem_el is not None else None,
         "category": d["category"] or u"",
         "address": d["address"] or u"",
     }
@@ -241,7 +242,7 @@ def _redraw_passage_point(doc, view, pp, pp_pt, cfg):
                 if schem_el is None:
                     devices_state[d["uid"]] = _dev_state(d, None)
                     continue
-                element_ids.append(schem_el.Id.IntegerValue)
+                element_ids.append(id_value(schem_el.Id))
                 _link_and_address(doc, schem_el, d, cfg)
                 devices_state[d["uid"]] = _dev_state(d, schem_el)
 
@@ -273,7 +274,7 @@ def _place_controller(doc, view, symbol, uid, addr, cfg, pt):
     if cfg["source_uid_param"]:
         set_param_any(el, cfg["source_uid_param"], uid)
     _write_address_and_mark(doc, el, addr, cfg)
-    return [el.Id.IntegerValue]
+    return [id_value(el.Id)]
 
 
 def _sync_controller_node(doc, view, dc, prev_c, fresh_pt, cfg):

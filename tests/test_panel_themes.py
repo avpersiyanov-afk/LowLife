@@ -123,15 +123,23 @@ def test_favorite_panels_are_discovered_separately(tmpdir):
 
 @pytest.mark.parametrize("use_folder_names", [True, False])
 def test_switching_themes_updates_only_lowlife_panels(monkeypatch, use_folder_names):
-    class AdWindowsPanel(object):
+    writes = []
+
+    class Tracked(object):
+        def __setattr__(self, attr, value):
+            if attr in ('visible', 'IsVisible'):
+                writes.append((self, value))
+            object.__setattr__(self, attr, value)
+
+    class AdWindowsPanel(Tracked):
         IsVisible = True
 
-    class Button(object):
+    class Button(Tracked):
         def __init__(self, name):
             self.name = name
             self.visible = True
 
-    class Panel(object):
+    class Panel(Tracked):
         def __init__(self, folder, title, *buttons):
             self.name = folder if use_folder_names else title
             self.visible = True
@@ -183,7 +191,13 @@ def test_switching_themes_updates_only_lowlife_panels(monkeypatch, use_folder_na
         (u"Settings", [scs, notes, controls, unrelated], [False, True]),
         (panel_themes.MINE, [favorite, controls, unrelated], [False, False]),
     ]:
+        writes[:] = []
         panel_themes.apply_theme(theme)
+        # No additions before removals, including custom panels.
+        assert [v for _, v in writes] == sorted(v for _, v in writes)
+        writes[:] = []
+        panel_themes.apply_theme(theme)
+        assert not writes
         for panel in panels:
             assert panel.visible == panel.adwindows.IsVisible == (panel in visible_panels)
         assert [button.visible for button in scs.buttons] == scs_buttons

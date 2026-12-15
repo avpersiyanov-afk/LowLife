@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Общие хелперы работы с выделением элементов в Revit UI."""
 
+from lowlife.element_ids import id_value
 from lowlife.i18n import N_, tr
 
 from Autodesk.Revit.DB import (
@@ -122,7 +123,7 @@ def is_pickable_model_element(elem):
         return False
 
     try:
-        if cat.Id.IntegerValue in _JUNK_PICK_CATEGORY_IDS:
+        if id_value(cat.Id) in _JUNK_PICK_CATEGORY_IDS:
             return False
     except Exception:
         pass
@@ -248,7 +249,7 @@ def list_view_categories(doc, view):
         cat = el.Category
         if cat is None:
             continue
-        cats[cat.Id.IntegerValue] = cat
+        cats[id_value(cat.Id)] = cat
 
     options = [CategoryOption(cat) for cat in cats.values()]
     options.sort(key=lambda o: o.sort_name)
@@ -258,7 +259,7 @@ def list_view_categories(doc, view):
 def _category_id_of(elem):
     try:
         cat = elem.Category
-        return cat.Id.IntegerValue if cat is not None else None
+        return id_value(cat.Id) if cat is not None else None
     except Exception:
         return None
 

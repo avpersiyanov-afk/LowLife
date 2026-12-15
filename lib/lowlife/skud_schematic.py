@@ -16,6 +16,7 @@ BuildSkudSchematic, инкрементальная синхронизация �
 модуль импортируется и тестируется вне Revit (tests/test_skud_schematic.py).
 """
 
+from lowlife.element_ids import id_value
 from collections import OrderedDict
 
 from lowlife.scs_circuits import clean_text_value
@@ -50,7 +51,7 @@ def category_of_from_type_map(type_id_to_category):
     """
     def category_of(el):
         try:
-            type_id = el.GetTypeId().IntegerValue
+            type_id = id_value(el.GetTypeId())
         except:
             return None
         return type_id_to_category.get(type_id)

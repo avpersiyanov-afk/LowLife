@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from lowlife.element_ids import id_value
 __title__ = u"Структурная\nсхема"
 __doc__ = (
     u"Строит/обновляет структурную схему СОТ (охранное телевидение). Сама "
@@ -175,7 +176,7 @@ for cat_key in SOURCE_CATEGORIES:
 
     for el in collected:
         try:
-            type_id = el.GetTypeId().IntegerValue
+            type_id = id_value(el.GetTypeId())
         except:
             continue
         if type_id in all_mapped_type_ids:
@@ -478,7 +479,7 @@ if unmatched_report:
             device_name = device.Name
         except:
             device_name = u"?"
-        output.print_md(u"- {} / {} — {} (ID {})".format(level_label, room_key, device_name, device.Id.IntegerValue))
+        output.print_md(u"- {} / {} — {} (ID {})".format(level_label, room_key, device_name, id_value(device.Id)))
 
 forms.alert(
     tr(u"{}"

@@ -1,0 +1,272 @@
+# -*- coding: utf-8 -*-
+"""Manual architectural snapshots. Only the comparison plans modify Revit."""
+import hashlib
+import os
+from datetime import datetime
+
+from Autodesk.Revit import DB
+from pyrevit import forms, script
+from lowlife import ar_levels_core as core, family_section, level_views
+from lowlife.datum_filter_presets import document_key
+from lowlife.element_ids import id_value
+from lowlife.i18n import tr
+from lowlife.json_snapshot_common import safe_name, xyz_mm, MM_IN_FOOT
+from lowlife.json_snapshot_geometry import location_record
+from lowlife.json_snapshot_rooms import boundary_mm
+from lowlife.level_views_core import clean_view_name
+from lowlife.linked_elements import loaded_links
+from lowlife.loi_fill import _transform_bbox
+from lowlife.select_list import SelectFromList
+from lowlife.settings_core import _read_file, _write_file_atomically
+from lowlife.documentation_check_settings import SETTINGS
+from lowlife.geometry import get_element_level
+
+CATEGORIES = ('OST_Walls', 'OST_Doors', 'OST_Windows', 'OST_Ceilings',
+              'OST_Floors', 'OST_Rooms', 'OST_Columns', 'OST_StructuralColumns',
+              'OST_Roofs', 'OST_Stairs', 'OST_GenericModel', 'OST_Furniture')
+COLORS = {'added': (0, 155, 75), 'removed': (225, 40, 35), 'changed': (225, 128, 0)}
+
+
+def _capture(link, source, levels, categories):
+    model = link.GetLinkDocument()
+    transform = link.GetTotalTransform()
+    rows = dict((uid, {}) for uid in levels)
+    types = {}
+    for category in categories:
+        bic = getattr(DB.BuiltInCategory, category)
+        elements = DB.FilteredElementCollector(model).OfCategory(bic).WhereElementIsNotElementType()
+        for el in elements:
+            level = get_element_level(model, el)
+            if not level or level.UniqueId not in rows:
+                continue
+            box = _transform_bbox(el.get_BoundingBox(None), transform)
+            if box is None:
+                continue  # Unplaced rooms have no position to annotate.
+            tid = id_value(el.GetTypeId())
+            if tid not in types:
+                types[tid] = safe_name(model.GetElement(el.GetTypeId()))
+            row = dict(box=xyz_mm(box.Min) + xyz_mm(box.Max), location=location_record(el),
+                       category=el.Category.Name, name=safe_name(el), type=types[tid],
+                       type_id=tid, id=id_value(el.Id))
+            for field in ('Flipped', 'FacingFlipped', 'HandFlipped'):
+                if hasattr(el, field):
+                    row[field] = bool(getattr(el, field))
+            if category == 'OST_Rooms':
+                row.update(number=el.Number, boundary=boundary_mm(el, transform),
+                           area=round(el.Area * MM_IN_FOOT ** 2))
+            rows[level.UniqueId][el.UniqueId] = row
+    return dict(level_names=dict((uid, safe_name(lv)) for uid, lv in levels.items()),
+                link_name=safe_name(link), schema=1, categories=sorted(categories), source=source, levels=sorted(levels), rows=rows,
+                time=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+
+
+def _host_levels(doc, link, levels, changes):
+    hosts = level_views.document_levels(doc)
+    options = dict((safe_name(h), h) for h in hosts)
+    result = {}
+    for uid in changes:
+        level = levels[uid]
+        z = link.GetTotalTransform().OfPoint(DB.XYZ(0, 0, level.ProjectElevation)).Z
+        matches = [h for h in hosts if abs(h.ProjectElevation - z) * MM_IN_FOOT <= 10]
+        if len(matches) == 1:
+            result[uid] = matches[0]
+        else:
+            title = tr(u"Уровень проекта для плана АР «{}»", u"Host level for AR plan “{}”")
+            choice = SelectFromList.show([safe_name(h) for h in hosts], title=title.format(safe_name(level)))
+            if not choice:
+                return None
+            result[uid] = options[choice]
+    return result
+
+
+def _plans(doc, link, levels, changes, stamp):
+    hosts = _host_levels(doc, link, levels, changes)
+    if not hosts:
+        return None
+    plan_type = level_views._plan_types(doc)[DB.ViewFamily.FloorPlan]
+    taken = family_section.existing_view_names(doc)
+    views = {}
+    tx = DB.Transaction(doc, tr(u"Планы изменений АР", u"AR change plans"))
+    tx.Start()
+    try:
+        styles = {}
+        for key, rgb in COLORS.items():
+            style = DB.OverrideGraphicSettings()
+            style.SetProjectionLineColor(DB.Color(*rgb))
+            style.SetProjectionLineWeight(6)
+            styles[key] = style
+        for uid, items in changes.items():
+            host = hosts[uid]
+            view = DB.ViewPlan.Create(doc, plan_type.Id, host.Id)
+            view.ViewTemplateId = DB.ElementId.InvalidElementId
+            view.CropBoxActive = False
+            view.AreAnnotationCategoriesHidden = False
+            links = DB.Category.GetCategory(doc, DB.BuiltInCategory.OST_RvtLinks)
+            if links and view.CanCategoryBeHidden(links.Id):
+                view.SetCategoryHidden(links.Id, False)
+            lines = DB.Category.GetCategory(doc, DB.BuiltInCategory.OST_Lines)
+            if lines and view.CanCategoryBeHidden(lines.Id):
+                view.SetCategoryHidden(lines.Id, False)
+            if link.IsHidden(view):
+                from System.Collections.Generic import List
+                view.UnhideElements(List[DB.ElementId]([link.Id]))
+            name = tr(u"АР изменения", u"AR changes") + u" - " + safe_name(levels[uid]) + u" - " + stamp
+            view.Name = family_section.unique_name(clean_view_name(name), taken)
+            views[uid] = view
+            doc.Regenerate()
+            z = host.ProjectElevation
+            for change in items:
+                for key, box, pad in core.markers(change):
+                    points = [DB.XYZ(x / MM_IN_FOOT, y / MM_IN_FOOT, z)
+                              for x, y in core.rectangle(box, pad)]
+                    for a, b in zip(points, points[1:] + points[:1]):
+                        line = doc.Create.NewDetailCurve(view, DB.Line.CreateBound(a, b))
+                        view.SetElementOverrides(line.Id, styles[key])
+        if tx.Commit() != DB.TransactionStatus.Committed:
+            raise RuntimeError(tr(u"Создание планов отменено", u"Plan creation cancelled"))
+    except Exception:
+        if tx.GetStatus() == DB.TransactionStatus.Started:
+            tx.RollBack()
+        raise
+    return views
+
+
+def configure():
+    saved = SETTINGS.store.read(strict=True)
+    folder = saved.get('ar_folder')
+    if not folder or not os.path.isdir(folder) or forms.alert(
+            tr(u"Папка снимков АР\n{}\n\nВыбрать другую?", u"AR snapshot folder\n{}\n\nChange folder?").format(folder),
+            yes=True, no=True):
+        try:
+            folder = forms.pick_folder(title=tr(u"Папка снимков АР", u"AR snapshot folder"))
+        except TypeError:
+            folder = forms.pick_folder()
+    if not folder:
+        return
+    options = []
+    for key in CATEGORIES:
+        label = DB.LabelUtils.GetLabelFor(getattr(DB.BuiltInCategory, key))
+        item = forms.TemplateListItem(label, checked=key in saved.get('ar_categories', CATEGORIES[:8]))
+        item.key = key
+        options.append(item)
+    selected = SelectFromList.show(sorted(options, key=lambda x: x.name), multiselect=True,
+                                   return_all=True, title=tr(u"Категории для сравнения АР", u"AR categories to compare"),
+                                   button_name=tr(u"Сохранить", u"Save"))
+    if selected is None:
+        return
+    categories = sorted(item.key for item in selected if item.state)
+    if not categories:
+        forms.alert(tr(u"Отметьте хотя бы одну категорию.", u"Select at least one category."))
+        return
+    if SETTINGS.store.update(dict(ar_folder=folder, ar_categories=categories)):
+        return folder, categories
+
+
+def _description(row):
+    if not row:
+        return u"—"
+    fields = [row.get('number'), row['name']]
+    if row['type'] != row['name']:
+        fields.append(row['type'])
+    label = u" ".join(v for v in fields if v).replace(u"|", u"/")
+    x, y, z, right, top, upper = row['box']
+    return u"{} · ({:.1f}, {:.1f}, {:.1f}) · {:.1f} × {:.1f} × {:.1f}".format(
+        label, (x + right) / 2.0, (y + top) / 2.0, z, right - x, top - y, upper - z)
+
+
+def _report(before, current, changes, views):
+    out = script.get_output()
+    labels = dict(added=tr(u"Добавлено", u"Added"), removed=tr(u"Удалено", u"Removed"),
+                  changed=tr(u"Изменено", u"Changed"))
+    out.print_md(u"**{} → {}**".format(before['time'], current['time']))
+    out.print_md(tr(u"Зелёный — новое положение, красный — прежнее, оранжевый — изменение на месте.",
+                    u"Green marks new positions, red previous positions, orange in-place changes."))
+    out.print_md(tr(u"В скобках — центр рамки в плане и нижняя отметка, далее габариты XYZ в мм.",
+                    u"Parentheses show plan centre and bottom elevation, followed by XYZ dimensions in mm."))
+    for uid, items in changes.items():
+        view = views[uid]
+        rows = []
+        for kind, a, b in items:
+            obj = b or a
+            rows.append([labels[kind], str(obj['id']), obj['category'],
+                         _description(a), _description(b)])
+        out.print_table(rows, title=view.Name, columns=[
+            tr(u"Изменение", u"Change"), u"ID", tr(u"Категория", u"Category"),
+            tr(u"Было", u"Before"), tr(u"Стало", u"After")])
+
+
+def run(doc, uidoc, compare):
+    saved = SETTINGS.store.read(strict=True)
+    config = (saved.get('ar_folder'), saved.get('ar_categories'))
+    if not all(config) or not os.path.isdir(config[0]):
+        config = configure()
+    if not config:
+        return
+    folder, categories = config
+    links = dict((u"{} [{}]".format(safe_name(x), id_value(x.Id)), x) for x in loaded_links(doc))
+    if not links:
+        forms.alert(tr(u"Нет загруженных связей АР.", u"No loaded AR links."))
+        return
+    choice = SelectFromList.show(sorted(links), title=tr(u"Выберите связь АР", u"Select an AR link"))
+    if not choice:
+        return
+    link = links[choice]
+    model = link.GetLinkDocument()
+    path_name = doc.PathName
+    if doc.IsWorkshared:
+        central = doc.GetWorksharingCentralModelPath()
+        if central:
+            path_name = DB.ModelPathUtils.ConvertModelPathToUserVisiblePath(central)
+    host = document_key(doc.Title, path_name)
+    key = u"|".join((host, doc.ProjectInformation.UniqueId, link.UniqueId))
+    prefix = 'LowLife_AR_' + hashlib.sha256(key.encode('utf-8')).hexdigest()[:24] + '_'
+    closed = []
+    if model.IsWorkshared:
+        worksets = DB.FilteredWorksetCollector(model).OfKind(DB.WorksetKind.UserWorkset)
+        closed = sorted(w.Name for w in worksets if not w.IsOpen)
+    source = [key, model.ProjectInformation.UniqueId, closed]
+    previous = core.latest(folder, prefix)
+    before = _read_file(previous, strict=True) if previous and compare else None
+    available = level_views.document_levels(model)
+    by_id = dict((lv.UniqueId, lv) for lv in available)
+    if compare:
+        if (not before or before.get('source') != source or before.get('schema') != 1
+                or before.get('categories') != sorted(categories)
+                or not before.get('levels') or not set(before['levels']).issubset(by_id)):
+            forms.alert(tr(u"Нет совместимого снимка. Проверьте папку, связь, категории, рабочие наборы и уровни. Создайте снимок уровней АР.",
+                           u"No compatible snapshot. Check folder, link, categories, worksets and levels. Create an AR level snapshot."))
+            return
+        levels = dict((uid, by_id[uid]) for uid in before['levels'])
+    else:
+        selected = SelectFromList.show([safe_name(lv) for lv in available], multiselect=True,
+                                       title=tr(u"Уровни связи АР", u"Linked AR levels"),
+                                       button_name=tr(u"Создать снимок", u"Create snapshot"))
+        if not selected:
+            return
+        levels = dict((lv.UniqueId, lv) for lv in available if safe_name(lv) in selected)
+    now = datetime.utcnow()
+    path = os.path.join(folder, prefix + now.strftime('%Y%m%d%H%M%S') + ('%06d' % now.microsecond) + '.json')
+    with forms.WarningBar(title=tr(u"Сбор данных АР…", u"Reading AR data…")):
+        current = _capture(link, source, levels, categories)
+    changes = core.differences(before, current) if compare else {}
+    views = {}
+    if changes:
+        message = tr(u"Изменений: {}. Создать планы ({}) и сохранить новый снимок?",
+                     u"Changes: {}. Create plans ({}) and save the new snapshot?")
+        if not forms.alert(message.format(sum(map(len, changes.values())), len(changes)), yes=True, no=True):
+            return
+        views = _plans(doc, link, levels, changes, now.strftime('%Y-%m-%d_%H-%M-%S'))
+        if not views:
+            return
+    if core.latest(folder, prefix) != previous or (previous and path <= previous) or not _write_file_atomically(path, current):
+        forms.alert(tr(u"Новый снимок не сохранён. Проверьте доступ к папке и наличие более свежего снимка.",
+                       u"Snapshot not saved. Check folder access and whether a newer snapshot exists."))
+    else:
+        title = tr(u"Изменений нет.", u"No changes.") if compare and not changes else tr(u"Снимок сохранён.", u"Snapshot saved.")
+        forms.alert(u"{}\n{}\n{}".format(title, u", ".join(safe_name(lv) for lv in levels.values()), path))
+    if views:
+        _report(before, current, changes, views)
+        plans = dict((view.Name, view) for view in views.values())
+        name = SelectFromList.show(sorted(plans), title=tr(u"Открыть план изменений АР", u"Open AR change plan"))
+        if name:
+            uidoc.RequestViewChange(plans[name])

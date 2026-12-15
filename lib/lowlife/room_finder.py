@@ -18,6 +18,7 @@ sys.modules, поэтому глобальный словарь модуля п�
 Application.DocumentChanged ради одной кнопки — overkill).
 """
 
+from lowlife.element_ids import id_value
 import re
 from lowlife.i18n import tr
 
@@ -53,7 +54,7 @@ class RoomRecord(object):
         self.bbox = bbox  # (XYZ min, XYZ max) в координатах хоста, либо None
         self.is_host = is_host  # помещение из самой модели, а не из связи
         try:
-            self.room_id = room.Id.IntegerValue
+            self.room_id = id_value(room.Id)
         except Exception:
             self.room_id = None
 
@@ -192,7 +193,7 @@ def _host_visible_room_ids(doc, view):
     """
     try:
         return set(
-            eid.IntegerValue
+            id_value(eid)
             for eid in FilteredElementCollector(doc, view.Id)
                 .OfCategory(BuiltInCategory.OST_Rooms)
                 .WhereElementIsNotElementType()

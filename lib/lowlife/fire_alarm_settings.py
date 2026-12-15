@@ -13,6 +13,7 @@
 Хранится в %APPDATA%\\pyRevit\\LowLifeSPS_settings.json (соотв. SOUE, SPA).
 """
 
+from lowlife.element_ids import id_value
 from lowlife import ui_theme
 import clr
 from lowlife.i18n import N_, tr
@@ -714,7 +715,7 @@ def show_settings_form(doc, values, keys=None):
                 )
 
                 if selected:
-                    type_values[key] = str(selected.view.Id.IntegerValue)
+                    type_values[key] = str(id_value(selected.view.Id))
                     type_labels[key].Text = selected.name
                 return
 
@@ -733,7 +734,7 @@ def show_settings_form(doc, values, keys=None):
             )
 
             if selected:
-                type_values[key] = str(selected.symbol.Id.IntegerValue)
+                type_values[key] = str(id_value(selected.symbol.Id))
                 type_labels[key].Text = selected.name
 
         pick_btn.Click += on_pick_type
@@ -811,7 +812,7 @@ def show_settings_form(doc, values, keys=None):
                 )
 
                 if selected:
-                    schematic_category_type_ids[name] = str(selected.symbol.Id.IntegerValue)
+                    schematic_category_type_ids[name] = str(id_value(selected.symbol.Id))
                     schematic_category_type_labels[name].Text = selected.name
 
             pick_btn.Click += on_pick_schematic
@@ -859,7 +860,7 @@ def show_settings_form(doc, values, keys=None):
                 )
 
                 if selected is not None:
-                    schematic_category_device_type_ids[name] = [str(o.symbol.Id.IntegerValue) for o in selected]
+                    schematic_category_device_type_ids[name] = [str(id_value(o.symbol.Id)) for o in selected]
                     schematic_category_device_labels[name].Text = _type_names_display(
                         doc, schematic_category_device_type_ids[name]
                     )
@@ -1038,7 +1039,7 @@ def show_settings_form(doc, values, keys=None):
                 )
 
                 if selected:
-                    category_wire_type_ids[cat_key] = str(selected.wire_type.Id.IntegerValue)
+                    category_wire_type_ids[cat_key] = str(id_value(selected.wire_type.Id))
                     category_wire_labels[cat_key].Text = selected.name
 
             pick_btn.Click += on_pick_wire

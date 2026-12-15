@@ -23,6 +23,7 @@ detector_access_settings.py.
 3D-вида; probe.close() оставлен для совместимости).
 """
 
+from lowlife.element_ids import id_value
 import math
 
 from Autodesk.Revit.DB import (
@@ -96,7 +97,7 @@ def obstacle_categories(doc, extra_text):
         except Exception:
             category = None
         if category is not None:
-            names[category.Id.IntegerValue] = category.Name
+            names[id_value(category.Id)] = category.Name
     unknown = []
     wanted = [w.strip() for w in (extra_text or u"").replace(u";", u",").split(u",") if w.strip()]
     if wanted:
@@ -111,7 +112,7 @@ def obstacle_categories(doc, extra_text):
             if category is None:
                 unknown.append(word)
             else:
-                names[category.Id.IntegerValue] = category.Name
+                names[id_value(category.Id)] = category.Name
     return names, unknown
 
 
@@ -149,7 +150,7 @@ def _corners(bbox, transform):
 def _obstacle(element, transform, names, source_label, source_key):
     """core.Obstacle элемента в координатах модели или None."""
     try:
-        name = names.get(element.Category.Id.IntegerValue)
+        name = names.get(id_value(element.Category.Id))
         bbox = element.get_BoundingBox(None)
     except Exception:
         return None
@@ -181,7 +182,7 @@ def _obstacle(element, transform, names, source_label, source_key):
     label = u"{}: {}".format(name, type_name) if type_name else name
     if source_label:
         label += u" ({})".format(source_label)
-    return core.Obstacle(name, polygon, z0, z1, label, (source_key, element.Id.IntegerValue))
+    return core.Obstacle(name, polygon, z0, z1, label, (source_key, id_value(element.Id)))
 
 
 def collect_obstacles(doc, names, low, high):
@@ -542,5 +543,5 @@ def draw(doc, view, checks, settings, note_type, line_styles):
                   core.move_label(settings.get("move_text_format"), dx, dy), note_type)
             result.moves += 1
         except Exception as ex:
-            result.errors.append(u"{}: {}".format(check.detector.Id.IntegerValue, ex))
+            result.errors.append(u"{}: {}".format(id_value(check.detector.Id), ex))
     return result

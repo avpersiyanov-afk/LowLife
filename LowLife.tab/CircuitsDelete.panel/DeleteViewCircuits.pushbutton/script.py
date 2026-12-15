@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 __title__ = u"Удалить\nцепи на виде"
 __doc__ = (
     u"Удаляет все электрические цепи, у которых хотя бы один элемент "
@@ -38,7 +39,7 @@ def circuit_label(circuit):
 
 try:
     visible_ids = set(
-        el.Id.IntegerValue
+        id_value(el.Id)
         for el in FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().ToElements()
     )
 except Exception as ex:
@@ -56,13 +57,13 @@ for circuit in circuits:
 
     try:
         for m in circuit.Elements:
-            member_ids.add(m.Id.IntegerValue)
+            member_ids.add(id_value(m.Id))
     except:
         pass
 
     try:
         if circuit.BaseEquipment:
-            member_ids.add(circuit.BaseEquipment.Id.IntegerValue)
+            member_ids.add(id_value(circuit.BaseEquipment.Id))
     except:
         pass
 
@@ -74,7 +75,7 @@ if not to_delete:
 
 output.print_md(tr(u"### Цепи для удаления ({})").format(len(to_delete)))
 for c in to_delete:
-    output.print_md(u"- «{}» (ID {})".format(circuit_label(c), c.Id.IntegerValue))
+    output.print_md(u"- «{}» (ID {})".format(circuit_label(c), id_value(c.Id)))
 
 confirmed = forms.alert(
     tr(u"Будет удалено цепей: {}\n\nПодробности — в окне вывода pyRevit.\n\nПродолжить?").format(len(to_delete)),
@@ -91,7 +92,7 @@ if confirmed:
                 doc.Delete(c.Id)
                 deleted += 1
             except Exception as ex:
-                errors.append(u"ID {}: {}".format(c.Id.IntegerValue, ex))
+                errors.append(u"ID {}: {}".format(id_value(c.Id), ex))
 
     if errors:
         output.print_md(tr(u"### Ошибки удаления ({})").format(len(errors)))

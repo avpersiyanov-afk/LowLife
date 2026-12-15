@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lowlife.element_ids import id_value
 __title__ = u"Справочник\nкабелей"
 __doc__ = (
     u"Ищет в модели справочник кабелей (ключевую спецификацию категории "
@@ -29,7 +30,7 @@ if not key_schedules:
     forms.alert(tr(u"В модели нет ни одной ключевой спецификации."), title=TITLE, exitscript=True)
 
 catalogs = pick_wire_catalogs(key_schedules)
-catalog_ids = set(ks.schedule.Id.IntegerValue for ks in catalogs)
+catalog_ids = set(id_value(ks.schedule.Id) for ks in catalogs)
 
 output.print_md(tr(u"## Ключевые спецификации модели"))
 summary = []
@@ -39,7 +40,7 @@ for ks in key_schedules:
         tr(u"цепи") if ks.is_circuit else tr(u"другая"),
         ks.key_param_name or u"—",
         len(ks.rows),
-        tr(u"**да**") if ks.schedule.Id.IntegerValue in catalog_ids else u"",
+        tr(u"**да**") if id_value(ks.schedule.Id) in catalog_ids else u"",
     ])
 output.print_table(
     summary,
@@ -63,7 +64,7 @@ for ks in catalogs:
         rows.append(
             [key_name(row) or u"", output.linkify(row.Id)]
             + [param_text(row, n) for n in fields]
-            + [usage.get(row.Id.IntegerValue, 0)]
+            + [usage.get(id_value(row.Id), 0)]
         )
     output.print_table(
         rows,
