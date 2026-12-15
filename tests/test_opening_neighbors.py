@@ -40,6 +40,7 @@ def test_neighbor_wall_check_excludes_own_host_and_touching_and_caches_solids():
                FilteredElementCollector=lambda doc:Collector(walls),BuiltInCategory=NS(OST_Walls='walls'),
                BooleanOperationsUtils=NS(ExecuteBooleanOperation=intersect),
                BooleanOperationsType=NS(Intersect='intersection'),unicode=str,tr=lambda ru,en=None:en or ru)
+    function('overlaps_volume',scope)
     check=function('check',scope)
     boxes=[NS(UniqueId='box1'),NS(UniqueId='box2')]
     matches,errors=check(doc,boxes)

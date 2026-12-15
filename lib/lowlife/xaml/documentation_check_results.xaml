@@ -1,0 +1,137 @@
+<!-- lowlife:i18n -->
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Проверка документации" Width="1320" Height="760" MinWidth="1060" MinHeight="540"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="13">
+  <Window.Resources>
+    <Style TargetType="DataGrid">
+      <Setter Property="AutoGenerateColumns" Value="False"/>
+      <Setter Property="IsReadOnly" Value="True"/>
+      <Setter Property="CanUserAddRows" Value="False"/>
+      <Setter Property="HeadersVisibility" Value="Column"/>
+      <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+      <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource {x:Static SystemColors.ControlLightBrushKey}}"/>
+      <Setter Property="EnableRowVirtualization" Value="True"/>
+      <Setter Property="ClipboardCopyMode" Value="IncludeHeader"/>
+    </Style>
+    <Style x:Key="WrappedCell" TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Margin" Value="4,3"/>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <StackPanel Margin="0,0,0,12">
+      <TextBlock x:Name="summary" Margin="0,0,0,12" FontSize="16" FontWeight="SemiBold"/>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="1.6*"/><ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Margin="0,0,12,0">
+          <TextBlock Text="Комплект" Margin="0,0,0,4"/>
+          <ComboBox x:Name="kitFilter" Padding="5"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Margin="0,0,12,0">
+          <TextBlock Text="Система" Margin="0,0,0,4"/>
+          <ComboBox x:Name="systemFilter" Padding="5"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Margin="0,0,12,0">
+          <TextBlock Text="Этаж" Margin="0,0,0,4"/>
+          <ComboBox x:Name="levelFilter" Padding="5"/>
+        </StackPanel>
+        <Button Grid.Column="3" x:Name="resetFilters" Content="Сбросить фильтры" Padding="12,5" VerticalAlignment="Bottom"/>
+      </Grid>
+    </StackPanel>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="275"/>
+        <ColumnDefinition Width="14"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <DockPanel>
+        <ComboBox x:Name="topics" DockPanel.Dock="Top" Margin="0,0,0,10" Padding="5"/>
+        <ListBox x:Name="groups" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="5"/>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+      <Grid Grid.Column="2">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+          <TextBlock x:Name="shown" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+          <TextBlock x:Name="nodeSummary" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed"/>
+          <ScrollViewer MaxHeight="125" VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="status" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed"/>
+          </ScrollViewer>
+        </StackPanel>
+        <TabControl x:Name="tabs" Grid.Row="1">
+          <TabItem Header="Замечания">
+            <Grid>
+              <DataGrid x:Name="findings" SelectionMode="Single" SelectionUnit="FullRow" IsReadOnly="True">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="ID проверки" Binding="{Binding key}" Width="112" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Замечание" Binding="{Binding rule}" Width="185" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="ID элемента" Binding="{Binding element_id}" Width="100" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Описание" Binding="{Binding detail}" Width="270" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Ожидается" Binding="{Binding expected}" Width="165" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Фактически" Binding="{Binding actual}" Width="165" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Комплект" Binding="{Binding kit}" Width="190" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Номер" Binding="{Binding number}" Width="75" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Лист" Binding="{Binding sheet}" Width="200" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Вид" Binding="{Binding view}" Width="210" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Этаж" Binding="{Binding level}" Width="160" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Система" Binding="{Binding system}" Width="102" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Модель или связь" Binding="{Binding source}" Width="210" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="ID связи" Binding="{Binding link_id}" Width="100" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Семейство" Binding="{Binding family}" Width="210" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Тип" Binding="{Binding type_name}" Width="230" ElementStyle="{StaticResource WrappedCell}"/>
+                  <DataGridTextColumn Header="Критерий" Binding="{Binding criterion}" Width="240" ElementStyle="{StaticResource WrappedCell}"/>
+                </DataGrid.Columns>
+              </DataGrid>
+              <TextBlock x:Name="emptyFindings" Text="Замечаний нет" IsHitTestVisible="False"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            </Grid>
+          </TabItem>
+          <TabItem x:Name="matchTab" Header="Совпадения" Visibility="Collapsed">
+            <DataGrid x:Name="matches">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Комплект" Binding="{Binding Kit}" Width="1.15*" MinWidth="120" ElementStyle="{StaticResource WrappedCell}"/>
+                <DataGridTextColumn Header="Значение параметра" Binding="{Binding Value}" Width="140"/>
+                <DataGridTextColumn Header="Лист" Binding="{Binding Sheet}" Width="*" MinWidth="100" ElementStyle="{StaticResource WrappedCell}"/>
+                <DataGridTextColumn Header="Вид схемы" Binding="{Binding View}" Width="1.3*" MinWidth="120" ElementStyle="{StaticResource WrappedCell}"/>
+                <DataGridTextColumn Header="Узел схемы" Binding="{Binding NodeId}" Width="120"/>
+                <DataGridTextColumn Header="Устройства модели" Binding="{Binding DeviceIds}" Width="*" MinWidth="130" ElementStyle="{StaticResource WrappedCell}"/>
+              </DataGrid.Columns>
+            </DataGrid>
+          </TabItem>
+        </TabControl>
+      </Grid>
+    </Grid>
+    <StackPanel Grid.Row="2" Margin="0,10,0,0">
+      <TextBlock x:Name="feedback" TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+          <Button x:Name="goElement" Content="Показать элемент" Padding="10,6" Margin="0,0,6,0"/>
+          <Button x:Name="go3D" Content="Показать в 3D" Padding="10,6" Margin="0,0,6,0"/>
+          <Button x:Name="goSheet" Content="Открыть лист" Padding="10,6"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="saveReport" Content="Выгрузить отчёт в Excel" Padding="10,6" Margin="0,0,6,0"/>
+          <Button x:Name="openReport" Content="Открыть отчёт со ссылками" Padding="10,6" Margin="0,0,6,0"/>
+          <Button x:Name="closeResults" Content="Закрыть" Padding="10,6"/>
+        </StackPanel>
+      </DockPanel>
+    </StackPanel>
+  </Grid>
+</Window>

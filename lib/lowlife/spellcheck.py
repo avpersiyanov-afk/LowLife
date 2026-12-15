@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 Revit-часть кнопки «Проверка орфографии» (Tools.panel/SpellCheck): сбор
-заметок, названий листов, штампов, типовых аннотаций и ручных таблиц.
+заметок, названий листов, видов и спецификаций, штампов, типовых аннотаций
+и ручных таблиц.
 
 Исправление пишется точечно: в FormattedText заметки заменяются только
 изменённые слова (spellcheck_core.replacement_spans), поэтому жирный /
@@ -15,7 +16,7 @@ from Autodesk.Revit.DB import (
     FilteredElementCollector, TextNote, TextRange, ElementId,
     WorksharingUtils, CheckoutStatus, ModelUpdatesStatus,
     FamilyInstance, ViewSheet, Viewport, BuiltInParameter, BuiltInCategory, StorageType,
-    ViewSchedule, ScheduleSheetInstance, SectionType
+    View, ViewSchedule, ScheduleSheetInstance, SectionType
 )
 from lowlife.i18n import tr
 from lowlife.params import param_to_text, set_param_text
@@ -50,6 +51,10 @@ class TextTarget(object):
             return tr(u"Текстовые заметки", u"Text notes")
         if self.kind == "sheet":
             return tr(u"Названия листов", u"Sheet names")
+        if self.kind == "view_name":
+            return tr(u"Названия видов", u"View names")
+        if self.kind == "schedule_name":
+            return tr(u"Названия спецификаций", u"Schedule names")
         if self.cell is not None:
             return tr(u"Ручная таблица: строка {}, столбец {}",
                       u"Manual table: row {}, column {}").format(self.cell[0] + 1, self.cell[1] + 1)
@@ -73,8 +78,19 @@ def sheet_scope_view_ids(doc, sheets):
     return ids
 
 
+def _view_name_targets(views, kind):
+    seen = set()
+    for view in views:
+        if view.Id in seen or view.IsTemplate:
+            continue
+        seen.add(view.Id)
+        p = view.get_Parameter(BuiltInParameter.VIEW_NAME)
+        if p is not None and core.has_letters(p.AsString()):
+            yield TextTarget(view, kind, p)
+
+
 def collect_targets(doc, scope, view=None, selected=None, kinds=None, sheets=None):
-    """Тексты документа: заметки, листы, штампы, типовые аннотации, ручные таблицы.
+    """Тексты документа: заметки, названия, штампы, аннотации и ручные таблицы.
 
     На листе проверяется его имя, а семейства/заметки — видимые на самом
     листе, без обхода размещённых видовых экранов. Тип проверяется один раз.
@@ -111,6 +127,21 @@ def collect_targets(doc, scope, view=None, selected=None, kinds=None, sheets=Non
             p = sheet.get_Parameter(BuiltInParameter.SHEET_NAME)
             if p is not None:
                 result.append(TextTarget(sheet, "sheet", p))
+    if "view_name" in kinds:
+        if scope == SCOPE_MODEL:
+            views = FilteredElementCollector(doc).OfClass(View)
+        elif scope == SCOPE_SHEETS or (scope == SCOPE_VIEW and isinstance(view, ViewSheet)):
+            views = (doc.GetElement(vid) for vid in sheet_scope_view_ids(
+                doc, sheets if scope == SCOPE_SHEETS else [view]))
+        elif scope == SCOPE_SELECTION:
+            views = (doc.GetElement(e.ViewId) if isinstance(e, Viewport) else e for e in selected)
+        else:
+            views = [view]
+        drawing_types = {"FloorPlan", "CeilingPlan", "EngineeringPlan", "AreaPlan",
+                         "Section", "Elevation", "Detail", "DraftingView", "Legend", "ThreeD"}
+        result.extend(_view_name_targets(
+            (v for v in views if isinstance(v, View) and not isinstance(v, (ViewSheet, ViewSchedule))
+             and str(v.ViewType) in drawing_types), "view_name"))
     for source, category in (("titleblock", BuiltInCategory.OST_TitleBlocks),
                              ("annotation", BuiltInCategory.OST_GenericAnnotation)):
         if source not in kinds:
@@ -144,7 +175,7 @@ def collect_targets(doc, scope, view=None, selected=None, kinds=None, sheets=Non
                     if p.StorageType == StorageType.String and not p.IsReadOnly:
                         if core.has_letters(p.AsString()):
                             result.append(TextTarget(owner, kind, p))
-    if "schedule" in kinds:
+    if kinds.intersection(("schedule", "schedule_name")):
         if scope == SCOPE_MODEL:
             schedules = schedule_excel.list_schedules(doc)
         else:
@@ -165,12 +196,15 @@ def collect_targets(doc, scope, view=None, selected=None, kinds=None, sheets=Non
                     if not sched.IsTemplate and not sched.IsTitleblockRevisionSchedule:
                         schedules.append(sched)
                         seen.add(sched.Id)
-        for sched in schedules:
-            first_col = sched.GetTableData().GetSectionData(SectionType.Header).FirstColumnNumber
-            for row, token, texts in schedule_excel.manual_header_rows(sched):
-                for j, text in enumerate(texts):
-                    if core.has_letters(text):
-                        result.append(TextTarget(sched, "schedule", cell=(row, first_col + j, j, token)))
+        if "schedule_name" in kinds:
+            result.extend(_view_name_targets(schedules, "schedule_name"))
+        if "schedule" in kinds:
+            for sched in schedules:
+                first_col = sched.GetTableData().GetSectionData(SectionType.Header).FirstColumnNumber
+                for row, token, texts in schedule_excel.manual_header_rows(sched):
+                    for j, text in enumerate(texts):
+                        if core.has_letters(text):
+                            result.append(TextTarget(sched, "schedule", cell=(row, first_col + j, j, token)))
     return result
 
 
