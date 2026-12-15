@@ -27,17 +27,18 @@ CATEGORIES = ('OST_Walls', 'OST_Doors', 'OST_Windows', 'OST_Ceilings',
 COLORS = {'added': (0, 155, 75), 'removed': (225, 40, 35), 'changed': (225, 128, 0)}
 
 
-def _capture(link, source, levels, categories):
+def _capture(link, source, levels, categories, selected_ids=None):
     model = link.GetLinkDocument()
     transform = link.GetTotalTransform()
-    rows = dict((uid, {}) for uid in levels)
+    selected_ids = sorted(levels if selected_ids is None else selected_ids)
+    rows = dict((uid, {}) for uid in selected_ids)
     types = {}
     for category in categories:
         bic = getattr(DB.BuiltInCategory, category)
         elements = DB.FilteredElementCollector(model).OfCategory(bic).WhereElementIsNotElementType()
         for el in elements:
             level = get_element_level(model, el)
-            if not level or level.UniqueId not in rows:
+            if not level or level.UniqueId not in levels:
                 continue
             box = _transform_bbox(el.get_BoundingBox(None), transform)
             if box is None:
@@ -55,8 +56,13 @@ def _capture(link, source, levels, categories):
                 row.update(number=el.Number, boundary=boundary_mm(el, transform),
                            area=round(el.Area * MM_IN_FOOT ** 2))
             rows[level.UniqueId][el.UniqueId] = row
+    level_z = dict((uid, xyz_mm(transform.OfPoint(DB.XYZ(0, 0, lv.ProjectElevation)))[2])
+                   for uid, lv in levels.items())
+    frame = [xyz_mm(transform.OfPoint(point)) for point in
+             (DB.XYZ.Zero, DB.XYZ.BasisX, DB.XYZ.BasisY, DB.XYZ.BasisZ)]
     return dict(level_names=dict((uid, safe_name(lv)) for uid, lv in levels.items()),
-                link_name=safe_name(link), schema=1, categories=sorted(categories), source=source, levels=sorted(levels), rows=rows,
+                level_z_mm=level_z, link_frame_mm=frame,
+                link_name=safe_name(link), schema=1, categories=sorted(categories), source=source, levels=selected_ids, rows=rows,
                 time=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
 
@@ -179,18 +185,29 @@ def _report(before, current, changes, views):
     labels = dict(added=tr(u"Добавлено", u"Added"), removed=tr(u"Удалено", u"Removed"),
                   changed=tr(u"Изменено", u"Changed"))
     out.print_md(u"**{} → {}**".format(before['time'], current['time']))
+    if 'link_frame_mm' in before and before['link_frame_mm'] != current['link_frame_mm']:
+        out.print_md(tr(u"Изменено положение связи АР.", u"The AR link placement changed."))
+    level_rows = []
+    for uid in core.level_differences(before, current):
+        level_rows.append([before['level_names'].get(uid, u"—"), before.get('level_z_mm', {}).get(uid, u"—"),
+                           current['level_names'].get(uid, u"—"), current['level_z_mm'].get(uid, u"—")])
+    if level_rows:
+        out.print_table(level_rows, title=tr(u"Изменения уровней АР", u"AR level changes"), columns=[
+            tr(u"Уровень ранее", u"Previous level"), tr(u"Отметка ранее, мм", u"Previous elevation, mm"),
+            tr(u"Уровень сейчас", u"Current level"), tr(u"Отметка сейчас, мм", u"Current elevation, mm")])
     out.print_md(tr(u"Зелёный — новое положение, красный — прежнее, оранжевый — изменение на месте.",
                     u"Green marks new positions, red previous positions, orange in-place changes."))
     out.print_md(tr(u"В скобках — центр рамки в плане и нижняя отметка, далее габариты XYZ в мм.",
                     u"Parentheses show plan centre and bottom elevation, followed by XYZ dimensions in mm."))
     for uid, items in changes.items():
-        view = views[uid]
+        view = views.get(uid)
+        name = view.Name if view else before['level_names'].get(uid, uid)
         rows = []
         for kind, a, b in items:
             obj = b or a
             rows.append([labels[kind], str(obj['id']), obj['category'],
                          _description(a), _description(b)])
-        out.print_table(rows, title=view.Name, columns=[
+        out.print_table(rows, title=name, columns=[
             tr(u"Изменение", u"Change"), u"ID", tr(u"Категория", u"Category"),
             tr(u"Было", u"Before"), tr(u"Стало", u"After")])
 
@@ -232,11 +249,11 @@ def run(doc, uidoc, compare):
     if compare:
         if (not before or before.get('source') != source or before.get('schema') != 1
                 or before.get('categories') != sorted(categories)
-                or not before.get('levels') or not set(before['levels']).issubset(by_id)):
+                or not before.get('levels')):
             forms.alert(tr(u"Нет совместимого снимка. Проверьте папку, связь, категории, рабочие наборы и уровни. Создайте снимок уровней АР.",
                            u"No compatible snapshot. Check folder, link, categories, worksets and levels. Create an AR level snapshot."))
             return
-        levels = dict((uid, by_id[uid]) for uid in before['levels'])
+        levels = dict((uid, by_id[uid]) for uid in before['levels'] if uid in by_id)
     else:
         selected = SelectFromList.show([safe_name(lv) for lv in available], multiselect=True,
                                        title=tr(u"Уровни связи АР", u"Linked AR levels"),
@@ -247,25 +264,35 @@ def run(doc, uidoc, compare):
     now = datetime.utcnow()
     path = os.path.join(folder, prefix + now.strftime('%Y%m%d%H%M%S') + ('%06d' % now.microsecond) + '.json')
     with forms.WarningBar(title=tr(u"Сбор данных АР…", u"Reading AR data…")):
-        current = _capture(link, source, levels, categories)
+        current = _capture(link, source, levels, categories, before['levels'] if before else None)
     changes = core.differences(before, current) if compare else {}
+    level_changes = core.level_differences(before, current) if compare else []
+    link_moved = bool(compare and 'link_frame_mm' in before
+                      and before['link_frame_mm'] != current['link_frame_mm'])
+    changed = bool(changes or level_changes or link_moved)
+    plannable = dict((uid, items) for uid, items in changes.items() if uid in levels)
     views = {}
-    if changes:
+    if plannable:
         message = tr(u"Изменений: {}. Создать планы ({}) и сохранить новый снимок?",
                      u"Changes: {}. Create plans ({}) and save the new snapshot?")
-        if not forms.alert(message.format(sum(map(len, changes.values())), len(changes)), yes=True, no=True):
+        if not forms.alert(message.format(sum(map(len, changes.values())), len(plannable)), yes=True, no=True):
             return
-        views = _plans(doc, link, levels, changes, now.strftime('%Y-%m-%d_%H-%M-%S'))
+        views = _plans(doc, link, levels, plannable, now.strftime('%Y-%m-%d_%H-%M-%S'))
         if not views:
             return
+    elif changed and not forms.alert(
+            tr(u"Сохранить новый снимок с изменениями АР?", u"Save the new snapshot with AR changes?"),
+            yes=True, no=True):
+        return
     if core.latest(folder, prefix) != previous or (previous and path <= previous) or not _write_file_atomically(path, current):
         forms.alert(tr(u"Новый снимок не сохранён. Проверьте доступ к папке и наличие более свежего снимка.",
                        u"Snapshot not saved. Check folder access and whether a newer snapshot exists."))
     else:
-        title = tr(u"Изменений нет.", u"No changes.") if compare and not changes else tr(u"Снимок сохранён.", u"Snapshot saved.")
+        title = tr(u"Изменений нет.", u"No changes.") if compare and not changed else tr(u"Снимок сохранён.", u"Snapshot saved.")
         forms.alert(u"{}\n{}\n{}".format(title, u", ".join(safe_name(lv) for lv in levels.values()), path))
-    if views:
+    if changed:
         _report(before, current, changes, views)
+    if views:
         plans = dict((view.Name, view) for view in views.values())
         name = SelectFromList.show(sorted(plans), title=tr(u"Открыть план изменений АР", u"Open AR change plan"))
         if name:

@@ -20,6 +20,16 @@ def differences(before, after):
     return dict(result)
 
 
+def level_differences(before, after):
+    """Compare names and host elevations. Old snapshots lack elevations."""
+    old_names, new_names = before['level_names'], after['level_names']
+    old_z = before.get('level_z_mm', {})
+    new_z = after.get('level_z_mm', {})
+    return [uid for uid in after['levels']
+            if old_names.get(uid) != new_names.get(uid)
+            or (uid in old_z and uid in new_z and old_z[uid] != new_z[uid])]
+
+
 def markers(change):
     """Emit distinct host-space boxes in mm, even for overlapping positions."""
     kind, old, new = change

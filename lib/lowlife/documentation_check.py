@@ -28,6 +28,7 @@ class Finding(object):
     def __init__(self, kit, number, sheet, target, rule, detail, view=None, linked=None,
                  expected=None, actual=None):
         self.kit, self.number, self.sheet = kit, number, sheet
+        self.check_id = None
         self.target, self.rule, self.detail = target, rule, detail
         self.view, self.linked = view, linked
         self.expected, self.actual = expected, actual
@@ -117,6 +118,8 @@ def register_findings(rows, register):
             else:
                 findings.append(Finding(kit, u"", None, None, label, u"{} × {}".format(count, name),
                                         expected=name))
+    for finding in findings:
+        finding.check_id = "register"
     return findings
 
 
@@ -455,6 +458,7 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
     findings = []
 
     def record(check_key, finding):
+        finding.check_id = check_key
         findings.append(finding)
         if findings_by_check is not None:
             findings_by_check.setdefault(check_key, []).append(finding)

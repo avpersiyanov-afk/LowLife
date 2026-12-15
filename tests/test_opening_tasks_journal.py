@@ -84,6 +84,18 @@ def test_queue_preserves_each_release_and_reissue_without_tokens():
     assert items[0]['id']!=items[1]['id']
 
 
+def test_queue_preserves_a_return_to_an_earlier_pending_snapshot():
+    first = j.snapshot(registry(), 'P', 'KR', 'kr', 'A')
+    second = dict(first, model_title='B')
+    items = j.enqueue(j.enqueue(j.enqueue([], first), second), first)
+    assert len(items) == 3
+    assert j.enqueue(items, first) == items
+    assert len({item['payload'] for item in items}) == 3
+    repeated = c.loads(items[-1]['payload'])
+    assert repeated.pop('publication_id') == items[-1]['id']
+    assert repeated == first
+
+
 def test_failed_revision_blocks_later_revisions_but_not_other_models():
     data=j.snapshot(registry(),'P','VIS','vis','Name')
     items=j.enqueue([],data)
@@ -300,6 +312,13 @@ def test_status_counts_only_the_exact_local_scope(local_queue, monkeypatch):
     assert j.queue_status('Объект', 'VIS', 'model') == (2, 0)
     assert j.queue_status('Объект', 'AR', 'model') == (0, 0)
     assert open(store.path(), 'rb').read() == before
+
+
+def test_queue_and_delivery_use_distinct_named_mutexes():
+    queue = j.QueueLock(j._QUEUE_LOCK)
+    delivery = j.QueueLock(j._SEND_LOCK)
+    assert queue.cross_process and delivery.cross_process
+    assert queue.key != delivery.key
 
 
 @pytest.mark.parametrize('bad_queue', ['', '{', '{}', '[]', '{"items":null}', '{"items":[{}]}'])

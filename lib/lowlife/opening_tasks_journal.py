@@ -13,15 +13,19 @@ except NameError:
 import copy
 import os
 import re
+from functools import partial
+
+from lowlife.cloud_io import Transport, AppDomainLock
 from lowlife import opening_tasks_core as core
 from lowlife.i18n import tr
 from lowlife.opening_tasks_manifest import canonical_discipline, INSTALL_DISCIPLINES
-from lowlife.cloud_io import Transport, AppDomainLock as QueueLock
 
 TRANSPORT=Transport()
 
 CONFIG_FILE = 'LowLifeOpeningJournal_connections.json'
 _QUEUE_LOCK = 'lowlife_opening_journal_queue'
+_SEND_LOCK = 'lowlife_opening_journal_delivery'
+QueueLock = partial(AppDomainLock, cross_process=True)
 _QUEUE_ERRORS_PREFIX = 'lowlife_opening_journal_enqueue_errors:'
 
 
@@ -198,11 +202,20 @@ def _read_queue(store):
 
 def enqueue(items, data):
     """Keep every changed snapshot in order, without credentials."""
-    payload=core.dumps(data)
-    scope=dict(project=data['project'],role=data['role'],model=data['model'])
-    if any(item['scope']==scope and item['payload']==payload for item in items):
-        return list(items)
-    return list(items)+[dict(id=core.guid(),scope=scope,payload=payload)]
+    payload = core.dumps(data)
+    scope = dict(project=data['project'], role=data['role'], model=data['model'])
+    previous = [item['payload'] for item in items if item['scope'] == scope]
+    if previous:
+        latest = core.loads(previous[-1])
+        latest.pop('publication_id', None)
+        if core.dumps(latest) == payload:
+            return list(items)
+    item_id = core.guid()
+    if payload in previous:
+        # A -> B -> A in one backlog contains two distinct publications of A.
+        # The server hashes the payload, so retries of the second A need their own hash.
+        payload = core.dumps(dict(data, publication_id=item_id))
+    return list(items) + [dict(id=item_id, scope=scope, payload=payload)]
 
 
 def deliver(items, send):
@@ -358,7 +371,9 @@ def retry_pending(window=None):
                 connection=load_connection(scope['project'],scope['role'],scope['model'])
                 status=request(connection,'status',scope)
                 request(connection,'publish',dict(scope,base_version=status['version'],payload=item['payload']))
-            drain_pending(queue_store(),send,lambda:QueueLock(_QUEUE_LOCK))
+            # Serialize senders separately. Enqueue and status never wait for Google.
+            with QueueLock(_SEND_LOCK):
+                drain_pending(queue_store(),send,lambda:QueueLock(_QUEUE_LOCK))
         except Exception:
             pass
         finally:

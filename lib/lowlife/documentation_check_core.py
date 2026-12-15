@@ -10,6 +10,7 @@ from collections import Counter, defaultdict, namedtuple
 import re
 
 from lowlife.i18n import N_, tr
+from lowlife.element_ids import id_value
 from lowlife.link_datums_core import natural_key
 
 
@@ -45,6 +46,15 @@ def device_match_key(kit, value):
     kit = (kit or u"").strip()
     value = (value or u"").strip()
     return (kit, value) if kit and value else None
+
+
+def finding_export_row(finding):
+    """Keep the original check key and IDs, independent of UI localization."""
+    # Excel rounds numbers past 15 significant digits. Preserve IDs as text.
+    sheet_id = str(id_value(finding.sheet.Id)) if finding.sheet is not None else None
+    target_id = str(id_value(finding.target.Id)) if finding.target is not None else None
+    return [finding.check_id, finding.kit, finding.number, finding.rule,
+            sheet_id, target_id, finding.detail]
 
 
 RULE_SCOPE_LABELS = (

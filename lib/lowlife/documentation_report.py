@@ -14,7 +14,7 @@ from lowlife.i18n import tr
 
 
 Row = namedtuple("Row", "key criterion system kit number sheet view level source link_id element_id "
-                        "family type_name expected actual rule detail comment")
+                        "family type_name expected actual rule detail sheet_id comment")
 Location = namedtuple("Location", "sheet view target linked can_3d")
 _SYSTEMS = {"SPA": u"СПА", "SPS": u"СПС", "SOUE": u"СОУЭ", "SKS": u"СКС",
             "SKUD": u"СКУД", "SOT": u"СОТ", "SOTS": u"СОТС", "KNS": u"КНС"}
@@ -49,7 +49,7 @@ def columns():
         tr(u"ID связи", u"Link ID"), tr(u"ID элемента", u"Element ID"), tr(u"Семейство", u"Family"),
         tr(u"Тип", u"Type"), tr(u"Ожидается", u"Expected"), tr(u"Фактически", u"Actual"),
         tr(u"Замечание", u"Finding"), tr(u"Описание", u"Details"),
-        tr(u"Комментарий проектировщика", u"Designer comment"),
+        tr(u"ID листа", u"Sheet ID"), tr(u"Комментарий проектировщика", u"Designer comment"),
     ]
 
 
@@ -81,7 +81,7 @@ def tables(model, sheet_count, checks, rows, status):
     for name, items in groups.items():
         count = Formula(u"COUNTIF('{}'!C:C,A{})".format(all_title, len(summary) + 1), len(items))
         summary.append([name, len(keys[name]), count, len(keys[name].intersection(status)), model, sheet_count])
-    widths = [19, 47, 15, 36, 12, 38, 40, 23, 45, 16, 17, 38, 40, 32, 32, 36, 62, 40]
+    widths = [19, 47, 15, 36, 12, 38, 40, 23, 45, 16, 17, 38, 40, 32, 32, 36, 62, 22, 40]
     header = columns()
     sheets = [(tr(u"Сводка", u"Summary"), summary, [26, 16, 17, 24, 53, 24]),
               (all_title, [header] + list(rows), widths)]
@@ -95,6 +95,7 @@ def snapshot(doc, checks, findings, settings):
     """Resolve all Revit metadata inside the command, before opening a modeless window."""
     from Autodesk.Revit.DB import View, ViewSheet, Viewport, ScheduleSheetInstance
     from lowlife import linked_elements
+    from lowlife.documentation_check_core import finding_export_row
     from lowlife.equipment_tags import id_int
     from lowlife.json_snapshot_common import safe_name
     from lowlife.loi_check import element_info, read_param
@@ -105,6 +106,7 @@ def snapshot(doc, checks, findings, settings):
     for check in checks:
         title = criterion(check)
         for f in findings.get(check.key, ()):
+            key, _, number, rule, sheet_id, target_id, detail = finding_export_row(f)
             target = f.target
             el = f.linked if f.linked is not None else target
             view = f.view
@@ -122,8 +124,8 @@ def snapshot(doc, checks, findings, settings):
             if el is not None:
                 link = target if f.linked is not None else None
                 if link is not None:
-                    link_id = unicode(id_int(link.Id))
-                eid = unicode(id_int(el.Id))
+                    link_id = unicode(target_id)
+                eid = unicode(id_int(el.Id) if link is not None else target_id)
                 source = safe_name(link) if link is not None else doc.Title
                 pair = (link_id, eid)
                 if pair not in metadata:
@@ -140,9 +142,9 @@ def snapshot(doc, checks, findings, settings):
             kit = f.kit or kit
             expected = f.expected if f.expected is not None else title
             actual = f.actual if f.actual is not None else f.rule
-            rows.append(Row(check.key, title, system_name(check.key, kit), kit, f.number,
+            rows.append(Row(key or check.key, title, system_name(check.key, kit), kit, number,
                             safe_name(f.sheet), safe_name(view), level, source, link_id, eid, family, kind,
-                            unicode(expected), unicode(actual), f.rule, f.detail, u""))
+                            unicode(expected), unicode(actual), rule, detail, sheet_id or u"", u""))
             locations.append(Location(f.sheet.UniqueId if f.sheet else None,
                                       view.UniqueId if view else None,
                                       target.UniqueId if target else None,
