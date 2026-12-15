@@ -226,7 +226,7 @@ class RoomStats(object):
             self.label, self.total, self.in_frame, self.on_level, self.method)
 
 
-def collect_fragment_rooms(doc, view, params=None):
+def collect_fragment_rooms(doc, view, params=None, allow_uncropped=False, source_filter=None):
     """
     params — имена параметров (room_explication_settings.room_params).
     Помещения фрагмента по источникам: {подпись источника: [dict помещения]}
@@ -236,9 +236,11 @@ def collect_fragment_rooms(doc, view, params=None):
     В рамке — точка размещения внутри рамки подрезки (только X/Y вида).
     На этом этаже — помещение показано на плане (_visible_room_ids); если
     Revit этого не сказал — точка в секущем диапазоне плана (_z_range).
+    Для аудита allow_uncropped убирает ограничение подрезкой у целого плана,
+    а source_filter ограничивает источники до обхода помещений.
     """
     params = params or {}
-    to_view, rect = _crop_frame(view)
+    to_view, rect = (_crop_frame(view) if view.CropBoxActive or not allow_uncropped else (None, None))
     lo, hi = _z_range(doc, view)
 
     sources = [(u"Эта модель", doc, None, None)]
@@ -256,6 +258,8 @@ def collect_fragment_rooms(doc, view, params=None):
     skipped = 0
     stats = []
     for label, source_doc, transform, link in sources:
+        if source_filter is not None and not source_filter(label):
+            continue
         st = RoomStats(label)
         stats.append(st)
         visible = _visible_room_ids(doc, view, link)
@@ -269,9 +273,10 @@ def collect_fragment_rooms(doc, view, params=None):
                 continue
             if transform is not None:
                 pt = transform.OfPoint(pt)
-            local = to_view.OfPoint(pt)
-            if not core.in_rect(local.X, local.Y, rect):
-                continue
+            if rect is not None:
+                local = to_view.OfPoint(pt)
+                if not core.in_rect(local.X, local.Y, rect):
+                    continue
             st.in_frame += 1
             if visible is not None:
                 if str(room.Id) not in visible:

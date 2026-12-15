@@ -9,10 +9,8 @@ from System.Collections.Generic import List
 from Autodesk.Revit.DB import (BooleanOperationsUtils, BooleanOperationsType,
     BoundingBoxIntersectsFilter, BuiltInCategory, CurveLoop, ElementId,
     FilteredElementCollector, GeometryCreationUtilities, Line, Options, XYZ, FamilyInstance)
-from pyrevit import forms, script
 from lowlife.i18n import tr
-from lowlife import opening_tasks_revit as api, tray_boxes as boxes, select_list
-from lowlife.route_preview import zoom_to_fit_points
+from lowlife import opening_tasks_revit as api, tray_boxes as boxes
 
 
 def envelope_solid(g):
@@ -28,6 +26,16 @@ def envelope_solid(g):
     for i in range(4):
         loop.Append(Line.CreateBound(points[i],points[(i+1)%4]))
     return GeometryCreationUtilities.CreateExtrusionGeometry(List[CurveLoop]([loop]),XYZ.BasisZ,h)
+
+
+def overlaps_volume(first, second, minimum_volume=0.0):
+    """Positive solid intersection in a common coordinate system, in cubic feet."""
+    intersection = BooleanOperationsUtils.ExecuteBooleanOperation(
+        first, second, BooleanOperationsType.Intersect)
+    try:
+        return intersection.Volume > minimum_volume
+    finally:
+        intersection.Dispose()
 
 
 def check(doc, elements):
@@ -57,15 +65,9 @@ def check(doc, elements):
                 if not solids[key]:
                     raise ValueError(tr(u'Не удалось получить тело соседней стены: {}.',u'Cannot obtain solid geometry for neighboring wall: {}.').format(wall.UniqueId))
                 for solid in solids[key]:
-                    intersection=None
-                    try:
-                        intersection=BooleanOperationsUtils.ExecuteBooleanOperation(body,solid,BooleanOperationsType.Intersect)
-                        if intersection.Volume>boxes.ft(1.0)**3:
-                            walls.append(wall)
-                            break
-                    finally:
-                        if intersection is not None:
-                            intersection.Dispose()
+                    if overlaps_volume(body, solid, boxes.ft(1.0)**3):
+                        walls.append(wall)
+                        break
             if walls:
                 matches.append((inst,link,walls))
         except Exception as ex:
@@ -77,6 +79,9 @@ def check(doc, elements):
 
 
 def run(uidoc):
+    from pyrevit import forms, script
+    from lowlife import select_list
+    from lowlife.route_preview import zoom_to_fit_points
     doc=uidoc.Document
     elements=list(FilteredElementCollector(doc).OfClass(FamilyInstance))
     with forms.ProgressBar(title=tr(u'Проверка соседних стен',u'Checking neighboring walls')):

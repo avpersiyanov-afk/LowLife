@@ -288,6 +288,16 @@ def _calc_cell_texts(doc, sched, els, names, calc_flags):
     return out
 
 
+def rendered_rows(sched, section_type):
+    """Displayed cells in a schedule section, including read-only sections."""
+    section = sched.GetTableData().GetSectionData(section_type)
+    if not section.NumberOfRows or not section.NumberOfColumns:
+        return
+    for row in range(section.FirstRowNumber, section.LastRowNumber + 1):
+        yield [sched.GetCellText(section_type, row, column)
+               for column in range(section.FirstColumnNumber, section.LastColumnNumber + 1)]
+
+
 def manual_header_rows(sched):
     """(row, snapshot token, texts) for multi-row manual headers; no model scan."""
     header = sched.GetTableData().GetSectionData(SectionType.Header)

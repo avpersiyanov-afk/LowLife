@@ -80,6 +80,8 @@ except email_ai.AIError as ex:
 # --- 1. Источники текста и область
 sources = [(tr(u"Текстовые заметки", u"Text notes"), "note"),
            (tr(u"Названия листов", u"Sheet names"), "sheet"),
+           (tr(u"Названия видов", u"View names"), "view_name"),
+           (tr(u"Названия спецификаций", u"Schedule names"), "schedule_name"),
            (tr(u"Штампы", u"Title blocks"), "titleblock"),
            (tr(u"Типовые аннотации", u"Generic annotations"), "annotation"),
            (tr(u"Ручные спецификации", u"Manual schedules"), "schedule")]

@@ -6,7 +6,7 @@
 XML внутри. Пишем строки как inlineStr, читаем и inlineStr, и обычные
 sharedStrings (так Excel пересохраняет файл после правки).
 
-Ограничения намеренные: один лист, без стилей/форматов/формул. Значения
+Запись одной таблицы или многостраничного отчёта. Значения
 ячеек на чтении возвращаются как unicode или None. Этого хватает для
 сценария «выгрузил параметры — поправил в Excel — загрузил обратно».
 """
@@ -28,22 +28,27 @@ except NameError:  # Python 3
 
 
 import re
+from collections import namedtuple
 
-import clr
-clr.AddReference("System.IO.Compression")
-try:
-    clr.AddReference("System.IO.Compression.FileSystem")
-except Exception:
-    pass
-try:
-    clr.AddReference("System.Xml")
-except Exception:
-    pass
+# Only the caller can explicitly create a formula when literal_text is set.
+Formula = namedtuple("Formula", "expression cached")
 
-from System.IO import FileStream, FileMode, FileAccess, StreamReader, StringReader
-from System.IO.Compression import ZipArchive, ZipArchiveMode
-from System.Text import Encoding
-from System.Xml import XmlReader, XmlReaderSettings, XmlNodeType
+try:
+    import clr
+except ImportError:
+    clr = None  # Standalone Python can write reports without Revit.
+
+if clr is not None:
+    clr.AddReference("System.IO.Compression")
+    for assembly in ("System.IO.Compression.FileSystem", "System.Xml"):
+        try:
+            clr.AddReference(assembly)
+        except Exception:
+            pass
+    from System.IO import FileStream, FileMode, FileAccess, StreamReader, StringReader
+    from System.IO.Compression import ZipArchive, ZipArchiveMode
+    from System.Text import Encoding
+    from System.Xml import XmlReader, XmlReaderSettings, XmlNodeType
 
 
 _CT = (
@@ -52,7 +57,7 @@ _CT = (
     u'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     u'<Default Extension="xml" ContentType="application/xml"/>'
     u'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-    u'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+    u'{parts}'
     u'</Types>'
 )
 
@@ -67,14 +72,14 @@ _WB = (
     u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     u'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
     u'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-    u'<sheets><sheet name="{name}" sheetId="1" r:id="rId1"/></sheets>'
+    u'<sheets>{sheets}</sheets>'
     u'<calcPr calcId="0" fullCalcOnLoad="1"/></workbook>'
 )
 
 _WB_RELS = (
     u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     u'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-    u'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+    u'{relationships}'
     u'</Relationships>'
 )
 
@@ -131,11 +136,14 @@ def _as_number(s):
     return t
 
 
-def _sheet_xml(rows, col_widths=None, literal_text=False):
+def _sheet_xml(rows, col_widths=None, literal_text=False, report=False):
     out = [
         u'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
         u'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
     ]
+    if report:
+        out.append(u'<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" '
+                   u'activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>')
     if col_widths:
         cols = []
         for i, w in enumerate(col_widths):
@@ -152,18 +160,26 @@ def _sheet_xml(rows, col_widths=None, literal_text=False):
             out.append(u'<cols>' + u"".join(cols) + u'</cols>')
     out.append(u'<sheetData>')
     for ri, row in enumerate(rows):
-        out.append(u'<row r="%d">' % (ri + 1))
+        height = u' ht="32" customHeight="1"' if report and not ri else u""
+        out.append(u'<row r="%d"%s>' % (ri + 1, height))
+        style = (u' s="1"' if not ri else u' s="%d"' % (2 + ri % 2)) if report else u""
         for ci, val in enumerate(row):
             if val is None or val == u"":
                 continue
             ref = u"%s%d" % (_col_letter(ci), ri + 1)
+            if isinstance(val, Formula):
+                out.append(u'<c r="%s"%s><f>%s</f><v>%d</v></c>' %
+                           (ref, style, _esc(val.expression), val.cached))
+                continue
             if isinstance(val, bool):
                 val = u"1" if val else u"0"
             if isinstance(val, (int, long, float)):
-                out.append(u'<c r="%s"><v>%s</v></c>' % (ref, unicode(val)))
+                out.append(u'<c r="%s"%s><v>%s</v></c>' % (ref, style, unicode(val)))
                 continue
 
             sval = unicode(val)
+            if report:
+                sval = re.sub(u"[\x00-\x08\x0b\x0c\x0e-\x1f]", u"", sval)[:32767]
             if not literal_text and len(sval) > 1 and sval[0] == u"=":
                 # формула — пишем как <f>, Excel пересчитает при открытии
                 out.append(u'<c r="%s"><f>%s</f></c>' % (ref, _esc(sval[1:])))
@@ -174,11 +190,14 @@ def _sheet_xml(rows, col_widths=None, literal_text=False):
                 out.append(u'<c r="%s"><v>%s</v></c>' % (ref, num))
             else:
                 out.append(
-                    u'<c r="%s" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>'
-                    % (ref, _esc(sval))
+                    u'<c r="%s"%s t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>'
+                    % (ref, style, _esc(sval))
                 )
         out.append(u'</row>')
-    out.append(u'</sheetData></worksheet>')
+    out.append(u'</sheetData>')
+    if report and rows and rows[0]:
+        out.append(u'<autoFilter ref="A1:%s%d"/>' % (_col_letter(len(rows[0])-1), len(rows)))
+    out.append(u'</worksheet>')
     return u"".join(out)
 
 
@@ -189,13 +208,62 @@ def write_xlsx(path, rows, sheet_name=u"Лист1", col_widths=None, literal_tex
     столбца), по одному значению на столбец; None/0 — ширина по умолчанию.
     literal_text — сохранять строки как текст, даже если они похожи на числа или формулы.
     """
-    parts = [
-        (u"[Content_Types].xml", _CT),
-        (u"_rels/.rels", _RELS),
-        (u"xl/workbook.xml", _WB.format(name=_esc(sheet_name[:31]))),
-        (u"xl/_rels/workbook.xml.rels", _WB_RELS),
-        (u"xl/worksheets/sheet1.xml", _sheet_xml(rows, col_widths, literal_text)),
-    ]
+    write_workbook(path, [(sheet_name, rows, col_widths)], literal_text=literal_text, report=False)
+
+
+_STYLES = u"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="2"><font><sz val="10"/><name val="Arial"/></font>
+<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>
+<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF174960"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFECF4F7"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf fontId="1" fillId="2" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
+<xf fontId="0" fillId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
+<xf fontId="0" fillId="3" xfId="0" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
+
+
+def _workbook_parts(sheets, literal_text, report):
+    parts, names, relationships = [], [], []
+    seen = set()
+    for index, (title, rows, widths) in enumerate(sheets, 1):
+        label = re.sub(r'[\\/:?*\[\]]', u' ', title).strip(u" '")[:31].rstrip(u"'") or u"Sheet"
+        name, suffix = label, 1
+        while name.lower() in seen:
+            suffix += 1
+            tag = u" (%d)" % suffix
+            name = label[:31-len(tag)] + tag
+        seen.add(name.lower())
+        parts.append(u'<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' % index)
+        names.append(u'<sheet name="%s" sheetId="%d" r:id="rId%d"/>' % (_esc(name), index, index))
+        relationships.append(u'<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet%d.xml"/>' % (index, index))
+        yield u"xl/worksheets/sheet%d.xml" % index, _sheet_xml(rows, widths, literal_text, report)
+    if report:
+        parts.append(u'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>')
+        relationships.append(u'<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>')
+        yield u"xl/styles.xml", _STYLES
+    yield u"[Content_Types].xml", _CT.format(parts=u"".join(parts))
+    yield u"_rels/.rels", _RELS
+    yield u"xl/workbook.xml", _WB.format(sheets=u"".join(names))
+    yield u"xl/_rels/workbook.xml.rels", _WB_RELS.format(relationships=u"".join(relationships))
+
+
+def write_workbook(path, sheets, literal_text=True, report=True):
+    """Write (title, rows, widths) tables with optional frozen filter headers."""
+    sheets = list(sheets)
+    if not sheets:
+        raise ValueError("Empty workbook")
+    parts = _workbook_parts(sheets, literal_text, report)
+    if clr is None:
+        import zipfile
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, text in parts:
+                archive.writestr(name, text.encode("utf-8"))
+        return
     fs = FileStream(path, FileMode.Create)
     try:
         zf = ZipArchive(fs, ZipArchiveMode.Create)
@@ -232,7 +300,7 @@ def _read_entry(zf, name):
 _TEXT_NODES = (
     XmlNodeType.Text, XmlNodeType.CDATA,
     XmlNodeType.SignificantWhitespace, XmlNodeType.Whitespace,
-)
+) if clr is not None else ()
 
 
 def _reader(xml):

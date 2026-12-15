@@ -1,14 +1,18 @@
 title: "Проверка\nдокументации"
 title_en: "Documentation\ncheck"
 tooltip: >-
-  Проверяет номера листов, размещение видов в пределах рамки, наличие видов, легенд, экспликаций,
-  марки помещений и сопоставляет узлы схемы с устройствами по комплекту и выбранному параметру.
+  Проверяет номера листов, границы рамки, пересечения габаритов и фактические наложения графики, наличие видов, легенд и марок помещений.
+  Сверяет экспликации с планом и сопоставляет узлы схемы с устройствами по комплекту и выбранному параметру.
   Выгружает реестр листов в Excel и сравнивает модель с выбранным реестром.
+  В результатах доступны фильтры, переход к элементу или листу и выгрузка замечаний в Excel.
   Перед запуском можно выбрать проверки и добавить собственные правила для листов и видов.
   Shift+клик открывает настройки.
 tooltip_en: >-
-  Checks sheet numbers, frame bounds, required views, legends, room schedules, room tags,
-  and matches schematic nodes to model devices by set and a selected parameter.
+  Checks sheet numbers, frame bounds, bounds and graphics overlaps, required views, legends and room tags.
+  Compares room schedules with plans and matches schematic nodes to model devices by set and a selected parameter.
   Exports the sheet register to Excel and compares the model with a selected register.
+  Filter results, locate elements, open sheets and export findings to Excel.
   Choose checks before running and add custom rules for sheets and placed views.
   Shift+click opens settings.
+engine:
+  persistent: true

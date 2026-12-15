@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Общие хелперы работы с выделением элементов в Revit UI."""
 
-from pyrevit import forms
 from lowlife.i18n import N_, tr
 
 from Autodesk.Revit.DB import (
@@ -18,6 +17,7 @@ def get_single_selection(
     multiple_message=N_(u"Выберите только один элемент.")
 ):
     """Возвращает единственный выбранный элемент либо останавливает скрипт."""
+    from pyrevit import forms
     selected_ids = uidoc.Selection.GetElementIds()
 
     if not selected_ids:
@@ -289,6 +289,7 @@ def pick_elements_by_categories(
     категориям — один проход по уже picked-элементам (их всегда на
     порядки меньше кандидатов под рамкой).
     """
+    from pyrevit import forms
     try:
         refs = uidoc.Selection.PickObjects(ObjectType.Element, tr(prompt))
     except OperationCanceledException:
@@ -347,6 +348,7 @@ def pick_model_elements(
     скрипт (forms.alert exitscript) при отмене (Esc) или пустом выборе.
     Возвращает список Element.
     """
+    from pyrevit import forms
     try:
         refs = uidoc.Selection.PickObjects(
             ObjectType.Element, ModelElementSelectionFilter(), tr(prompt)

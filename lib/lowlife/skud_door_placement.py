@@ -279,6 +279,24 @@ def _wall_half_width(door):
     return 0.0
 
 
+def door_side_rooms(doc, door):
+    """Rooms immediately behind and in front of a door, in source coordinates."""
+    origin = _door_point(door)
+    facing = _horizontal_unit(door.FacingOrientation) if origin is not None else None
+    if facing is None:
+        return {}
+    reach = _wall_half_width(door) + ROOM_PROBE_MM * MM_TO_FT
+    lift = XYZ(0, 0, ROOM_PROBE_HEIGHT_MM * MM_TO_FT)
+    side_rooms = {}
+    for sign in (1, -1):
+        probe = origin + facing * (reach * sign) + lift
+        try:
+            side_rooms[sign] = doc.GetRoomAtPoint(probe)
+        except Exception:
+            side_rooms[sign] = None
+    return side_rooms
+
+
 def collect_rooms_with_doors(doc, view):
     """
     Помещения активного вида (текущая модель + видимые связи) с их
@@ -306,19 +324,9 @@ def collect_rooms_with_doors(doc, view):
         for door in doors:
             if not isinstance(door, FamilyInstance):
                 continue
-            origin = _door_point(door)
-            facing = _horizontal_unit(door.FacingOrientation) if origin is not None else None
-            if facing is None:
+            side_rooms = door_side_rooms(source.doc, door)
+            if not side_rooms:
                 continue
-            reach = _wall_half_width(door) + ROOM_PROBE_MM * MM_TO_FT
-            lift = XYZ(0, 0, ROOM_PROBE_HEIGHT_MM * MM_TO_FT)
-            side_rooms = {}
-            for sign in (1, -1):
-                probe = origin + facing * (reach * sign) + lift
-                try:
-                    side_rooms[sign] = source.doc.GetRoomAtPoint(probe)
-                except:
-                    side_rooms[sign] = None
             for sign in (1, -1):
                 room = side_rooms[sign]
                 if room is None:

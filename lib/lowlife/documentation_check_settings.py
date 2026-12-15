@@ -4,7 +4,7 @@
 from lowlife import documentation_check_core as core
 from lowlife.i18n import N_, tr
 from lowlife.param_autocomplete import SINGLE
-from lowlife.settings_core import ChoiceField, TextField, TextSettings
+from lowlife.settings_core import ChoiceField, NumberField, TextField, TextSettings
 
 
 SETTINGS_FILE = "LowLifeDocumentationCheck_settings.json"
@@ -19,8 +19,12 @@ SETTINGS = TextSettings(
                   required=True),
         TextField("kit_filter", N_(u"Листы"), N_(u"Фрагмент шифра комплекта"),
                   hint=N_(u"Пустое поле включает все комплекты с заполненным шифром.")),
+        TextField("release_kit_prefixes", N_(u"Листы"), N_(u"Префиксы выпускаемых комплектов через точку с запятой")),
+        TextField("kr_exclusions", N_(u"Реестр проверок"), N_(u"КР — исключаемые фрагменты имён семейств и типов через запятую")),
         TextField("titleblock_token", N_(u"Листы"), N_(u"Фрагмент имени семейства рамки"),
                   default=u"Основная надпись", required=True),
+        NumberField("overlap_tolerance_mm", N_(u"Листы"), N_(u"Допуск наложения на листе, мм"),
+                    default=2.0, minimum=0.0),
         TextField("view_prefix", N_(u"Листы"), N_(u"Префикс обязательного вида"),
                   default=u"60_", required=True),
         TextField("legend_token", N_(u"Листы"), N_(u"Фрагмент имени легенды"), required=True),
@@ -31,12 +35,33 @@ SETTINGS = TextSettings(
         TextField("skip_sheet_names", N_(u"Листы"), N_(u"Исключаемые имена листов"),
                   hint=N_(u"Укажите фрагменты имён через запятую."),
                   default=u"Обложка, Титульный лист"),
+        TextField("explication_floor_param", N_(u"Экспликация"), N_(u"Параметр номера этажа"),
+                  hint=N_(u"Параметр плана или уровня. Пустое поле включает поиск номера в имени уровня, плана или листа.")),
+        NumberField("explication_area_tolerance", N_(u"Экспликация"), N_(u"Допуск площади помещения, м²"),
+                    default=0.01, minimum=0.0),
+        TextField("explication_source_filter", N_(u"Экспликация"), N_(u"Фрагменты имён источников помещений"),
+                  hint=N_(u"Укажите через запятую. Пустое поле включает все доступные источники по плану.")),
         TextField("audit_device_match_param", N_(u"Схема"), N_(u"Параметр сопоставления устройств"),
                   hint=N_(u"Выберите общий параметр моделируемого устройства и узла схемы. Совпасть должны его значение и значение параметра комплекта.")),
         TextField("audit_node_family_token", N_(u"Схема"), N_(u"Фрагмент имени семейства узла"),
                   hint=N_(u"Без маски проверяются видовые семейства с параметром сопоставления. Маска также позволяет заметить отсутствие параметра у нужного семейства.")),
         TextField("audit_comparison_params", N_(u"Схема"), N_(u"Сравниваемые параметры"),
                   hint=N_(u"Необязательные параметры через запятую для сверки однозначно сопоставленных пар.")),
+        TextField("designation_param", N_(u"Реестр проверок"), N_(u"Параметр обозначения оборудования")),
+        TextField("room_type_param_name", N_(u"Реестр проверок"), N_(u"Параметр назначения помещения")),
+        TextField("audit_lot_number_param", N_(u"Реестр проверок"), N_(u"Параметр номера лота")),
+        TextField("audit_function_param", N_(u"Реестр проверок"), N_(u"Функциональное назначение помещения")),
+        TextField("audit_alarm_tokens", N_(u"Реестр проверок"), N_(u"Оповещатели лота, фрагменты имени семейства")),
+        TextField("audit_access_tokens", N_(u"Реестр проверок"), N_(u"СКУД, фрагменты имени семейства")),
+        TextField("audit_outlet_tokens", N_(u"Реестр проверок"), N_(u"Розетки СКС, фрагменты имени семейства")),
+        TextField("audit_cabinet_device_token", N_(u"Реестр проверок"), N_(u"Фрагмент имени типа устройства у ШПК")),
+        TextField("audit_flow_device_token", N_(u"Реестр проверок"), N_(u"Фрагмент имени типа устройства у СПЖ")),
+        TextField("audit_valve_device_token", N_(u"Реестр проверок"), N_(u"Фрагмент имени типа устройства у задвижки")),
+        TextField("audit_ss_assignment_param", N_(u"Реестр проверок"), N_(u"Флажок задания для СС")),
+        TextField("audit_spa_assignment_param", N_(u"Реестр проверок"), N_(u"Флажок задания для СПА")),
+        TextField("audit_damper_token", N_(u"Реестр проверок"), N_(u"Фрагмент имени типа клапана ОВ")),
+        TextField("device_address_param", N_(u"Реестр проверок"), N_(u"Параметр адреса устройства")),
+        NumberField("audit_distance_mm", N_(u"Реестр проверок"), N_(u"Допуск в плане на одном этаже, мм"), default=500.0, minimum=0.01),
     ], width=760, height=680,
 )
 

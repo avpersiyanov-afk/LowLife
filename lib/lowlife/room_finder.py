@@ -308,7 +308,7 @@ def level_mismatch_hint(record, view, number_display=None):
     )
 
 
-def zoom_to_bbox(uidoc, view, bbox, pad_ratio=0.35, min_pad_ft=3.0):
+def zoom_to_bbox(uidoc, view, bbox, pad_ratio=0.35, min_pad_ft=3.0, frame=None):
     """
     Аспект-корректный зум активного вида на bbox (та же идея, что
     ZoomToElement.zoom_center_on_points: прямоугольник помещения обычно
@@ -319,7 +319,13 @@ def zoom_to_bbox(uidoc, view, bbox, pad_ratio=0.35, min_pad_ft=3.0):
     if bbox is None:
         return False
 
-    min_pt, max_pt = bbox
+    if frame is not None:
+        # A section or axonometric view needs extents in view coordinates.
+        left, bottom, right, top = frame.rect_of_points(bbox)
+        depth = frame.depth(bbox[0])
+        min_pt, max_pt = XYZ(left, bottom, depth), XYZ(right, top, depth)
+    else:
+        min_pt, max_pt = bbox
 
     uiview = None
     for uv in uidoc.GetOpenUIViews():
@@ -353,10 +359,11 @@ def zoom_to_bbox(uidoc, view, bbox, pad_ratio=0.35, min_pad_ft=3.0):
         pass
 
     try:
+        a = (cx - half_x, cy - half_y)
+        b = (cx + half_x, cy + half_y)
         uiview.ZoomAndCenterRectangle(
-            XYZ(cx - half_x, cy - half_y, z),
-            XYZ(cx + half_x, cy + half_y, z),
-        )
+            frame.xyz(a, z) if frame else XYZ(a[0], a[1], z),
+            frame.xyz(b, z) if frame else XYZ(b[0], b[1], z))
     except Exception:
         return False
 

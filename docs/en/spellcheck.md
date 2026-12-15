@@ -2,7 +2,7 @@
 
 # Spell check
 
-The `SpellCheck` button («Spell check») on `Tools.panel`. Checks text notes, sheet names, title blocks, generic annotations and manual schedule header cells with AI. Equipment and other model family parameters are excluded before reading parameters. Corrections are previewed before applying them.
+The `SpellCheck` button («Spell check») on `Tools.panel`. Checks text notes, sheet, view and schedule names, title blocks, generic annotations and manual schedule header cells with AI. Equipment and other model family parameters are excluded before reading parameters. Corrections are previewed before applying them.
 
 ## Connecting the AI
 
@@ -10,7 +10,7 @@ The same as for the «Tasks from mail» button, and **shared** with it: if the A
 
 ## How it works
 
-1. **Sources and scope.** Choose notes, sheet names, title blocks, generic annotations and/or manual schedules, then selected elements, current view or whole model. Links are excluded. For title blocks and generic annotations, choose filled instance/type text fields. **Type edits affect all instances of that type**, including outside the scope. Each placed type is checked once. Current-view scope includes a sheet name only when that sheet is active. Notes and annotations are collected on the view/sheet itself without traversing viewports. Manual tables are multi-row schedule headers, including LL explications. On a sheet, each placed schedule is checked once; open schedules and selected schedule instances are supported. Manual cells use the existing schedule import to validate original text, table structure and merged cells before writing.
+1. **Sources and scope.** Choose notes, sheet, view and schedule names, title blocks, generic annotations and/or manual schedules. The scopes are selected elements, current view, selected sheets and whole model. On a sheet, the check includes names of placed views and schedules. Links are excluded. For title blocks and generic annotations, choose filled instance/type text fields. **Type edits affect all instances of that type**, including outside the scope. Each placed type is checked once. Current-view scope includes a sheet name only when that sheet is active. Notes and annotations are collected on the view/sheet itself without traversing viewports. Manual tables are multi-row schedule headers, including LL explications. On a sheet, each placed schedule is checked once; open schedules and selected schedule instances are supported. Manual cells use the existing schedule import to validate original text, table structure and merged cells before writing.
 2. **What is skipped.** Notes in groups (editing a group member outside group edit mode gives a Revit warning) and, in a workshared model, notes borrowed by another user or changed in the central model — otherwise Revit would cancel the whole transaction. They are listed in the report. Texts without letters (only digits and symbols) aren't sent.
 3. **Request.** Identical texts are merged — the AI sees each one once, and the correction is then applied to all copies. Texts go in batches of about 6000 characters as `{"items":[{"id":…,"text":…}]}`, the answer is `{"fixes":[{"id":…,"text":…}]}` only for texts with errors.
 4. **Filtering.** A correction too unlike the original text (similarity below 60 %) is treated as rewriting rather than fixing typos and isn't offered — it goes to the «Rejected» section of the report.
