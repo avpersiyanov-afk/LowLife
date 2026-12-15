@@ -76,11 +76,14 @@ def rect_gap(a, b):
     return (dx * dx + dy * dy) ** 0.5
 
 
-def rect_overlap_area(a, b):
+def rect_overlap_size(a, b):
     dx = min(a[2], b[2]) - max(a[0], b[0])
     dy = min(a[3], b[3]) - max(a[1], b[1])
-    if dx <= 0 or dy <= 0:
-        return 0.0
+    return max(0.0, dx), max(0.0, dy)
+
+
+def rect_overlap_area(a, b):
+    dx, dy = rect_overlap_size(a, b)
     return dx * dy
 
 

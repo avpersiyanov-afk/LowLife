@@ -15,6 +15,7 @@ from lowlife.link_datums_core import natural_key
 
 
 CheckOption = namedtuple("CheckOption", "key title required")
+OPT_IN_CHECKS = frozenset(("register", "explication_content", "graphic_overlap"))
 ParameterRule = namedtuple("ParameterRule", "name scope parameter operation expected sheet_filter")
 
 
@@ -23,9 +24,13 @@ def placement_checks():
     return (
         CheckOption("frame", tr(u"Виды в границах рамки", u"Views inside the frame"),
                     ("titleblock_token",)),
+        CheckOption("overlap", tr(u"Пересечения габаритов на листе", u"Sheet bounds overlaps"), ()),
+        CheckOption("graphic_overlap", tr(u"Фактические наложения графики", u"Actual graphics overlaps"), ()),
         CheckOption("required_view", tr(u"Обязательный вид", u"Required view"), ("view_prefix",)),
         CheckOption("legend", tr(u"Обязательная легенда", u"Required legend"), ("legend_token",)),
         CheckOption("explication", tr(u"Экспликация на листах с планами", u"Room schedule on plan sheets"),
+                    ("explication_token",)),
+        CheckOption("explication_content", tr(u"Сверка экспликации с планом", u"Compare room schedule with plan"),
                     ("explication_token",)),
         CheckOption("room_tags", tr(u"Марки помещений на планах", u"Room tags on plans"),
                     ("room_tag_token",)),
@@ -134,7 +139,13 @@ def numbering(rows):
     return invalid, duplicates, gaps
 
 
-def read_register(rows, masks, kit_filter):
+def kit_matches(kit, kit_filter, prefixes=u""):
+    """Keep commas in set codes. Prefixes use semicolons and match the start only."""
+    starts = tuple(p.strip().lower() for p in (prefixes or u"").split(u";") if p.strip())
+    return contains(kit, kit_filter) and (not starts or kit.lower().startswith(starts))
+
+
+def read_register(rows, masks, kit_filter, prefixes=u""):
     """Read the first two columns, with optional known column headers."""
     result = []
     first = True
@@ -151,7 +162,7 @@ def read_register(rows, masks, kit_filter):
             continue
         if not kit or not trimmed_name:
             raise ValueError(index)
-        if contains(kit, kit_filter) and not excluded(name, masks):
+        if kit_matches(kit, kit_filter, prefixes) and not excluded(name, masks):
             result.append((kit, name))
     return result
 
@@ -166,3 +177,114 @@ def compare_register(model_rows, register):
 def contains_box(frame, box, tolerance):
     return (frame[0] - tolerance <= box[0] and frame[1] - tolerance <= box[1]
             and frame[2] + tolerance >= box[2] and frame[3] + tolerance >= box[3])
+
+
+_FLOOR = re.compile(
+    u"(?<![^\\W_])(?:этаж|floor)\\s*(?:№\\s*)?([+-]?\\d+)(?![^\\W_]|[.,]\\d)"
+    u"|(?<![^\\W_])(?<![.,])([+-]?\\d+)(?:[- ]?(?:й|ый|ой|го|ого|м|ом|му|ому))?"
+    u"\\s*(?:этаж(?:а|е|у|ом)?|floor)(?![^\\W_])",
+    re.IGNORECASE | re.UNICODE)
+_INTEGER = re.compile(u"^[+-]?\\d+$", re.UNICODE)
+_AREA = re.compile(u"^([0-9]+(?:[.,][0-9]+)?)(?:\\s*[мm](?:²|\\^?2))?$", re.IGNORECASE)
+_COLUMN_NAMES = (
+    ("number", (u"номер", u"№", u"room number", u"number")),
+    ("name", (u"наименование", u"имя", u"название", u"room name", u"name")),
+    ("area", (u"площадь", u"area")),
+    ("category", (u"категория", u"кат.", u"category")),
+)
+_REQUIRED_ROOM_COLUMNS = {"number", "name", "area"}
+_TOTAL_LABELS = (u"итого", u"всего", u"общая площадь", u"grand total", u"total")
+
+RoomTable = namedtuple("RoomTable", "title columns rooms")
+RoomDifference = namedtuple("RoomDifference", "kind number field expected actual")
+
+
+def floor_number(value):
+    """A signed floor number in a heading, or a standalone floor value."""
+    text = re.sub(u"[−–‑‐]", u"-", (value or u"").strip())
+    if _INTEGER.match(text):
+        return int(text)
+    numbers = {int(first or second) for first, second in _FLOOR.findall(text)}
+    return next(iter(numbers)) if len(numbers) == 1 else None
+
+
+def read_room_table(header, body, column_aliases=None):
+    """Read the rendered title, columns and room data of a Revit schedule."""
+    header = list(header)
+    table_rows = header + list(body)
+    aliases = {caption.strip().lower(): key for key, caption in (column_aliases or {}).items() if caption}
+    title = []
+    for row_index, row in enumerate(table_rows):
+        columns = {}
+        for column, value in enumerate(row):
+            caption = (value or u"").strip().lower()
+            if caption in aliases:
+                columns.setdefault(aliases[caption], column)
+                continue
+            if caption.startswith((u"№ п/п", u"№ п.п.")):
+                continue
+            for key, names in _COLUMN_NAMES:
+                if any(caption == name or caption.startswith(name + u" ") or
+                       caption.startswith(name + u",") for name in names):
+                    columns.setdefault(key, column)
+        if _REQUIRED_ROOM_COLUMNS.issubset(columns):
+            break
+        if row_index < len(header):
+            title.extend(cell.strip() for cell in row if cell and cell.strip())
+    else:
+        return RoomTable(u" · ".join(title), {}, [])
+
+    rooms = []
+    for row in table_rows[row_index + 1:]:
+        values = {key: (row[i] or u"").strip() if i < len(row) else u"" for key, i in columns.items()}
+        number = values["number"]
+        if (not number or not any(values.get(key) for key in ("name", "area", "category"))
+                or any(values[key].lower().startswith(_TOTAL_LABELS) for key in ("number", "name"))):
+            continue
+        rooms.append(values)
+    return RoomTable(u" · ".join(title), columns, rooms)
+
+
+def _area_m2(value):
+    if value is None:
+        return None, 0.0
+    text = u"{}".format(value).strip().replace(u"\xa0", u" ").replace(u"\u202f", u" ")
+    text = re.sub(r"(?<=\d) +(?=\d)", "", text)
+    match = _AREA.match(text)
+    if not match:
+        return None, 0.0
+    number = match.group(1).replace(u",", u".")
+    decimals = len(number.partition(u".")[2])
+    return float(number), 0.5 * (10.0 ** -decimals)
+
+
+def compare_room_table(model_rooms, table_rooms, area_tolerance, compare_category=False):
+    """Compare by room number. Ambiguous numbers are reported without pairing rows."""
+    model, table = defaultdict(list), defaultdict(list)
+    for rows, index in ((model_rooms, model), (table_rooms, table)):
+        for room in rows:
+            number = (room.get("number") or u"").strip()
+            if number:
+                index[number].append(room)
+    for number in sorted(set(model) | set(table), key=natural_key):
+        expected, actual = model.get(number, ()), table.get(number, ())
+        if len(expected) > 1:
+            yield RoomDifference("duplicate_model", number, None, len(expected), None)
+        if len(actual) > 1:
+            yield RoomDifference("duplicate_table", number, None, None, len(actual))
+        if not actual:
+            yield RoomDifference("missing", number, None, expected[0].get("name"), None)
+        elif not expected:
+            yield RoomDifference("extra", number, None, None, actual[0].get("name"))
+        elif len(expected) == len(actual) == 1:
+            expected, actual = expected[0], actual[0]
+            fields = ("name", "category") if compare_category else ("name",)
+            for field in fields:
+                a = u" ".join((expected.get(field) or u"").split())
+                b = u" ".join((actual.get(field) or u"").split())
+                if a != b:
+                    yield RoomDifference("value", number, field, a, b)
+            a, _ = _area_m2(expected.get("area_m2"))
+            b, rounding = _area_m2(actual.get("area"))
+            if a is None or b is None or abs(a - b) > max(area_tolerance, rounding) + 1e-9:
+                yield RoomDifference("value", number, "area", expected.get("area_m2"), actual.get("area"))

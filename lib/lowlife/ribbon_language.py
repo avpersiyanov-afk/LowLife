@@ -253,4 +253,10 @@ def restore_on_idle(app):
         except Exception:
             pass
 
+        try:
+            from lowlife import ribbon_snow
+            ribbon_snow.restart()
+        except Exception:
+            pass
+
     app.Idling += on_idle

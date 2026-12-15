@@ -4,6 +4,8 @@
 from pyrevit import EXEC_PARAMS, forms, revit, script
 
 from lowlife import documentation_check as audit, documentation_check_core as core
+from lowlife import documentation_registry_core as registry
+from lowlife.documentation_check_results import show_results
 from lowlife.documentation_check_settings import SETTINGS, SHEET_SCOPE_FIELDS, custom_rules, edit_rules
 from lowlife.fop_catalog import split_names
 from lowlife.i18n import tr
@@ -14,6 +16,7 @@ from lowlife.xlsx_io import read_xlsx, write_xlsx
 
 __title__ = u"Проверка\nдокументации"
 __author__ = "Pipers"
+__persistentengine__ = True
 TITLE = tr(u"Проверка документации", u"Documentation check")
 
 
@@ -29,26 +32,16 @@ def _export(rows):
         len(rows), path), title=TITLE)
 
 
-def _export_findings(findings):
-    name = tr(u"Замечания", u"Findings")
-    path = forms.save_file(file_ext="xlsx", default_name=name)
-    if not path:
-        return
-    headers = [tr(u"ID проверки", u"Check ID"), tr(u"Комплект", u"Sheet set"),
-               tr(u"Номер", u"Number"), tr(u"Проверка", u"Check"),
-               tr(u"ID листа", u"Sheet ID"), tr(u"ID элемента", u"Element ID"),
-               tr(u"Описание", u"Details")]
-    write_xlsx(path, [headers] + [core.finding_export_row(f) for f in findings],
-               sheet_name=name, col_widths=[30, 30, 10, 52, 22, 22, 105], literal_text=True)
-
-
-def _report(findings, count, nodes, selected, matches):
+def _report(findings, count, nodes, selected, matches, status):
     output = script.get_output()
     output.set_title(TITLE)
     output.print_md(tr(u"Проверено листов: **{}**. Замечаний: **{}**.",
                        u"Sheets checked: **{}**. Findings: **{}**.").format(count, len(findings)))
     output.print_md(tr(u"Запущенные проверки — {}", u"Selected checks — {}").format(
         u", ".join(option.title for option in selected)))
+    for option in selected:
+        if option.key in status:
+            output.print_md(u"**{}** · {}".format(option.title, status[option.key]))
     if any(option.key == "schematic" for option in selected):
         output.print_md(tr(u"Проверено узлов схемы: **{}**. Совпадение найдено для **{}**.",
                            u"Schematic nodes checked: **{}**. Matches found for **{}**.").format(
@@ -90,7 +83,8 @@ def _read_register(settings):
         return None
     try:
         return core.read_register(
-            values, split_names(settings["skip_sheet_names"]), settings["kit_filter"].strip())
+            values, split_names(settings["skip_sheet_names"]), settings["kit_filter"].strip(),
+            settings.get("release_kit_prefixes"))
     except ValueError as exc:
         forms.alert(tr(u"Заполните комплект и имя листа в строке Excel {}.",
                        u"Fill in the set and sheet name in Excel row {}.").format(exc), title=TITLE)
@@ -100,14 +94,27 @@ def _read_register(settings):
 def _choose_checks(settings, rules):
     items = [
         forms.TemplateListItem(option, name_attr="title",
-                               checked=(option.key != "register" and not option.key.startswith(u"custom:")
+                               checked=(option.key not in registry.REGISTRY_IDS
+                                        and option.key not in core.OPT_IN_CHECKS
+                                        and not option.key.startswith(u"custom:")
                                         and (option.key != "schematic"
                                              or not SETTINGS.missing(settings, option.required))))
         for option in audit.check_options(rules)
     ]
-    return SelectFromList.show(items, multiselect=True,
-                               title=tr(u"Выберите проверки", u"Choose checks"),
-                               button_name=tr(u"Запустить", u"Run"))
+    for item in items:
+        if item.key in registry.PENDING:
+            item.description = registry.clarification(item.key)
+        elif item.key in registry.MODEL_CHECKS:
+            item.description = tr(u"Проверяется вся модель и нужные загруженные связи. Фильтр листов не применяется.",
+                                  u"Checks the model and relevant loaded links. Sheet filters do not apply.")
+        else:
+            item.description = registry.group_name(item.key)
+    chosen = SelectFromList.show(
+        registry.grouped(items), multiselect=True, return_all=True, sort_groups="unsorted",
+        width=920, height=740, info_panel=True,
+        group_selector_title=tr(u"Список проверок", u"Check list"),
+        title=tr(u"Выберите проверки", u"Choose checks"), button_name=tr(u"Запустить", u"Run"))
+    return [item.item for item in items if item.state] if chosen else []
 
 
 def main():
@@ -152,44 +159,59 @@ def main():
     selected = _choose_checks(settings, rules) if selection == check else []
     if selection == check and not selected:
         return
-    required = SHEET_SCOPE_FIELDS + tuple(key for option in selected for key in option.required)
+    checks = {option.key for option in selected}
+    need_sheets = selection == export or registry.needs_sheets(checks)
+    required = (SHEET_SCOPE_FIELDS if need_sheets else ()) + tuple(
+        key for option in selected for key in option.required)
     if SETTINGS.missing(settings, required):
         settings = SETTINGS.get_settings_interactive()
         if settings is None:
             return
         SETTINGS.require(settings, required)
 
-    checks = {option.key for option in selected}
-    rows = audit.collect_sheets(revit.doc, settings)
-    if not rows and "register" not in checks:
+    rows = audit.collect_sheets(revit.doc, settings) if need_sheets else []
+    if need_sheets and not rows and "register" not in checks:
         forms.alert(tr(u"По фильтру комплекта листов не найдено.",
                        u"No sheets match the set filter."), title=TITLE)
         return
-    if selection == export:
-        _export(rows)
-        return
-
     register = None
     if "register" in checks:
         register = _read_register(settings)
         if register is None:
             return
 
+    kits = sorted({row.kit for row in rows} | {kit for kit, name in (register or [])})
+    if len(kits) > 1:
+        items = [forms.TemplateListItem(kit, checked=True) for kit in kits]
+        selected_kits = SelectFromList.show(
+            items, multiselect=True, return_all=True, width=720,
+            title=tr(u"Выпускаемые комплекты листов", u"Issued sheet sets"),
+            button_name=tr(u"Продолжить", u"Continue"))
+        included = {item.item for item in (selected_kits or []) if item.state}
+        if not included:
+            return
+        rows = [row for row in rows if row.kit in included]
+        if register is not None:
+            register = [(kit, name) for kit, name in register if kit in included]
+    if selection == export:
+        _export(rows)
+        return
+
     matches = []
+    findings_by_check = {}
+    status = {}
     with forms.ProgressBar(title=TITLE + u" · {value}/{max_value}") as progress:
         findings, active, nodes = audit.run(
             revit.doc, rows, settings, progress.update_progress, checks, rules,
-            schematic_matches=matches)
+            schematic_matches=matches, findings_by_check=findings_by_check, status_by_check=status)
     if register is not None:
-        findings.extend(audit.register_findings(active, register))
-    _report(findings, len(active), nodes, selected, matches)
-    if findings and forms.alert(tr(u"Выгрузить замечания в Excel?", u"Export findings to Excel?"),
-                                yes=True, no=True, title=TITLE):
-        try:
-            _export_findings(findings)
-        except Exception as exc:
-            forms.alert(tr(u"Не удалось выгрузить замечания.\n{}",
-                           u"Could not export findings.\n{}").format(exc), title=TITLE)
+        findings_by_check["register"] = audit.register_findings(active, register)
+        findings.extend(findings_by_check["register"])
+    def open_report():
+        _report(findings, len(active), nodes, selected, matches, status)
+
+    show_results(revit.doc, settings, selected, findings_by_check, len(active), nodes, matches, status,
+                 open_report)
 
 
 if __name__ == "__main__":

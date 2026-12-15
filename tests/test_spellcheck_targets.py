@@ -40,7 +40,7 @@ class Element:
         return self.type_id
 
     def get_Parameter(self, key):
-        assert key == 'sheet_name'
+        assert key in ('sheet_name', 'view_name')
         return self.Parameters[0]
 
 
@@ -60,12 +60,18 @@ class Sheet(Element):
     pass
 
 
-class Schedule(Element):
+class View(Element):
+    ViewType = 'FloorPlan'
+    IsTemplate = False
+
+
+class Schedule(View):
     IsTemplate = False
     IsTitleblockRevisionSchedule = False
 
     def __init__(self, eid, text='Manual text', rows=2):
         Element.__init__(self, eid)
+        self.Parameters = [Parameter('Schedule name')]
         self.UniqueId = 'schedule-' + str(eid)
         self.Definition = NS()
         self.texts = {(0, 0): text, (1, 0): 'Other text'}
@@ -98,8 +104,8 @@ def api():
     storage = NS(String='string', Integer='int', Double='double', ElementId='id')
     ns = dict(core=core, tr=lambda ru, en=None: ru, unicode=str,
               TextNote=Note, FamilyInstance=FamilyInstance, ViewSheet=Sheet,
-              Viewport=Viewport,
-              StorageType=storage, BuiltInParameter=NS(SHEET_NAME='sheet_name'),
+              Viewport=Viewport, View=View,
+              StorageType=storage, BuiltInParameter=NS(SHEET_NAME='sheet_name', VIEW_NAME='view_name'),
               BuiltInCategory=NS(OST_TitleBlocks='titleblock', OST_GenericAnnotation='annotation'),
               ViewSchedule=Schedule, ScheduleSheetInstance=ScheduleInstance,
               SectionType=NS(Header='header'),
@@ -157,6 +163,26 @@ def api():
         return doc
 
     return NS(**ns), model, ns
+
+
+def test_spellcheck_reads_and_edits_names_from_placed_views_and_split_schedules(api):
+    sc, model, _ = api
+    sheet = Sheet(1, [Parameter('Sheet name')])
+    plan = View(2, [Parameter('Плна этажа')])
+    schedule = Schedule(3)
+    viewport = Viewport(4)
+    viewport.ViewId = plan.Id
+    segments = [ScheduleInstance(5), ScheduleInstance(6)]
+    for segment in segments:
+        segment.ScheduleId = schedule.Id
+    doc = model([sheet, plan, schedule, viewport] + segments, visible=[4, 5, 6])
+    kinds = ['view_name', 'schedule_name']
+    targets = sc.collect_targets(doc, sc.SCOPE_VIEW, view=sheet, kinds=kinds)
+    assert [(target.kind, target.Id) for target in targets] == [('view_name', 2), ('schedule_name', 3)]
+    assert [t.Id for t in sc.collect_targets(
+        doc, sc.SCOPE_SELECTION, selected=[viewport] + segments, kinds=kinds)] == [2, 3]
+    assert sc.apply_fix(targets[0], 'Плна этажа', 'План этажа') == sc.APPLIED_PARAMETER
+    assert plan.Parameters[0].writes == ['План этажа']
 
 
 def test_model_excludes_equipment_before_reading_parameters(api):

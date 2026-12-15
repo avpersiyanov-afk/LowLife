@@ -15,6 +15,26 @@ def is_lowlife_item_id(item_id):
     return TAB_NAME in unicode(item_id or u"").split(u"%")
 
 
+def visible_elements():
+    """Visible WPF elements of the active ribbon, outermost first."""
+    from collections import deque
+    from Autodesk.Windows import ComponentManager
+    from System.Windows import FrameworkElement
+    from System.Windows.Media import Visual, VisualTreeHelper
+
+    queue = deque([ComponentManager.Ribbon])
+    while queue:
+        el = queue.popleft()
+        if isinstance(el, FrameworkElement):
+            if not el.IsVisible:
+                continue
+            if el.ActualWidth > 0:
+                yield el
+        if isinstance(el, Visual):
+            for i in range(VisualTreeHelper.GetChildrenCount(el)):
+                queue.append(VisualTreeHelper.GetChild(el, i))
+
+
 def activate_tab():
     """Show and activate the LowLife tab; return whether it was found."""
     import clr

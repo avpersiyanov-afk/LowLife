@@ -64,6 +64,8 @@
                         DockPanel.Dock="Right" Margin="10,0,0,0"/>
                 <TextBlock x:Name="update_status" TextWrapping="Wrap" VerticalAlignment="Center"/>
             </DockPanel>
+            <CheckBox x:Name="snow_cb" Margin="0,10,0,0"
+                      Content="Анимация снега на праздничных иконках"/>
             <CheckBox x:Name="greeting_cb" Content="Показывать приветствие при запуске Revit"
                       Margin="0,14,0,0"/>
             <CheckBox x:Name="usage_cb" Margin="0,8,0,0">
