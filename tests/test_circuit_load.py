@@ -91,3 +91,28 @@ def test_zero_circuit_values_do_not_hide_equipment_and_mixed_voltages_do_not_sum
     record["equipment"].append(dict(readings={"voltage_v": 12, "current_a": 1}, modes={}))
     assert apply_mode(record)["current_a"] is None
     assert record["load_va"] is None
+
+
+def test_custom_conductor_mask_controls_voltage_drop():
+    from lowlife.circuit_load import apply_mode
+    conductor = conductor_parts(u"Cable [0,75]", u"{mark} [{section}]")
+    assert conductor["mark"] == u"Cable"
+    assert conductor["section_mm2"] == 0.75
+    record = dict(source_voltage=24, source_current=1, source_load=None,
+                  ampacity_a=None, length_m=10, resistance=0.018,
+                  conductor=conductor, equipment=[])
+    assert abs(apply_mode(record)["voltage_drop_v"] - 0.48) < 1e-9
+    assert abs(record["voltage_drop_pct"] - 2.0) < 1e-9
+
+
+def test_custom_mask_reversed_and_literal_characters():
+    conductor = conductor_parts(u"1.5 / Cable", u"{section} / {mark}")
+    assert conductor["mark"] == u"Cable"
+    assert conductor["section_mm2"] == 1.5
+
+
+def test_invalid_mask_and_diameter_do_not_invent_section():
+    assert conductor_parts(u"Cable 0,8", u"{mark} {diameter}")["section_mm2"] is None
+    assert conductor_parts(u"Cable 0,8", u"{mark} [{section}]")["section_mm2"] is None
+    assert conductor_parts(u"Cable 0", u"{mark} {section}")["section_mm2"] is None
+    assert conductor_parts(u"Cable 0,8", None)["section_mm2"] is None
