@@ -2,6 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Development and installed copies
+
+1. Before reading `HANDOFF.local.md` or making changes, run `git rev-parse --show-toplevel`. Develop only in `%USERPROFILE%\Documents\Project\LowLife.extension` or its linked worktrees. Verify membership with `git worktree list` from that development repository.
+2. If launched inside `%APPDATA%\pyRevit\Extensions\LowLife.extension`, automatically switch the working directory to the development repository. Read its instructions and use its paths for every command, edit and handoff. If unavailable, report the problem and leave the installation untouched.
+3. Keep the pyRevit installation on `main`. Never edit its files, create or check out development branches there, or commit there. If it has local changes or another branch checked out, leave them intact and notify the user.
+4. Test the development copy through Revit MCP. Update the installation only from the official GitHub `main` through the LowLife updater or pyRevit extension manager. Never copy development files into the installation.
+
 ## Повторное использование кода — обязательно
 
 Перед добавлением новой функции:
@@ -105,6 +112,13 @@ Branding lives in `docs/brand/`: the logo is the «⅃Γ» monogram (white mirro
 # Русская версия
 
 Этот файл — ориентир для Claude Code (и для людей) при работе с кодом в этом репозитории.
+
+## Где вести разработку
+
+1. В начале сессии, до чтения `HANDOFF.local.md` и любых изменений, проверь корень через `git rev-parse --show-toplevel`. Разработка разрешена только в `%USERPROFILE%\Documents\Project\LowLife.extension` и его связанных рабочих деревьях. Сверяй их по `git worktree list` из репозитория разработки.
+2. Если сессия открыта в `%APPDATA%\pyRevit\Extensions\LowLife.extension` или его подкаталоге, автоматически перейди в репозиторий разработки. Прочитай его инструкции и используй его пути для всех команд, правок и передачи состояния. Если репозиторий недоступен, сообщи об этом и не меняй установленную копию.
+3. Установленная копия pyRevit должна оставаться на `main`. Не редактируй её файлы, не создавай там ветки разработки, не переключайся на них и не делай коммиты. Если обнаружены локальные правки или другая ветка, сохрани текущее состояние без изменений и сообщи пользователю.
+4. Проверяй код из рабочей копии через Revit MCP. Обновляй установленное расширение только из `main` официального репозитория GitHub через механизм обновления LowLife или менеджер расширений pyRevit. Не копируй файлы из рабочей папки в установку.
 
 ## Что это
 
