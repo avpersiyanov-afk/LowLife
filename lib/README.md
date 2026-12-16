@@ -80,6 +80,8 @@ from lowlife.geometry import get_point
 коммит прямо из файлов `.git` (HEAD → `refs/heads/…` или `packed-refs`,
 detached HEAD — хеш в самом HEAD) и возвращает `(ветка, хеш)` или `None`;
 `version_text()` — строка «ветка @ 1a2b3c4» либо «неизвестна».
+`change_date_text()` читает дату коммита HEAD через Git-библиотеку pyRevit
+и показывает её в местном времени. Если дата недоступна, выводится «неизвестна».
 `WORDMARK_LETTERS`/`WORDMARK_FONT`/`MAIN_COLOR`/`ACCENT_COLOR` — как набирать
 название шрифтом: буквы, их преобразования (`"mirror_x"`, `"mirror_x_rot180"`
 или угол поворота по часовой) и признак акцента (оранжевая «Γ», как в логотипе).

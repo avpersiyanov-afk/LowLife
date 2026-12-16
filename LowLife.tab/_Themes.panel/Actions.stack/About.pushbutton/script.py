@@ -50,6 +50,7 @@ class AboutWindow(forms.WPFWindow):
         self.tagline_tb.Text = tr(about.TAGLINE)
         self.disciplines_tb.Text = tr(about.DISCIPLINES)
         self.version_tb.Text = about.version_text()
+        self.change_date_tb.Text = about.change_date_text()
         self.revit_tb.Text = about.revit_version_text(_revit_version())
         self.revit_support_tb.Text = about.revit_support_summary()
         self.params_link.Click += lambda s, e: _open_url(about.PARAMS_URL)

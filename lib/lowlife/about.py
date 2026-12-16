@@ -108,6 +108,23 @@ def version_text(root=None):
     return u"{} @ {}".format(branch, short) if branch else short
 
 
+def change_date_text(root=None):
+    """Местное время коммита установленной версии, без запроса к GitHub."""
+    root = root or extension_root()
+    if os.path.isdir(os.path.join(root, ".git")):
+        try:
+            from pyrevit.coreutils import git
+            repo = git.get_repo(root).repo
+            try:
+                date = repo.Head.Tip.Committer.When.LocalDateTime
+                return date.ToString("dd.MM.yyyy HH':'mm")
+            finally:
+                repo.Dispose()
+        except Exception:
+            pass
+    return tr(u"неизвестна")
+
+
 # Название в окне «О программе» набирается шрифтом (lowlife.wordmark_wpf),
 # а не картинкой. Буквы — как в авторской графике docs/brand/ и в логотипе:
 # отражённая L (⅃, белая), o, w, она же, повёрнутая на 180° (Γ, оранжевая —
