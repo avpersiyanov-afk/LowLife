@@ -112,7 +112,7 @@ with forms.ProgressBar(title=TITLE + tr(u": {value} из {max_value}"), cancella
             bar.update_progress(index, total)
 
     with revit.Transaction(TITLE):
-        probe = slab_marks.SlabProbe(doc, settings.get("opening_size_mm"))
+        probe = slab_marks.SlabProbe(doc, settings.get("opening_size_mm"), verify_slab_above=True)
         try:
             # выделены извещатели (немного) — в отчёт: во что упираются лучи над ними
             if selected and len(selected) <= DIAGNOSE_LIMIT:

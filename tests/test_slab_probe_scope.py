@@ -63,6 +63,32 @@ def test_open_queries_only_explicit_sources_and_categories(monkeypatch):
     assert len(obj._sources)==1 and obj._sources[0][0]==7
 
 
+def test_upward_probe_checks_missed_slab_before_accepting_finish():
+    hits = method('_hits', dict(core=core, mm=lambda v: v, PROBE_UP_MM=60000))
+    outline = [(-10, -10), (10, -10), (10, 10), (-10, 10)]
+    finish = core.FlatFace(-1800, True, outline, [])
+    boxes = [('finish', -1800, -900), ('void', -2500, -1800),
+             ('slab', -2200, -1800), ('higher', -1500, -1000)]
+    calls = []
+    def intersect(key, x, y, z):
+        calls.append(key)
+        return ([-2200 - z] if key == 'slab' else []), []
+    obj = NS(_sources=[], _grid=NS(at=lambda x, y: boxes),
+             _kind_cache=dict((key, core.SLAB) for key, lo, hi in boxes),
+             _faces=lambda key: ([finish] if key == 'finish' else [], False),
+             _sloped_hits=intersect, down_range_mm=30000, verify_slab_above=True,
+             first_ray_seconds=None, points=0)
+    up, down = hits(obj, 0, 0, -5550)
+    assert min(up) == (3350, core.SLAB, 'slab')
+    assert calls == ['void', 'slab'] and not down
+    boxes.pop(2)
+    assert hits(obj, 0, 0, -5550)[0] == [(3750, core.SLAB, 'finish')]
+    obj.verify_slab_above = False
+    calls[:] = []
+    hits(obj, 0, 0, -5550)
+    assert not calls
+
+
 def test_downward_api_reuses_cached_hits_and_returns_only_floor_elements():
     floor=NS(Category=NS(Id=NS(IntegerValue=1)))
     roof=NS(Category=NS(Id=NS(IntegerValue=2)))
