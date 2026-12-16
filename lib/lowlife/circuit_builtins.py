@@ -58,6 +58,14 @@ def circuit_panel_name(circuit):
     return u""
 
 
+def circuit_load_name(circuit):
+    """Штатное имя нагрузки, включая цепи без заполненного имени."""
+    p = _builtin(circuit, BuiltInParameter.RBS_ELEC_CIRCUIT_NAME)
+    if p is not None:
+        return param_to_text(p)
+    return getattr(circuit, "LoadName", None) or u""
+
+
 def set_circuit_load_name(circuit, value):
     """Пишет «Имя нагрузки» цепи. True — записано."""
     text = u"" if value is None else unicode(value)

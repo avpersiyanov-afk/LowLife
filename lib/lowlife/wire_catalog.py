@@ -46,7 +46,7 @@ KEY_COLUMN = u"Ключевое имя"
 # Имя параметра цепи, ссылающегося на строку справочника, — если у ключевой
 # спецификации не удалось прочитать её ключевой параметр (обычно он и есть
 # «Проводник», см. circuit_builtins.set_circuit_wire_type).
-DEFAULT_KEY_PARAM_NAME = u"Проводник"
+DEFAULT_KEY_PARAM_NAME = u"\u041f\u0440\u043e\u0432\u043e\u0434\u043d\u0438\u043a"  # Проводник (IronPython source encoding)
 
 
 def _name(el):

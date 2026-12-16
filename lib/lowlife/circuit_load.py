@@ -3,29 +3,38 @@
 
 from __future__ import division
 from lowlife.element_ids import id_value
+import math
 import re
 
 
 FT_TO_M = 0.3048
 COPPER_RESISTIVITY = 0.018
-EXCLUDED_CATEGORIES = (u"Обобщенные модели", u"Generic Models")
+# Escape Cyrillic units (В, мА, мм²) for IronPython source loaders using Latin-1.
+_MODE = re.compile(u"(\\d+(?:[.,]\\d+)?)\\s*[\u0412V]\\b.*\\b[\u043cm][\u0410A]\\b", re.I)
+_SECTION = re.compile(u"(\\d+(?:[.,]\\d+)?)\\s*(?:\u043c\u043c\\.?\\s*\u043a\u0432|\u043c\u043c[\u00b22]|mm[\u00b22])", re.I)
 
 
-def conductor_parts(label, mask=u"{mark} {section}мм²"):
+def conductor_parts(label, mask=u"{mark} {section}\u043c\u043c\u00b2", descriptions=()):
     """Extract conductor mark and copper cross-section using a configurable mask."""
     text = label or u""
-    match = re.search(r"([0-9]+(?:[.,][0-9]+)?)\s*(?:мм2|мм²|mm2|mm²)", text, re.I)
+    match = _SECTION.search(text)
     section = float(match.group(1).replace(",", ".")) if match else None
     mark = text[:match.start()].strip(" -") if match else text.strip()
+    if section is None:
+        for description in descriptions:
+            match = _SECTION.search(description or u"")
+            if match:
+                section = float(match.group(1).replace(",", "."))
+                break
     return {"mark": mark, "section_mm2": section, "label": text, "mask": mask}
 
 
-def voltage_drop(current_a, length_m, section_mm2, voltage_v):
+def voltage_drop(current_a, length_m, section_mm2, voltage_v, resistance=COPPER_RESISTIVITY):
     """Voltage drop for copper conductor using a two-conductor single-phase loop."""
-    if not current_a or not length_m or not section_mm2 or not voltage_v:
+    if current_a is None or not length_m or not section_mm2 or not voltage_v:
         return {"volts": None, "percent": None}
     factor = 2.0
-    volts = factor * length_m * current_a * COPPER_RESISTIVITY / section_mm2
+    volts = factor * length_m * current_a * resistance / section_mm2
     return {"volts": volts, "percent": 100.0 * volts / voltage_v}
 
 
@@ -54,24 +63,23 @@ class EquipmentRow(object):
         self.Type = item.get("type", u"")
         self.Voltage = item.get("voltage_v")
         self.Current = item.get("current_a")
+        self.CurrentText = u"\u2014"
+        if self.Current is not None:
+            prefix = u"\u2248 " if item.get("estimated") else u""
+            self.CurrentText = prefix + u"{:.5g}".format(float(self.Current))
         self.Power = item.get("power_w")
         self.Name = item.get("name", u"")
         self.Id = item.get("id")
 
 
-def filter_records(records, query):
+def filter_records(records, query, search_key=None):
     """Filter circuit records by circuit, panel, name, category, or equipment type."""
-    query = (query or u"").lower()
-    if not query:
-        return list(records)
-    result = []
-    for row in records:
-        text = u" ".join((row.get("number", u""), row.get("panel", u""), row.get("name", u""),
-                           u" ".join(e.get("category", u"") + u" " + e.get("type", u"")
-                                     for e in row.get("equipment", [])))).lower()
-        if query in text:
-            result.append(row)
-    return result
+    from lowlife.text_search import rank
+    if search_key is None:
+        search_key = lambda row: u" ".join((
+            row.get("number", u""), row.get("panel", u""), row.get("name", u""),
+            row.get("wire", u""), equipment_type_summary(row.get("equipment"))))
+    return rank(records, query, key=search_key) if query else list(records)
 
 
 def family_parameter_rules(text):
@@ -84,112 +92,176 @@ def family_parameter_rules(text):
     return result
 
 
-def _param(element, builtin, names=()):
-    value = None
-    if builtin is not None:
-        try:
-            value = element.get_Parameter(builtin)
-        except Exception:
-            value = None
-    if value is not None:
+def _double(param, spec, unit):
+    """Read only compatible values. Plain numbers use the configured SI unit."""
+    from Autodesk.Revit.DB import SpecTypeId, StorageType, UnitUtils
+    if param is None or not param.HasValue or param.StorageType != StorageType.Double:
+        return None
+    value = param.AsDouble()
+    if math.isnan(value) or math.isinf(value):
+        return None
+    kind = param.Definition.GetDataType()
+    if kind == spec:
+        return UnitUtils.ConvertFromInternalUnits(value, unit)
+    if kind == SpecTypeId.Number:
+        if spec == SpecTypeId.Current and param.Definition.Name.lower().endswith((u"\u043c\u0430", "ma")):
+            value /= 1000.0
         return value
-    for name in names:
-        try:
-            value = element.LookupParameter(name)
-        except Exception:
-            value = None
-        if value is not None:
-            return value
     return None
 
 
-def _double(param):
-    if param is None:
-        return None
-    try:
-        return param.AsDouble()
-    except Exception:
-        return None
-
-
-def _text(param):
-    if param is None:
-        return u""
-    try:
-        return param.AsValueString() or param.AsString() or u""
-    except Exception:
-        return u""
-
-
-def circuit_record(circuit, settings=None):
-    """Return a serialisable record for one Revit ElectricalSystem."""
-    settings = settings or {}
-    family_rules = family_parameter_rules(settings.get("family_rules"))
-    from Autodesk.Revit.DB import BuiltInParameter
-
-    load = _double(_param(circuit, getattr(BuiltInParameter, "RBS_ELEC_APPARENT_LOAD", None),
-                          (u"Полная нагрузка", u"Apparent Load")))
-    voltage = _double(_param(circuit, getattr(BuiltInParameter, "RBS_ELEC_VOLTAGE", None),
-                             (u"Напряжение", u"Voltage")))
-    length = _double(_param(circuit, getattr(BuiltInParameter, "RBS_ELEC_CIRCUIT_LENGTH_PARAM", None),
-                            (u"Длина цепи", u"Circuit Length")))
-    number = _text(_param(circuit, getattr(BuiltInParameter, "RBS_ELEC_CIRCUIT_NUMBER", None),
-                          (u"Номер цепи", u"Circuit Number")))
-    panel = getattr(circuit, "BaseEquipment", None)
-    wire = getattr(circuit, "WireType", None)
-    wire_name = getattr(wire, "Name", u"") if wire is not None else u""
-    ampacity = _double(_param(wire, None, (u"Допустимый ток", u"Ampacity", u"Номинальный ток"))) if wire else None
-    section = settings.get("section_mm2")
-    resistance = settings.get("resistance_ohm_mm2_m", 0.018)
-    voltage_v = voltage
-    load_va = load or 0.0
-    current_a = load_va / voltage_v if voltage_v else None
-    length_m = length * FT_TO_M if length is not None else None
-    drop_v = None
-    if current_a is not None and length_m is not None and section:
-        drop_v = 2.0 * length_m * current_a * resistance / section
-    reserve_a = ampacity - current_a if ampacity is not None and current_a is not None else None
-    equipment = []
-    for element in list(circuit.Elements) if getattr(circuit, "Elements", None) else []:
-        category = getattr(getattr(element, "Category", None), "Name", u"") or u""
-        type_name = u""
-        try:
-            type_name = element.Document.GetElement(element.GetTypeId()).Name or u""
-        except Exception:
-            pass
-        if category in EXCLUDED_CATEGORIES:
+def _measurements(element):
+    """Index typed electrical quantities and explicit voltage-specific mA modes."""
+    from Autodesk.Revit.DB import SpecTypeId as S, StorageType, UnitTypeId as U
+    quantities = ((S.ElectricalPotential, U.Volts, "voltage_v"),
+                  (S.Current, U.Amperes, "current_a"),
+                  (S.ElectricalPower, U.Watts, "power_w"),
+                  (S.ApparentPower, U.VoltAmperes, "load_va"))
+    values, modes = {}, {}
+    for p in element.Parameters:
+        if p.StorageType != StorageType.Double or not p.HasValue:
             continue
-        family_name = getattr(getattr(getattr(element, "Symbol", None), "Family", None), "Name", u"") or u""
-        parameter_name = family_rules.get(family_name.lower(), settings.get("power_param", u"Мощность"))
-        power = _double(_param(element, None, (parameter_name, u"Мощность", u"Power", u"Apparent Load")))
-        equipment.append({"id": id_value(getattr(element, "Id", None)), "name": getattr(element, "Name", u"") or u"", "category": category, "type": type_name, "family": family_name,
-                          "voltage_v": _double(_param(element, None, (u"Напряжение", u"Voltage"))),
-                          "current_a": _double(_param(element, None, (u"Ток", u"Current", u"Номинальный ток"))),
-                          "power_w": power, "power_param": parameter_name})
-    conductor = conductor_parts(wire_name, settings.get("conductor_mask", u"{mark} {section}мм²"))
-    equipment_power = sum((item.get("power_w") or 0.0) for item in equipment)
-    if equipment_power:
-        load_va = equipment_power
-        current_a = load_va / voltage_v if voltage_v else None
-    drop = voltage_drop(current_a, length_m, conductor["section_mm2"], voltage_v)
-    return {
-        "id": id_value(getattr(circuit, "Id", None)),
-        "number": number,
-        "name": getattr(circuit, "Name", u""),
-        "panel": getattr(panel, "Name", u"") if panel else u"",
-        "element_count": len(equipment),
-        "equipment": equipment,
-        "load_va": load_va,
-        "voltage_v": voltage_v,
-        "current_a": current_a,
-        "length_m": length_m,
-        "wire": wire_name,
-        "conductor": conductor,
-        "ampacity_a": ampacity,
-        "reserve_a": reserve_a,
-        "voltage_drop_v": drop.get("volts") if drop.get("volts") is not None else drop_v,
-        "voltage_drop_pct": drop.get("percent") if drop.get("percent") is not None else ((100.0 * drop_v / voltage_v) if drop_v is not None and voltage_v else None),
-    }
+        kind = p.Definition.GetDataType()
+        name = p.Definition.Name
+        if kind == S.Number or kind == S.Current:
+            match = _MODE.search(name)
+            if match:
+                modes[name] = (float(match.group(1).replace(",", ".")),
+                               _double(p, S.Current, U.Amperes))
+                continue
+        for spec, unit, key in quantities:
+            if kind == spec:
+                values.setdefault(key, []).append(_double(p, spec, unit))
+    return dict((key, numbers[0]) for key, numbers in values.items()
+                if len(numbers) == 1), modes
+
+
+def _equipment(element, settings, family_rules, cache):
+    from Autodesk.Revit.DB import SpecTypeId as S, UnitTypeId as U
+    from lowlife.scs import safe_element_name
+    type_id = element.GetTypeId()
+    symbol = element.Document.GetElement(type_id)
+    family = getattr(symbol, "FamilyName", u"") or u""
+    power_name = family_rules.get(family.lower(), settings.get("power_param"))
+    if type_id not in cache:
+        cache[type_id] = _measurements(symbol) if symbol else ({}, {})
+    defaults, type_modes = cache[type_id]
+    instance, modes = _measurements(element)
+    readings = defaults.copy()
+    readings.update(instance)
+    all_modes = type_modes.copy()
+    all_modes.update(modes)
+    for key, name, spec, unit in (
+            ("voltage_v", settings.get("voltage_param"), S.ElectricalPotential, U.Volts),
+            ("current_a", settings.get("current_param"), S.Current, U.Amperes),
+            ("power_w", power_name, S.ElectricalPower, U.Watts)):
+        if not name:
+            continue
+        for owner in (element, symbol):
+            if owner is None:
+                continue
+            value = _double(owner.LookupParameter(name), spec, unit)
+            if value is not None:
+                readings[key] = value
+                if key == "current_a" and name in all_modes:
+                    readings["voltage_v"] = all_modes[name][0]
+                break
+    if not any(value for _, value in all_modes.values()):
+        all_modes = {}
+    return {"id": id_value(element.Id), "category": element.Category.Name,
+            "family": family, "type": safe_element_name(symbol) or u"",
+            "name": safe_element_name(element) or u"", "power_param": power_name,
+            "readings": readings, "modes": all_modes}
+
+
+def apply_mode(record, mode=None):
+    """Recalculate from cached readings without querying Revit on each UI change."""
+    equipment = record["equipment"]
+    for item in equipment:
+        data = item["readings"]
+        voltage = data.get("voltage_v") or record["source_voltage"]
+        current = data.get("current_a")
+        power = data.get("power_w")
+        apparent = data.get("load_va")
+        if mode and item["modes"] and not record["source_voltage"]:
+            voltage, current = item["modes"].get(mode, (None, None))
+            if not current:
+                voltage = current = None
+            power = apparent = None
+        estimated = False
+        if not current and voltage and (apparent or power):
+            current = (apparent or power) / voltage
+            estimated = not apparent
+        item.update(voltage_v=voltage, current_a=current, power_w=power,
+                    estimated=estimated)
+    voltages = set(round(e["voltage_v"], 6) for e in equipment if e["voltage_v"])
+    voltage = record["source_voltage"]
+    if not voltage and len(voltages) == 1:
+        voltage = next(iter(voltages))
+    current = record["source_current"] or None
+    compatible = len(voltages) <= 1 and (
+        not voltage or not voltages or round(voltage, 6) in voltages)
+    if current is None and equipment and compatible and all(
+            e["current_a"] is not None for e in equipment):
+        current = sum(e["current_a"] for e in equipment)
+    load = record["source_load"] or None
+    if load is None and voltage and current is not None:
+        load = current * voltage
+    power = None
+    if equipment and all(e["power_w"] is not None for e in equipment):
+        power = sum(e["power_w"] for e in equipment)
+    drop = voltage_drop(current, record["length_m"], record["conductor"]["section_mm2"],
+                        voltage, record["resistance"])
+    limit = record["ampacity_a"]
+    record.update(voltage_v=voltage, current_a=current, load_va=load, power_w=power,
+                  estimated=not record["source_current"] and any(e["estimated"] for e in equipment),
+                  reserve_a=limit-current if current is not None and limit is not None else None,
+                  voltage_drop_v=drop["volts"], voltage_drop_pct=drop["percent"])
+    return record
+
+
+def circuit_record(circuit, settings=None, cache=None):
+    """Read one circuit. Share the type cache only within one model refresh."""
+    from Autodesk.Revit.DB import (BuiltInCategory, BuiltInParameter as B, SpecTypeId as S,
+                                   StorageType, UnitTypeId as U)
+    from lowlife import circuit_builtins, wire_catalog
+    from lowlife.scs import safe_element_name
+    settings = settings or {}
+    cache = {} if cache is None else cache
+    rules = family_parameter_rules(settings.get("family_rules"))
+    equipment = [_equipment(e, settings, rules, cache) for e in circuit.Elements
+                 if e.Category and id_value(e.Category.Id) != int(BuiltInCategory.OST_GenericModel)]
+    voltage = _double(circuit.get_Parameter(B.RBS_ELEC_VOLTAGE), S.ElectricalPotential, U.Volts) or None
+    load = _double(circuit.get_Parameter(B.RBS_ELEC_APPARENT_LOAD), S.ApparentPower, U.VoltAmperes)
+    current = _double(circuit.get_Parameter(B.RBS_ELEC_APPARENT_CURRENT_PARAM), S.Current, U.Amperes)
+    wire = getattr(circuit, "WireType", None)
+    key = circuit.LookupParameter(wire_catalog.DEFAULT_KEY_PARAM_NAME)
+    label = u""
+    if key and key.HasValue and (key.StorageType != StorageType.ElementId or id_value(key.AsElementId()) > 0):
+        label = wire_catalog.param_text(circuit, wire_catalog.DEFAULT_KEY_PARAM_NAME)
+    if not key:
+        label = safe_element_name(wire) or u""
+    descriptions = (p.AsString() for p in circuit.Parameters
+                    if p.StorageType == StorageType.String and p.HasValue)
+    conductor = conductor_parts(label, settings.get("conductor_mask"), descriptions)
+    if not conductor["section_mm2"]:
+        conductor["section_mm2"] = settings.get("section_mm2")
+    limit = None
+    if wire:
+        for name in (u"Допустимый ток", u"Ampacity", u"Номинальный ток"):
+            limit = _double(wire.LookupParameter(name), S.Current, U.Amperes)
+            if limit is not None:
+                break
+    return apply_mode({
+        "id": id_value(circuit.Id), "number": circuit.CircuitNumber or u"",
+        "panel": circuit_builtins.circuit_panel_name(circuit),
+        "name": circuit_builtins.circuit_load_name(circuit),
+        "equipment": equipment, "element_count": len(equipment),
+        "source_voltage": voltage, "source_load": load if voltage else None,
+        "source_current": current if voltage else None,
+        "length_m": circuit.Length * FT_TO_M, "wire": label, "conductor": conductor,
+        "ampacity_a": limit, "resistance": settings.get("resistance_ohm_mm2_m", COPPER_RESISTIVITY),
+    })
 
 
 def summarize(records):

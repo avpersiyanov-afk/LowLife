@@ -54,3 +54,40 @@ def test_selected_circuit_builds_bindable_equipment_rows():
 def test_family_parameter_rules():
     from lowlife.circuit_load import family_parameter_rules
     assert family_parameter_rules("Светильник=Мощность расчетная\nРозетка=Power") == {"светильник": "Мощность расчетная", "розетка": "Power"}
+
+
+def test_wire_diameter_is_not_section():
+    label = "Cable 1х2х0,80"
+    assert conductor_parts(label)["section_mm2"] is None
+    assert conductor_parts(label, descriptions=["диаметр 0,8 мм (сечением 0,5 мм.кв.)"])["section_mm2"] == 0.5
+
+
+def test_modes_recalculate_load_drop_and_reserve_without_partial_totals():
+    from lowlife.circuit_load import apply_mode
+    record = dict(source_voltage=None, source_current=None, source_load=None,
+                  ampacity_a=1, length_m=10, resistance=0.018, conductor={"section_mm2": 0.5},
+                  equipment=[dict(readings={}, modes={"A": (12, 0.002), "B": (24, 0.001)})
+                             for _ in range(2)])
+    assert apply_mode(record)["current_a"] is None
+    assert apply_mode(record, "A")["current_a"] == 0.004
+    assert record["load_va"] == 0.048
+    assert record["reserve_a"] == 0.996
+    assert round(record["voltage_drop_pct"], 5) == 0.024
+    assert apply_mode(record, "B")["current_a"] == 0.002
+    del record["equipment"][0]["modes"]["B"]
+    assert apply_mode(record, "B")["current_a"] is None
+    assert record["voltage_drop_pct"] is None
+    assert apply_mode(record)["voltage_v"] is None
+
+
+def test_zero_circuit_values_do_not_hide_equipment_and_mixed_voltages_do_not_sum():
+    from lowlife.circuit_load import apply_mode
+    record = dict(source_voltage=230, source_current=0, source_load=0, ampacity_a=None,
+                  length_m=10, resistance=0.018, conductor={"section_mm2": None},
+                  equipment=[dict(readings={"power_w": 1, "voltage_v": 230}, modes={})])
+    assert apply_mode(record)["current_a"] == 1 / 230
+    assert record["estimated"]
+    assert record["power_w"] == record["load_va"] == 1
+    record["equipment"].append(dict(readings={"voltage_v": 12, "current_a": 1}, modes={}))
+    assert apply_mode(record)["current_a"] is None
+    assert record["load_va"] is None
