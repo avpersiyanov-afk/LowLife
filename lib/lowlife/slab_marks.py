@@ -100,9 +100,8 @@ class SlabProbe(object):
     точкой — низ перекрытия/потолка, верхние под ней — пол. Грани читаются
     один раз на элемент. Элементы с наклонными гранями (пандус, скатная
     крыша) — пересечением вертикали с телом (Solid.IntersectWithCurve).
-    На 12 извещателях прежний вариант (запрос по габаритам к каждой связи
-    и пересечение с телами огромных плит на каждой точке) шёл ~0,7 с на
-    точку; теперь Revit на точке не опрашивается вовсе.
+    При verify_slab_above=True пропуски горизонтальных граней проверяются
+    по телам плит, которые могут быть ближе найденной поверхности.
 
     Раньше это был ReferenceIntersector по 3D-виду: создание вида, скрытие
     в нём категорий и регенерация на большой модели со связями занимали
@@ -125,8 +124,10 @@ class SlabProbe(object):
         int(BuiltInCategory.OST_Ceilings): core.CEILING,
     }
 
-    def __init__(self, doc, opening_size_mm=0.0, sources=None, categories=None, down_range_mm=PROBE_DOWN_MM):
+    def __init__(self, doc, opening_size_mm=0.0, sources=None, categories=None,
+                 down_range_mm=PROBE_DOWN_MM, verify_slab_above=False):
         self.doc = doc
+        self.verify_slab_above = verify_slab_above
         self._source_override = sources
         self._category_override = categories
         self.down_range_mm = down_range_mm
@@ -328,6 +329,7 @@ class SlabProbe(object):
         x_mm, y_mm, z_mm = mm(x), mm(y), mm(origin_z)
         up = []
         down = []
+        missed = []
         for key, z_min, z_max in self._grid.at(x_mm, y_mm):
             # только элементы в пределах PROBE_UP_MM над точкой и PROBE_DOWN_MM
             # под ней — иначе для каждой новой точки читались бы грани всех
@@ -340,8 +342,24 @@ class SlabProbe(object):
                 element_up, element_down = self._sloped_hits(key, x, y, origin_z)
             else:
                 element_up, element_down = core.vertical_hits(faces, x_mm, y_mm, z_mm)
+                if (self.verify_slab_above and kind == core.SLAB
+                        and not element_up and z_max > z_mm):
+                    missed.append((z_min, key))
             up.extend((d, kind, key) for d in element_up)
             down.extend((d, kind, key) for d in element_down)
+        # Контур может пропустить плиту КР под отделкой АР. Проверяем тело
+        # только если оно может оказаться ближе уже найденного перекрытия.
+        if missed:
+            nearest = core.nearest([(d, kind) for d, kind, key in up], core.SLAB)
+            for z_min, key in sorted(missed):
+                if nearest is not None and z_min >= z_mm + nearest:
+                    break
+                distances, _down = self._sloped_hits(key, x, y, origin_z)
+                if distances:
+                    distance = min(distances)
+                    if nearest is None or distance < nearest:
+                        up.append((distance, core.SLAB, key))
+                        nearest = distance
         if self.first_ray_seconds is None:
             self.first_ray_seconds = time.time() - started
         self.points += 1
