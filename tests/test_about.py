@@ -3,6 +3,8 @@
 
 import io
 import os
+import sys
+from types import ModuleType
 
 from lowlife import about
 
@@ -21,6 +23,29 @@ def _write(root, rel, text):
 def test_no_git_dir(tmpdir):
     assert about.git_revision(str(tmpdir)) is None
     assert about.version_text(str(tmpdir)) == u"неизвестна"
+    assert about.change_date_text(str(tmpdir)) == u"неизвестна"
+
+
+def test_change_date_uses_local_commit_time_and_closes_repo(tmpdir, monkeypatch):
+    root = str(tmpdir)
+    _write(root, "HEAD", SHA)
+    package = ModuleType("pyrevit")
+    utils = ModuleType("pyrevit.coreutils")
+    package.coreutils = utils
+    monkeypatch.setitem(sys.modules, "pyrevit", package)
+    monkeypatch.setitem(sys.modules, "pyrevit.coreutils", utils)
+    repo = ModuleType("repo")
+    closed = []
+    utils.git = utils
+    utils.get_repo = lambda path: utils
+    utils.repo = repo
+    repo.Dispose = lambda: closed.append(True)
+    repo.Head = repo.Tip = repo.Committer = repo.When = repo.LocalDateTime = repo
+    repo.ToString = lambda fmt: {u"dd.MM.yyyy HH':'mm": u"16.12.2026 21:36"}[fmt]
+    assert about.change_date_text(root) == u"16.12.2026 21:36"
+    repo.Tip = None
+    assert about.change_date_text(root) == u"неизвестна"
+    assert closed == [True, True]
 
 
 def test_loose_branch_ref(tmpdir):
