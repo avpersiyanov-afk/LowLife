@@ -8,6 +8,7 @@ from lowlife import documentation_registry_core as registry
 from lowlife.documentation_check_results import show_results
 from lowlife.documentation_check_settings import SETTINGS, SHEET_SCOPE_FIELDS, custom_rules, edit_rules
 from lowlife.fop_catalog import split_names
+from lowlife.xlsx_dialogs import XLSX_FILTER, save_xlsx_path
 from lowlife.i18n import tr
 from lowlife.link_views import safe_name
 from lowlife.select_list import CommandSwitchWindow, SelectFromList
@@ -22,7 +23,7 @@ TITLE = tr(u"Проверка документации", u"Documentation check")
 
 def _export(rows):
     name = tr(u"Реестр листов", u"Sheet register")
-    path = forms.save_file(file_ext="xlsx", default_name=name)
+    path = save_xlsx_path(name)
     if not path:
         return
     headers = [tr(u"Комплект", u"Sheet set"), tr(u"Имя листа", u"Sheet name")]
@@ -73,7 +74,7 @@ def _report(findings, count, nodes, selected, matches, status):
 
 
 def _read_register(settings):
-    path = forms.pick_file(file_ext="xlsx")
+    path = forms.pick_file(files_filter=XLSX_FILTER)
     if not path:
         return None
     values = read_xlsx(path)

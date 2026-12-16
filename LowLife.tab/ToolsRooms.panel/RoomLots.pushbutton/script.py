@@ -13,6 +13,7 @@ __doc__ = (
 __author__ = "Pipers"
 
 from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.xlsx_dialogs import save_xlsx_path
 from lowlife.i18n import tr
 from lowlife import select_list
 
@@ -113,7 +114,7 @@ summary = tr(u"Лотов всего: {}\nДвухуровневых лотов:
 if not multi:
     forms.alert(summary)
 elif forms.alert(summary + tr(u"\n\nСохранить список в Excel?"), yes=True, no=True):
-    path = forms.save_file(file_ext='xlsx', default_name=tr(u"Двухуровневые лоты"))
+    path = save_xlsx_path(tr(u"Двухуровневые лоты"))
     if path:
         rows = [columns] + [_lot_row(lot) for lot in multi]
         write_xlsx(path, rows, sheet_name=u"Лоты", col_widths=[24, 14, 40, 30])

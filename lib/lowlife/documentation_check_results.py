@@ -22,6 +22,7 @@ from lowlife.xlsx_io import write_workbook
 
 from lowlife import documentation_registry_core as registry, ui_theme, xaml_i18n
 from lowlife.equipment_tags import id_int
+from lowlife.xlsx_dialogs import save_xlsx_path
 from lowlife.i18n import tr
 from lowlife.link_views import safe_name
 
@@ -197,8 +198,8 @@ class _ResultsWindow(forms.WPFWindow):
 
     def _save(self, sender, args):
         try:
-            path = forms.save_file(file_ext="xlsx", default_name=tr(u"Замечания по документации",
-                                                                    u"Documentation findings"))
+            path = save_xlsx_path(tr(u"Замечания по документации",
+                                     u"Documentation findings"))
             if path:
                 tables = report_data.tables(self.model, self._sheet_count, self._all, self._rows, self._status)
                 write_workbook(path, tables)

@@ -4,7 +4,7 @@ __title__ = u"Выгрузить\nсправочник"
 __doc__ = u"Выгрузка справочника кабелей в .xlsx."
 __author__ = "Pipers"
 
-import re
+from lowlife.xlsx_dialogs import save_xlsx_path
 from lowlife.i18n import tr
 import traceback
 
@@ -22,7 +22,7 @@ doc = revit.doc
 TITLE = tr(u"Выгрузка справочника кабелей")
 
 ks = choose_catalog(doc, TITLE)
-path = forms.save_file(file_ext='xlsx', default_name=re.sub(r'[\\/:*?"<>|]', u'_', ks.name))
+path = save_xlsx_path(ks.name)
 if not path:
     script.exit()
 

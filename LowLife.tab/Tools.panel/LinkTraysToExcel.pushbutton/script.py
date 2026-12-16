@@ -9,6 +9,7 @@ __doc__ = (
 __author__ = "Pipers"
 
 import os
+from lowlife.xlsx_dialogs import save_xlsx_path
 from lowlife.i18n import tr
 import traceback
 
@@ -59,9 +60,7 @@ try:
                     title=TITLE, exitscript=True)
 
     default_name = tr(u"Лотки связи - {}").format(view.Name)
-    for ch in u'\\/:*?"<>|':
-        default_name = default_name.replace(ch, u"_")
-    path = forms.save_file(file_ext='xlsx', default_name=default_name)
+    path = save_xlsx_path(default_name)
     if not path:
         script.exit()
 
