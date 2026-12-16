@@ -15,17 +15,40 @@ _SECTION = re.compile(u"(\\d+(?:[.,]\\d+)?)\\s*(?:\u043c\u043c\\.?\\s*\u043a\u04
 
 
 def conductor_parts(label, mask=u"{mark} {section}\u043c\u043c\u00b2", descriptions=()):
-    """Extract conductor mark and copper cross-section using a configurable mask."""
+    """Extract explicitly configured cross-section; never infer it from diameter."""
     text = label or u""
-    match = _SECTION.search(text)
-    section = float(match.group(1).replace(",", ".")) if match else None
-    mark = text[:match.start()].strip(" -") if match else text.strip()
+    default_mask = u"{mark} {section}\u043c\u043c\u00b2"
+    mask = mask or default_mask
+    section, mark = None, text.strip()
+    tokens = re.split(u"({mark}|{section})", mask)
+    if (tokens.count(u"{mark}") == 1 and tokens.count(u"{section}") == 1
+            and not any(u"{" in t or u"}" in t for t in tokens[::2])):
+        pattern = []
+        for token in tokens:
+            if token == u"{mark}":
+                pattern.append(u"(?P<mark>.+?)")
+            elif token == u"{section}":
+                pattern.append(u"(?P<section>[0-9]+(?:[.,][0-9]+)?)")
+            else:
+                pattern.append(u"".join(u"\\s*" if c.isspace() else re.escape(c)
+                                        for c in token))
+        match = re.match(u"^" + u"".join(pattern) + u"$", text.strip(), re.I)
+        if match:
+            mark = match.group("mark").strip(" -")
+            section = float(match.group("section").replace(",", "."))
+    if section is None:
+        match = _SECTION.search(text)
+        if match:
+            section = float(match.group(1).replace(",", "."))
+            mark = text[:match.start()].strip(" -")
     if section is None:
         for description in descriptions:
             match = _SECTION.search(description or u"")
             if match:
                 section = float(match.group(1).replace(",", "."))
                 break
+    if section is not None and (section <= 0 or math.isinf(section)):
+        section = None
     return {"mark": mark, "section_mm2": section, "label": text, "mask": mask}
 
 
