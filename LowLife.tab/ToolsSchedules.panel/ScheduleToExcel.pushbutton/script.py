@@ -5,6 +5,7 @@ __doc__ = u"Экспорт спецификации в .xlsx: первый ст�
 __author__ = "Pipers"
 
 import os
+from lowlife.xlsx_dialogs import save_xlsx_path
 from lowlife.i18n import tr
 import traceback
 
@@ -63,7 +64,7 @@ try:
             exitscript=True
         )
 
-    path = forms.save_file(file_ext='xlsx', default_name=name)
+    path = save_xlsx_path(name)
     if not path:
         script.exit()
 

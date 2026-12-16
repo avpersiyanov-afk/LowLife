@@ -12,6 +12,7 @@ table_to_sheet/table_from_sheet).
 
 from lowlife import ui_theme
 from lowlife import soue_floor_core as core
+from lowlife.xlsx_dialogs import XLSX_FILTER, save_xlsx_path
 from lowlife.i18n import tr
 from lowlife import soue_floor_settings as cfg
 
@@ -32,9 +33,8 @@ def room_name_counts(doc):
 
 def export_rows(rows):
     """Выгрузка строк в .xlsx (путь спрашивается). True — сохранено."""
-    from pyrevit import forms
     from lowlife.xlsx_io import write_xlsx
-    path = forms.save_file(file_ext='xlsx', default_name=tr(u"СОУЭ — помещения объекта"))
+    path = save_xlsx_path(tr(u"СОУЭ — помещения объекта"))
     if not path:
         return False
     write_xlsx(path, core.table_to_sheet(rows), sheet_name=tr(u"Помещения"),
@@ -46,7 +46,7 @@ def import_rows():
     """Загрузка строк из .xlsx (путь спрашивается). None — отмена/ничего не прочитано."""
     from pyrevit import forms
     from lowlife.xlsx_io import read_xlsx
-    path = forms.pick_file(file_ext='xlsx')
+    path = forms.pick_file(files_filter=XLSX_FILTER)
     if not path:
         return None
     rows = core.table_from_sheet(read_xlsx(path))

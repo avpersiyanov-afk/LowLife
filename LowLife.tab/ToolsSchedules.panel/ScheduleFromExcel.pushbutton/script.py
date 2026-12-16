@@ -5,6 +5,7 @@ __doc__ = u"Импорт правок из .xlsx обратно в модель:
 __author__ = "Pipers"
 
 import traceback
+from lowlife.xlsx_dialogs import XLSX_FILTER
 from lowlife.i18n import tr
 
 import clr
@@ -20,7 +21,7 @@ doc = revit.doc
 
 
 try:
-    path = forms.pick_file(file_ext='xlsx')
+    path = forms.pick_file(files_filter=XLSX_FILTER)
     if not path:
         script.exit()
 
