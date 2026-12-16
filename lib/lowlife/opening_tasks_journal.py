@@ -211,10 +211,9 @@ def enqueue(items, data):
         if core.dumps(latest) == payload:
             return list(items)
     item_id = core.guid()
-    if payload in previous:
-        # A -> B -> A in one backlog contains two distinct publications of A.
-        # The server hashes the payload, so retries of the second A need their own hash.
-        payload = core.dumps(dict(data, publication_id=item_id))
+    # Each queued event needs its own hash, even after the backlog is drained.
+    # Retries reuse the persisted payload and therefore the same publication ID.
+    payload = core.dumps(dict(data, publication_id=item_id))
     return list(items) + [dict(id=item_id, scope=scope, payload=payload)]
 
 
