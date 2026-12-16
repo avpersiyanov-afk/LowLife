@@ -30,6 +30,18 @@ PALETTES = {
 }
 
 
+def bitmap(path):
+    """Load an icon without keeping the extension file locked."""
+    from System import Uri
+    from System.Windows.Media.Imaging import BitmapCacheOption, BitmapImage
+    bmp = BitmapImage()
+    bmp.BeginInit()
+    bmp.UriSource = Uri(path)
+    bmp.CacheOption = BitmapCacheOption.OnLoad
+    bmp.EndInit()
+    return bmp
+
+
 def current_theme():
     """Reuse pyRevit's theme helper; Windows app preference is the standalone fallback."""
     try:

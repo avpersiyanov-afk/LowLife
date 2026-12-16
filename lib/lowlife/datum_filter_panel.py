@@ -220,14 +220,7 @@ class Panel(IDockablePaneProvider):
         self.page.IsVisibleChanged += self.on_visible
 
     def SetupDockablePane(self, data):
-        # Revit owns the dockable-pane host and initializes it during startup.
-        # Applying the shared WPF resource dictionary here can destabilize the
-        # host (including blank native panes and a subsequent Revit crash).
-        data.FrameworkElement = self.page
-        data.VisibleByDefault = False
-        state = DockablePaneState()
-        state.DockPosition = DockPosition.Right
-        data.InitialState = state
+        setup_page(data, self.page)
 
     def subscribe(self):
         self.uiapp.ViewActivated += self.on_changed
@@ -522,7 +515,18 @@ class Panel(IDockablePaneProvider):
         self.cfg.SETTINGS.get_settings_interactive()
 
 
-def install(uiapp, definition=None):
+def setup_page(data, page):
+    # Revit owns the dockable-pane host and initializes it during startup.
+    # Applying the shared WPF resource dictionary here can destabilize the
+    # host (including blank native panes and a subsequent Revit crash).
+    data.FrameworkElement = page
+    data.VisibleByDefault = False
+    state = DockablePaneState()
+    state.DockPosition = DockPosition.Right
+    data.InitialState = state
+
+
+def install(uiapp, definition=None, factory=Panel):
     """Also callable on the first button click after deploying without restart."""
     definition = definition or DEFAULT_FILTER
     existing = AppDomain.CurrentDomain.GetData(definition.state_key)
@@ -530,14 +534,15 @@ def install(uiapp, definition=None):
         return existing
     if DockablePane.PaneIsRegistered(pane_id(definition)):
         raise RuntimeError(tr(u'Для обновления панели перезапустите Revit.'))
-    panel = Panel(uiapp, definition)
+    panel = factory(uiapp, definition)
     try:
         uiapp.RegisterDockablePane(pane_id(definition), tr(definition.title), panel)
     except Exception:
         panel.event.Dispose()
         raise
     AppDomain.CurrentDomain.SetData(definition.state_key, panel)
-    panel.subscribe()
+    if hasattr(panel, 'subscribe'):
+        panel.subscribe()
     return panel
 
 

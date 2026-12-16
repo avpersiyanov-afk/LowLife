@@ -1,4 +1,8 @@
 {
+ "Отображение LowLife": "LowLife display",
+ "На ленте": "On the ribbon",
+ "В отдельном окне": "In a separate window",
+ "Чтобы снова открыть окно, нажмите «Поиск» на панели LowLife.": "Click Search on the LowLife panel to reopen the window.",
  "Анимация снега на праздничных иконках": "Animate snow on holiday icons",
  "Снег недоступен. Проверьте сезон, эффекты Windows и файл LowLifeSnow.off.": "Snow is unavailable. Check the holiday dates, Windows animations and LowLifeSnow.off.",
  "Недопустимое имя файла: {}": "Invalid file name: {}",

@@ -6,6 +6,12 @@
 
 The first panel of the tab, visible under any theme: two small stacks with the «About», «Search», «Create my panel», «Feedback» and «Language» buttons with captions, and the «Theme» list.
 
+### LowLife display
+
+In **About**, choose **On the ribbon** (default) or **In a separate window** and close the settings. LowLife remembers your choice. Dock the window next to the Project Browser or leave it floating. The LowLife controls stay on the ribbon. Click **Search** to reopen the window.
+
+Expand a group and click a command or type to search. Enter runs the first match and Esc clears the search. Check **Only the selected ribbon theme** to filter the list. To restore the ribbon, choose **On the ribbon** in **About**.
+
 ### Search
 
 Finds any LowLife button and runs it — no need to remember which panel it's on.

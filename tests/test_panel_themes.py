@@ -55,6 +55,33 @@ def appdata(tmpdir, monkeypatch):
     return tmpdir
 
 
+def test_window_mode_preserves_theme(appdata):
+    assert not panel_themes.window_enabled()
+    panel_themes.save_selected("SCS")
+    assert panel_themes.save_window(True)
+    assert panel_themes.load_selected() == "SCS"
+    panel_themes.save_selected("ACS")
+    assert panel_themes.window_enabled()
+    assert panel_themes.save_window(False)
+    assert not panel_themes.window_enabled()
+    assert panel_themes.load_selected() == "ACS"
+
+
+def test_command_groups_use_original_buttons_and_custom_panels():
+    from lowlife import ribbon_catalog, favorites_core
+    entries = ribbon_catalog.list_buttons()
+    groups = panel_themes.command_groups(entries, {})
+    assert [b for _, _, buttons in groups for b in buttons] == entries
+    button = next(e for e in entries if e['button'] == 'PlaceRouteNodes' and e['panel'] == 'SCS')
+    custom = {'panels': [{'title': 'Custom', 'buttons': [favorites_core.button_ref(button)]}]}
+    mine = panel_themes.command_groups(entries, custom, panel_themes.MINE)
+    assert mine[0][1:] == ('Custom', [button])
+    assert all(key == '_Themes' for key, _, _ in mine[1:])
+    for theme, expected in [('SCS', True), ('Settings', False)]:
+        groups = panel_themes.command_groups(entries, custom, theme, button['title'])
+        assert any(button in items for _, _, items in groups) == expected
+
+
 def test_selected_theme_is_remembered(appdata):
     assert panel_themes.load_selected() is None
     panel_themes.save_selected(u"КНК")
@@ -218,6 +245,16 @@ def test_switching_themes_updates_only_lowlife_panels(monkeypatch, use_folder_na
         assert unrelated.buttons[0].visible
 
     assert resize_writes == [controls.adwindows]
+    window = types.SimpleNamespace(select_theme=lambda name: setattr(window, 'theme', name))
+    monkeypatch.setattr(panel_themes, 'active_window', lambda: window)
+    for name in ('SCS', panel_themes.MINE):
+        panel_themes.apply_theme(name)
+        assert window.theme == name
+        for panel in panels:
+            assert panel.visible == panel.adwindows.IsVisible == (panel in (controls, unrelated))
+    monkeypatch.setattr(panel_themes, 'active_window', lambda: None)
+    panel_themes.apply_theme('SCS')
+    assert scs.visible and notes.visible and not favorite.visible
     for theme in panel_themes.THEMES:
         controls.adwindows.ResizeStyle = original
         panel_themes.apply_theme(theme)

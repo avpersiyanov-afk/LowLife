@@ -226,7 +226,12 @@ def switch(lang):
     saved = i18n.save(lang)
     if saved is None:
         return None
-    return apply_language(saved)
+    applied = apply_language(saved)
+    from lowlife import panel_themes
+    pane = panel_themes.active_window()
+    if pane is not None:
+        pane.render()
+    return applied
 
 
 def restore_on_idle(app):
