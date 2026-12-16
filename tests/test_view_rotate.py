@@ -104,6 +104,49 @@ def test_selected_cable_tray_ignores_ambiguous_selection(monkeypatch):
     assert selected_cable_tray(doc, uidoc) is None
 
 
+@pytest.mark.parametrize("cancel", [False, True])
+def test_rotate_button_picks_once_before_transaction(monkeypatch, cancel):
+    import os
+    import runpy
+    from lowlife import view_rotate
+
+    calls = []
+    view = object()
+    ref = object()
+
+    def pick(kind, selection_filter, prompt):
+        calls.append(kind)
+        if cancel:
+            raise RuntimeError()
+        return ref
+
+    ns = types.SimpleNamespace
+    modules = {
+        "Autodesk.Revit.DB": ns(View3D=object, Transaction=lambda *args: ns(
+            Start=lambda: calls.append("start"), Commit=lambda: calls.append("commit"))),
+        "Autodesk.Revit.Exceptions": ns(OperationCanceledException=RuntimeError),
+        "Autodesk.Revit.UI.Selection": ns(ObjectType=ns(PointOnElement="pick")),
+        "pyrevit": ns(forms=ns(), script=ns(exit=sys.exit), revit=ns(
+            doc=ns(ActiveView=view), uidoc=ns(Selection=ns(PickObject=pick),
+                                             RefreshActiveView=lambda: calls.append("refresh")))),
+    }
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(view_rotate, "unsupported_reason", lambda v: None)
+    monkeypatch.setattr(view_rotate, "make_pick_filter", lambda doc, trays_only: None)
+    monkeypatch.setattr(view_rotate, "picked_direction", lambda doc, r: (r, ""))
+    monkeypatch.setattr(view_rotate, "align_view", lambda v, d: calls.append((v, d)))
+    path = os.path.join(os.path.dirname(__file__), "..", "LowLife.tab", "Tools.panel",
+                        "Rotate3DView.pushbutton", "script.py")
+    if cancel:
+        with pytest.raises(SystemExit):
+            runpy.run_path(path)
+        assert calls == ["pick"]
+    else:
+        runpy.run_path(path)
+        assert calls == ["pick", "start", (view, ref), "commit", "refresh"]
+
+
 def test_standard_3d_view_prefers_default_view(monkeypatch):
     db = types.ModuleType("Autodesk.Revit.DB")
 

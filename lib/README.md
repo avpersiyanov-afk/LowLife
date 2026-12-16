@@ -348,9 +348,8 @@ xmax, ymax)`, `ValueError` для вырожденной рамки; `MODES` —
 `selected_cable_tray(doc, uidoc)` — единственный выбранный кабельный лоток;
 `create_view_aligned_to_element(doc, element, name)` — создание изометрического
 3D вида и его разворот по прямому элементу внутри транзакции;
-`make_pick_filter(doc, linked)` — фильтр для `PickObject`: элементы модели
-(`ObjectType.Element`) или связей (`ObjectType.LinkedElement`, где Revit
-даёт выбирать только содержимое связей); `picked_direction(doc, reference)` — направление оси в
+`make_pick_filter(doc, trays_only=False)` — единый фильтр для прямых элементов модели и связей
+(`ObjectType.PointOnElement`), на плане только для лотков модели (`ObjectType.Element`); `picked_direction(doc, reference)` — направление оси в
 координатах модели (с трансформацией связи); `view_pivot(view)` — центр
 рамки 3D вида или `CropBox`; `align_view(view, direction)` — поворачивает
 рамку 3D вида (стороны параллельно оси) и камеру, в открытой транзакции.
