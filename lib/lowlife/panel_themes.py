@@ -423,16 +423,30 @@ def apply_theme(selected_theme):
         panel_changes.append((panel, panel_visible))
 
     mine = selected_theme == MINE
+    controls = None
     for group, target in ((_favorite_panels(), mine),
                           (_always_visible_panels(), True),
                           (_other_panels(), not mine)):
         for folder, title in group:
             panel = _find_panel(panels, folder, title)
             if panel is not None:
+                if folder == THEME_PANEL_FOLDER:
+                    controls = panel
                 panel_changes.append((panel, target))
 
     from lowlife import ribbon_snow
     ribbon_snow.pause()
+    # Revit can hide stacked button text even while the panel stays visible.
+    # Protect the controls before adding the incoming theme to the ribbon.
+    if controls is not None:
+        strip = ribbon_language.adwindows_panel(controls)
+        style = getattr(strip, "ResizeStyle", None)
+        if style is not None:
+            flags = type(style)
+            protected = style | flags.NeverHideText | flags.NeverCollapsePanel
+            if protected != style:
+                strip.ResizeStyle = protected
+
     # Hide outgoing panels first. Prepare incoming buttons while their panels
     # are still hidden. The AdWindows strip can remain visible independently.
     for showing in (False, True):

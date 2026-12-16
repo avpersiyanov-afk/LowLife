@@ -125,14 +125,26 @@ def test_favorite_panels_are_discovered_separately(tmpdir):
 def test_switching_themes_updates_only_lowlife_panels(monkeypatch, use_folder_names):
     writes = []
 
+    class ResizeStyles(int):
+        NeverHideText = 2
+        NeverCollapsePanel = 8
+
+    original = ResizeStyles(1)
+    protected = original | ResizeStyles.NeverHideText | ResizeStyles.NeverCollapsePanel
+    resize_writes = []
+
     class Tracked(object):
         def __setattr__(self, attr, value):
             if attr in ('visible', 'IsVisible'):
                 writes.append((self, value))
+            if attr == 'ResizeStyle':
+                resize_writes.append(self)
+                value = ResizeStyles(value)
             object.__setattr__(self, attr, value)
 
     class AdWindowsPanel(Tracked):
         IsVisible = True
+        ResizeStyle = original
 
     class Button(Tracked):
         def __init__(self, name):
@@ -200,6 +212,13 @@ def test_switching_themes_updates_only_lowlife_panels(monkeypatch, use_folder_na
         assert not writes
         for panel in panels:
             assert panel.visible == panel.adwindows.IsVisible == (panel in visible_panels)
+            assert panel.adwindows.ResizeStyle == (protected if panel is controls else original)
         assert [button.visible for button in scs.buttons] == scs_buttons
         assert circuits.buttons[0].visible == (circuits in visible_panels)
         assert unrelated.buttons[0].visible
+
+    assert resize_writes == [controls.adwindows]
+    for theme in panel_themes.THEMES:
+        controls.adwindows.ResizeStyle = original
+        panel_themes.apply_theme(theme)
+        assert controls.adwindows.ResizeStyle == protected
