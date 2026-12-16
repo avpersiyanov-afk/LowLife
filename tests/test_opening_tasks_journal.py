@@ -96,6 +96,31 @@ def test_queue_preserves_a_return_to_an_earlier_pending_snapshot():
     assert repeated == first
 
 
+def test_queue_preserves_return_after_each_acknowledgement():
+    from contextlib import nullcontext
+
+    class Store:
+        data = {'items': []}
+        def read(self, **kwargs):
+            return copy.deepcopy(self.data)
+        def write(self, value, notify=True):
+            self.data = copy.deepcopy(value)
+            return True
+
+    store = Store()
+    first = j.snapshot(registry(), 'P', 'KR', 'kr', 'A')
+    published = []
+    for data in (first, dict(first, model_title='B'), first):
+        store.data['items'] = j.enqueue(store.data['items'], data)
+        item = store.data['items'][0]
+        assert c.loads(item['payload'])['publication_id'] == item['id']
+        sent, blocked = j.drain_pending(store, lambda i: published.append(i['payload']), nullcontext)
+        assert sent == [item['id']] and not blocked
+        assert store.data['items'] == []
+    assert len(set(published)) == 3
+    assert [c.loads(p)['model_title'] for p in published] == ['A', 'B', 'A']
+
+
 def test_failed_revision_blocks_later_revisions_but_not_other_models():
     data=j.snapshot(registry(),'P','VIS','vis','Name')
     items=j.enqueue([],data)
