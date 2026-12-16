@@ -85,6 +85,14 @@ detached HEAD — хеш в самом HEAD) и возвращает `(ветк�
 или угол поворота по часовой) и признак акцента (оранжевая «Γ», как в логотипе).
 Без Revit API, покрыт `tests/test_about.py`.
 
+## command_pane.py
+
+Закрепляемое окно LowLife. `install` регистрирует его через `datum_filter_panel.install`
+при загрузке расширения. `switch` показывает окно и переключает ленту после закрытия
+«О программе». Флаг `window` в LowLifeTheme_settings.json независим от темы.
+`panel_themes.command_groups` собирает группы из каталога и своих панелей.
+Кнопки передают исходную запись через ExternalEvent в `ribbon_search.run_button`.
+
 ## ribbon_catalog.py
 Список панелей и кнопок вкладки по папкам расширения — для окон «Обратная связь»
 (`pnotes/feedback.py`) и «Поиск» (`ribbon_search.py`). `list_panels(root=None, lang=None)` → `[(подпись панели, [подписи

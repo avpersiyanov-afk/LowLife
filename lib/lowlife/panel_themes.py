@@ -366,6 +366,19 @@ def _panel_titles(tab, ribbon_catalog, include):
     return result
 
 
+WINDOW_KEY = 'LowLife.CommandPane.v1'
+
+
+def active_window():
+    """The provider is shared across engines, the preference across sessions."""
+    try:
+        from System import AppDomain
+    except ImportError:
+        return None
+    pane = AppDomain.CurrentDomain.GetData(WINDOW_KEY)
+    return pane if pane is not None and pane.active else None
+
+
 def apply_theme(selected_theme):
     """Show only the buttons belonging to selected_theme; hide the rest.
 
@@ -434,6 +447,14 @@ def apply_theme(selected_theme):
                     controls = panel
                 panel_changes.append((panel, target))
 
+    window = active_window()
+    if window is not None:
+        if controls is None:
+            raise RuntimeError("LowLife: _Themes")
+        panel_changes = [(panel, panel is controls) for panel in tab]
+        button_changes = []
+        window.select_theme(selected_theme)
+
     from lowlife import ribbon_snow
     ribbon_snow.pause()
     # Revit can hide stacked button text even while the panel stays visible.
@@ -499,6 +520,38 @@ def load_selected():
     """Запомненная тема или None."""
     name = _store().read().get("theme")
     return name if name in THEMES else None
+
+
+def window_enabled():
+    return _store().read().get("window") is True
+
+
+def command_groups(entries, custom, theme=None, query=u""):
+    """Keep original entries for PostCommand, even in a user's custom group."""
+    from collections import OrderedDict
+    from lowlife import ribbon_catalog, favorites_core
+    groups = []
+    if theme == MINE or (theme is None and not query.strip()):
+        for slot, title, buttons in favorites_core.plan(custom, entries)[0]:
+            matches = ribbon_catalog.search([entry for _, entry in buttons], query)
+            if matches:
+                groups.append((slot, title, matches))
+    themed = set(panel for refs in THEMES.values() for panel, button in refs)
+    selected = set(THEMES.get(theme, ()))
+    by_panel = OrderedDict()
+    for entry in ribbon_catalog.search(entries, query):
+        panel = entry["panel"]
+        if theme is not None and panel != THEME_PANEL_FOLDER:
+            if theme == MINE or (panel in themed and (panel, entry["path"][0]) not in selected):
+                continue
+        by_panel.setdefault(panel, []).append(entry)
+    for panel, buttons in by_panel.items():
+        groups.append((panel, ribbon_catalog.localized(buttons[0], "panel_title"), buttons))
+    return groups
+
+
+def save_window(enabled):
+    return _store().update({"window": bool(enabled)})
 
 
 def _theme_combobox(uiapp):
@@ -570,7 +623,11 @@ def restore_on_idle(app):
         except Exception:
             pass
         try:
-            restore_theme(sender, saved)
+            if window_enabled() or active_window() is not None:
+                from lowlife import command_pane
+                command_pane.switch(sender, window_enabled(), remember=False, theme=saved)
+            else:
+                restore_theme(sender, saved)
         except Exception:
             pass
 

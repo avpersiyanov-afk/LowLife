@@ -1,5 +1,7 @@
 title: Поиск
 tooltip: >-
+  В оконном режиме открывает окно LowLife и переводит фокус в поиск.
+  В режиме ленты:
   Найти кнопку LowLife по названию: начните вводить подпись кнопки, название панели или слово из
   подсказки (регистр, «ё»/«е» и английская раскладка не мешают). Enter — запустить найденную кнопку,
   Ctrl+Enter — показать её на ленте (откроет вкладку, и кнопка помигает оранжевой заливкой, даже если текущая тема её скрывает).
@@ -9,6 +11,7 @@ engine:
   persistent: true
 title_en: "Search"
 tooltip_en: >-
+  In window mode, reopen LowLife and focus the search field. In ribbon mode:
   Find a LowLife button by name: start typing a button caption, a panel name or a word from a tooltip
   (in Russian or English; case, «ё»/«е» and the wrong keyboard layout don't matter). Enter — run the
   found button, Ctrl+Enter — show it on the ribbon (opens the tab, and the button blinks with an

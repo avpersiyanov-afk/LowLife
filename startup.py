@@ -130,6 +130,14 @@ except Exception:
     pass
 
 
+try:
+    from lowlife import command_pane as _commands
+    from pyrevit import HOST_APP as _commands_host
+    _commands.install(_commands_host.uiapp)
+except Exception as exc:
+    _crumb(u'окно LowLife: {}'.format(exc))
+
+
 # Панель осей/уровней регистрируется до первого открытия и остаётся немодальной.
 try:
     from lowlife import datum_filter_panel as _datum_filter

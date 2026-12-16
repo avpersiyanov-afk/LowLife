@@ -55,6 +55,13 @@
                     </Hyperlink>
                 </TextBlock>
             </Grid>
+            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                <TextBlock Text="Отображение LowLife" FontWeight="SemiBold"/>
+                <RadioButton x:Name="ribbon_mode" Content="На ленте" Margin="18,0,0,0"/>
+                <RadioButton x:Name="window_mode" Content="В отдельном окне" Margin="16,0,0,0"/>
+            </StackPanel>
+            <TextBlock Text="Чтобы снова открыть окно, нажмите «Поиск» на панели LowLife."
+                       TextWrapping="Wrap" Margin="0,4,0,0"/>
             <CheckBox x:Name="auto_cb" Margin="0,14,0,0"
                       Content="Автоматически обновлять LowLife при запуске Revit"/>
             <CheckBox x:Name="notify_cb" Margin="0,8,0,0"

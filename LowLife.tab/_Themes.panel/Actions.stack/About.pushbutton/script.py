@@ -12,10 +12,10 @@ clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 clr.AddReference('WindowsBase')
 
-from System import Uri
 from System.Diagnostics import Process, ProcessStartInfo
 from System.Windows import Visibility
-from System.Windows.Media.Imaging import BitmapCacheOption, BitmapImage
+from lowlife.ui_theme import bitmap as _bitmap
+from lowlife import panel_themes
 from pyrevit import forms
 
 from lowlife import about, ribbon_snow, updates, greeting_window, wordmark_wpf, xaml_i18n
@@ -28,15 +28,6 @@ def _open_url(url):
     info = ProcessStartInfo(url)
     info.UseShellExecute = True
     Process.Start(info)
-
-
-def _bitmap(path):
-    bmp = BitmapImage()
-    bmp.BeginInit()
-    bmp.UriSource = Uri(path)
-    bmp.CacheOption = BitmapCacheOption.OnLoad
-    bmp.EndInit()
-    return bmp
 
 
 def _revit_version():
@@ -71,6 +62,8 @@ class AboutWindow(forms.WPFWindow):
         self.greeting_cb.Checked += lambda s, e: greeting_window.set_startup_enabled(True)
         self.greeting_cb.Unchecked += lambda s, e: greeting_window.set_startup_enabled(False)
         self._init_usage()
+        self.window_mode.IsChecked = panel_themes.window_enabled()
+        self.ribbon_mode.IsChecked = not self.window_mode.IsChecked
         try:
             self.snow_cb.IsChecked = ribbon_snow.enabled()
             self.snow_cb.Click += self._snow
@@ -126,4 +119,10 @@ def _set_usage(value):
         forms.alert(tr(u'Не удалось сохранить настройку статистики: {}').format(ex), title=u'LowLife')
 
 
-AboutWindow().ShowDialog()
+window = AboutWindow()
+window.ShowDialog()
+enabled = bool(window.window_mode.IsChecked)
+if enabled != panel_themes.window_enabled() or enabled != (panel_themes.active_window() is not None):
+    from pyrevit import HOST_APP
+    from lowlife import command_pane
+    command_pane.switch(HOST_APP.uiapp, enabled)

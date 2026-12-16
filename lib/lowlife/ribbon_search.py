@@ -163,7 +163,7 @@ class SearchWindow(forms.WPFWindow):
 def _find_ribbon_item(entry):
     """(pyRevit-панель, [элементы pyRevit от панели до кнопки]) или (None, None)."""
     from pyrevit.coreutils.ribbon import get_current_ui
-    tabs = get_current_ui().get_pyrevit_tabs()
+    tabs = [tab for tab in get_current_ui().get_pyrevit_tabs() if tab.name == TAB_NAME]
     # у RibbonPanel имя — подпись панели (title из bundle.yaml), см. panel_themes._ribbon_name
     for panel_name in (entry[u"panel_title"], entry[u"panel"]):
         for tab in tabs:
@@ -204,7 +204,7 @@ def _record_usage(uiapp, entry):
         pass
 
 
-def run_button(uiapp, entry):
+def run_button(uiapp, entry, highlight=True):
     """Запускает кнопку как клик по ленте (после завершения этого скрипта). Возвращает текст ошибки или None."""
     from Autodesk.Revit.UI import RevitCommandId
     panel, chain = _find_ribbon_item(entry)
@@ -216,6 +216,9 @@ def run_button(uiapp, entry):
             uiapp.PostCommand(cmd)
             _record_usage(uiapp, entry)
             return None
+    if not highlight:
+        return tr(u"Команда «{}» сейчас недоступна.", u"Command “{}” is currently unavailable.").format(
+            ribbon_catalog.localized(entry, u"title"))
     return (tr(u"Revit не даёт запустить «{}» отсюда (возможно, кнопка недоступна без открытой модели) — "
             u"она подсвечена на ленте.").format(ribbon_catalog.localized(entry, u"title")))
 
@@ -385,6 +388,13 @@ def run(uiapp):
 
 
 def _run(uiapp):
+    from lowlife import panel_themes
+    pane = panel_themes.active_window()
+    if pane is not None:
+        pane.show(uiapp)
+        pane.search.Focus()
+        pane.search.SelectAll()
+        return
     entries = [e for e in ribbon_catalog.list_buttons() if (e[u"panel"], e[u"button"]) != SELF]
     win = SearchWindow(entries)
     ui_theme.apply(win).ShowDialog()
