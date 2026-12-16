@@ -1,16 +1,13 @@
 # -*- coding: utf-8 -*-
 """Поворот 3D вида под ось (`Tools.panel/Rotate3DView`).
 
-В открытом 3D виде пользователь выбирает ось сетки из списка (оси модели и
-загруженных связей — в 3D видах Revit оси обычно не показывает) или кликает
-на виде прямой линейный элемент (стену, линию модели, лоток…, в том числе в
+В открытом 3D виде пользователь выбирает прямой линейный элемент (стену, линию модели, лоток…, в том числе в
 связанном файле), и вид поворачивается вокруг вертикали так, чтобы смотреть вдоль
 или поперёк этой оси: камера доворачивается на ближайший из четырёх углов
 (ось / перпендикуляр к ней, в обе стороны), наклон камеры не меняется.
 Включённая рамка 3D вида поворачивается так же — её стороны становятся
 параллельны и перпендикулярны оси.
-Если заранее выбран один кабельный лоток, вместо этого создаётся новый
-изометрический 3D вид и сразу разворачивается по его направлению.
+На плане выбор лотка обновляет стандартный 3D вид с рамкой вокруг лотка.
 
 Поворот — вокруг вертикали через центр рамки 3D вида, без рамки — через
 центр области подрезки вида, чтобы модель оставалась в кадре.
@@ -152,25 +149,27 @@ def _is_axis_element(element):
     return line is not None and plan_angle(_xyz_tuple(line.Direction)) is not None
 
 
-def make_pick_filter(doc, linked=False):
-    """ISelectionFilter для PickObject: прямые невертикальные линейные
-    элементы. linked=False — элементы модели (ObjectType.Element), True —
-    элементы связанных файлов (ObjectType.LinkedElement: в этом режиме Revit
-    даёт выбирать только содержимое связей)."""
+def make_pick_filter(doc, trays_only=False):
+    """В 3D разрешает прямые элементы модели и связей, на плане только лотки модели."""
     from Autodesk.Revit.DB import ElementId, RevitLinkInstance
     from Autodesk.Revit.UI.Selection import ISelectionFilter
 
+    if trays_only:
+        from lowlife.tray_tags import is_tray
+
     class AxisFilter(ISelectionFilter):
         def AllowElement(self, element):
-            if linked:
-                return isinstance(element, RevitLinkInstance)
-            return _is_axis_element(element)
+            if trays_only:
+                return is_tray(element) and _is_axis_element(element)
+            return isinstance(element, RevitLinkInstance) or _is_axis_element(element)
 
         def AllowReference(self, reference, position):
-            if not linked or reference.LinkedElementId == ElementId.InvalidElementId:
-                return True
             try:
                 link = doc.GetElement(reference.ElementId)
+                if not isinstance(link, RevitLinkInstance):
+                    return self.AllowElement(link)
+                if trays_only or reference.LinkedElementId == ElementId.InvalidElementId:
+                    return False
                 return _is_axis_element(link.GetLinkDocument().GetElement(reference.LinkedElementId))
             except Exception:
                 return False

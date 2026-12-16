@@ -8,24 +8,18 @@ except NameError:  # Python 3
 
 __title__ = u"Повернуть\n3D вид"
 __doc__ = (
-    u"Если перед запуском выбран один кабельный лоток, обновляет стандартный 3D вид и "
-    u"повёрнутый по его направлению. Иначе поворачивает открытый 3D вид под ось: "
-    u"выберите ось сетки из списка "
-    u"(оси модели и связей) или кликните на виде прямую линию, стену, лоток, "
-    u"и вид развернётся вокруг вертикали вдоль или поперёк этой оси. "
-    u"Включённая рамка 3D вида поворачивается так же — её стороны встают "
-    u"параллельно оси."
+    u"Укажите прямой элемент в модели или связи, чтобы повернуть открытый 3D вид "
+    u"и включённую рамку. На плане укажите лоток для обновления стандартного 3D вида."
 )
 __author__ = "Pipers"
 
 import traceback
 from lowlife.i18n import tr
 
-from Autodesk.Revit.DB import Transaction
+from Autodesk.Revit.DB import Transaction, View3D
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from Autodesk.Revit.UI.Selection import ObjectType
 from pyrevit import revit, forms, script
-from lowlife import select_list
 
 from lowlife import view_rotate
 
@@ -59,16 +53,6 @@ def update_tray_view(tray):
         uidoc.ActiveView = target_view
 
 
-selected_tray = view_rotate.selected_cable_tray(doc, uidoc)
-if selected_tray is not None:
-    update_tray_view(selected_tray)
-    script.exit()
-
-reason = view_rotate.unsupported_reason(view)
-if reason:
-    forms.alert(reason, title=TITLE, exitscript=True)
-
-
 def align(direction):
     t = Transaction(doc, TITLE)
     t.Start()
@@ -82,40 +66,30 @@ def align(direction):
     uidoc.RefreshActiveView()
 
 
-FROM_LIST = tr(u"Ось сетки из списка (модель и связи)")
-IN_MODEL = tr(u"Кликнуть линию в модели (ось, стена, лоток, линия…)")
-IN_LINK = tr(u"Кликнуть линию в связанном файле")
-mode = select_list.CommandSwitchWindow.show(
-    [FROM_LIST, IN_MODEL, IN_LINK], message=tr(u"Под какую ось повернуть 3D вид?"))
-if not mode:
+in_3d = isinstance(view, View3D)
+if in_3d:
+    reason = view_rotate.unsupported_reason(view)
+    if reason:
+        forms.alert(reason, title=TITLE, exitscript=True)
+    pick_type = ObjectType.PointOnElement
+    prompt = tr(u"Выберите прямой элемент в модели или связи (Esc — отмена)",
+                u"Pick a straight element in the model or a link (Esc to cancel)")
+else:
+    pick_type = ObjectType.Element
+    prompt = tr(u"Выберите прямой кабельный лоток (Esc — отмена)",
+                u"Pick a straight cable tray (Esc to cancel)")
+
+try:
+    ref = uidoc.Selection.PickObject(
+        pick_type, view_rotate.make_pick_filter(doc, trays_only=not in_3d), prompt)
+except OperationCanceledException:
     script.exit()
 
-if mode == FROM_LIST:
-    axes = view_rotate.list_grid_axes(doc)
-    if not axes:
-        forms.alert(tr(u"В модели и загруженных связях нет прямых осей сетки."),
-                    title=TITLE, exitscript=True)
-    by_label = dict(axes)
-    picked = select_list.SelectFromList.show(
-        [label for label, _d in axes], title=TITLE,
-        button_name=tr(u"Повернуть"), multiselect=False)
-    if not picked:
-        script.exit()
-    direction = by_label[picked]
-else:
-    # Один выбор — и сразу поворот: выбор после поворота (и Esc в нём)
-    # возвращал виду прежнюю ориентацию.
-    linked = mode == IN_LINK
-    try:
-        ref = uidoc.Selection.PickObject(
-            ObjectType.LinkedElement if linked else ObjectType.Element,
-            view_rotate.make_pick_filter(doc, linked),
-            tr(u"Повернуть 3D вид: выберите прямую линию (Esc — отмена)"))
-    except OperationCanceledException:
-        script.exit()
+if in_3d:
     try:
         direction, _name = view_rotate.picked_direction(doc, ref)
     except ValueError as err:
         forms.alert(unicode(err), title=TITLE, exitscript=True)
-
-align(direction)
+    align(direction)
+else:
+    update_tray_view(doc.GetElement(ref.ElementId))
