@@ -28,6 +28,32 @@ from lowlife.ss1_easy_core import match_level
 from lowlife.tray_connection_core import horizontal_distance
 
 
+def check_cables(doc, checks, issue, status):
+    from lowlife.circuit_load import circuit_length_m, conductor_label
+    from lowlife.circuit_builtins import circuit_load_name
+    total = unavailable = 0
+    for circuit in FilteredElementCollector(doc).OfClass(ElectricalSystem):
+        total += 1
+        detail = u"{} · {}".format(circuit.CircuitNumber or u"", circuit_load_name(circuit))
+        if "CAB-103" in checks and circuit.BaseEquipment is None:
+            issue("CAB-103", None, circuit, tr(u"Нет источника цепи", u"No circuit source"), detail)
+        if "CAB-101" in checks:
+            length = circuit_length_m(circuit)
+            if length is None:
+                unavailable += 1
+            elif length <= 0:
+                issue("CAB-101", None, circuit, tr(u"Нулевая длина цепи", u"Zero circuit length"),
+                      detail, expected=u"> 0 m", actual=length)
+        if "CAB-102" in checks and not (conductor_label(circuit) or u"").strip():
+            issue("CAB-102", None, circuit, tr(u"Не назначен проводник", u"Missing conductor"), detail)
+    if unavailable:
+        status["CAB-101"] = tr(u"Длина недоступна у {} цепей",
+                               u"Length unavailable for {} circuits").format(unavailable)
+    if not total:
+        for key in checks:
+            status[key] = tr(u"Нет электрических цепей", u"No electrical circuits")
+
+
 def _loops(doc, settings, issue, counts, notes):
     key = "SPS-004"
     param = settings["sheet_kit_param"]
@@ -103,15 +129,16 @@ def _source_items(doc, key, settings):
     return result
 
 
-def _linked(doc, key, local, levels, settings, issue, counts, notes):
+def _linked(doc, key, local, levels, settings, issue, counts, notes, all_links):
     tolerance = settings.get("audit_distance_mm", 0.0)
     if tolerance <= 0:
         notes[key].add(tr(u"Задайте допуск в плане в настройках.", u"Set the plan tolerance in settings."))
         return
     tokens = {"SPA-012": (u"АР", u"ВК"), "SPA-019": (u"АР",), "SPA-017": (u"ОВ",),
               "SPA-004": (u"ОВ", u"АК", u"ЭОМ")}.get(key, (u"ПТ",))
-    all_links = list(FilteredElementCollector(doc).OfClass(RevitLinkInstance))
     links = {link.Id: link for token in tokens for link in matching_links(all_links, token)}
+    if not links and key != "SPA-019":
+        notes[key].add(tr(u"Не найдены связи · {}", u"Missing links · {}").format(u", ".join(tokens)))
     sources = [(doc, Transform.Identity, None)] if key == "SPA-019" else []
     for link in links.values():
         source = link.GetLinkDocument()
@@ -141,7 +168,7 @@ def _linked(doc, key, local, levels, settings, issue, counts, notes):
             counts[key] += 1
             q = transform.OfPoint(p)
             if not any(horizontal_distance((q.X, q.Y), xy) * MM_IN_FOOT <= tolerance
-                       for xy in local.get(level.Id, ())):
+                       for xy in (local[level.Id].at(q.X, q.Y) if level.Id in local else ())):
                 rule = (tr(u"Рядом нет подключённого оборудования СПА",
                            u"No connected fire automation device nearby") if key == "SPA-004" else
                         tr(u"Нет устройства рядом на том же этаже", u"No nearby device on this storey"))
@@ -173,7 +200,10 @@ def check_systems(doc, selected, issue, counts, notes, settings):
     tokens = {"SPA-012": settings.get("audit_cabinet_device_token"), "SPA-019": u"СМК",
               "SPA-017": settings.get("audit_damper_token"),
               "SPA-013": settings.get("audit_flow_device_token"), "SPA-014": settings.get("audit_valve_device_token")}
-    located = defaultdict(lambda: defaultdict(list))
+    from lowlife.slab_marks_core import BoxGrid
+    radius = max(0.01, settings.get("audit_distance_mm", 500.0)) / MM_IN_FOOT
+    located = defaultdict(lambda: defaultdict(lambda: BoxGrid(radius * 2)))
+    all_links = list(FilteredElementCollector(doc).OfClass(RevitLinkInstance))
     for el in FilteredElementCollector(doc).OfClass(FamilyInstance).WhereElementIsNotElementType():
         if el.ViewSpecific:
             continue
@@ -193,9 +223,10 @@ def check_systems(doc, selected, issue, counts, notes, settings):
         point = get_point(el)
         for key in roles:
             if point is not None and level:
-                located[key][level.Id].append((point.X, point.Y))
+                x, y = point.X, point.Y
+                located[key][level.Id].add((x, y), (x-radius, y-radius, x+radius, y+radius))
             else:
                 notes[key].add(tr(u"Не определены уровень или точка #{}",
                                   u"Missing level or point for #{}").format(el.Id))
     for key in linked:
-        _linked(doc, key, located[key], levels, settings, issue, counts, notes)
+        _linked(doc, key, located[key], levels, settings, issue, counts, notes, all_links)

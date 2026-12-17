@@ -109,6 +109,9 @@ class NavigationHandler(IExternalEventHandler):
                 raise ValueError(tr(u"Вернитесь в модель, для которой открыто окно.",
                                     u"Return to the model this window belongs to."))
             action, location = request
+            if action == "html":
+                window.save_html()
+                return
             if action == "report":
                 window.report()
             else:

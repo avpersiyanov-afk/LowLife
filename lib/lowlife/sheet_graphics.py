@@ -157,13 +157,27 @@ class _ViewGraphics(IExportContext2D, IExportContextBase, IExportContext):
         pass
 
 
-def _read_view(doc, viewport, view, regions):
-    if not viewport.HasViewportTransforms() or not view.HasViewTransforms() or view.DisplayStyle != DisplayStyle.HLR:
-        return Graphics((), tuple(regions))
+def sheet_transform(viewport, view, drafting=False):
+    if drafting:
+        from Autodesk.Revit.DB import Transform, ViewType, XYZ
+        if view.ViewType == ViewType.DraftingView and str(viewport.Rotation) == "None":
+            outline = view.Outline
+            center = viewport.GetBoxCenter()
+            offset = XYZ(center.X - (outline.Min.U + outline.Max.U) / 2.0,
+                         center.Y - (outline.Min.V + outline.Max.V) / 2.0, 0)
+            return Transform.CreateTranslation(offset).ScaleBasis(1.0 / view.Scale)
+    if not viewport.HasViewportTransforms() or not view.HasViewTransforms():
+        return None
     mappings = view.GetModelToProjectionTransforms()
     if len(mappings) != 1:
+        return None
+    return viewport.GetProjectionToSheetTransform().Multiply(mappings[0].GetModelToProjectionTransform())
+
+
+def _read_view(doc, viewport, view, regions, drafting=False):
+    transform = sheet_transform(viewport, view, drafting) if view.DisplayStyle == DisplayStyle.HLR else None
+    if transform is None:
         return Graphics((), tuple(regions))
-    transform = viewport.GetProjectionToSheetTransform().Multiply(mappings[0].GetModelToProjectionTransform())
     context = _ViewGraphics(transform, regions)
     exporter = CustomExporter(doc, context)
     try:
@@ -262,11 +276,11 @@ def _schedule_graphics(doc, instance, schedule, box, regions):
     return Graphics(shapes, (footprint,) if bottom < top else tuple(regions))
 
 
-def read_placement_graphics(doc, placement, regions):
+def read_placement_graphics(doc, placement, regions, drafting=False):
     """Read the supported geometry of the placement and bound the omissions."""
     try:
         if isinstance(placement.element, Viewport):
-            return _read_view(doc, placement.element, placement.view, regions)
+            return _read_view(doc, placement.element, placement.view, regions, drafting)
         if isinstance(placement.element, ScheduleSheetInstance):
             return _schedule_graphics(doc, placement.element, placement.view, placement.boxes[0], regions)
     except Exception:

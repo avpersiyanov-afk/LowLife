@@ -11,6 +11,8 @@ from System.Collections.Generic import List
 from System.Windows import Visibility
 from System.Windows.Controls import DataGridRow
 from Autodesk.Revit.UI import ExternalEvent, ExternalEventRequest
+from lowlife.documentation_check_core import CAB_IDS
+from lowlife import documentation_history as history
 from lowlife import documentation_report as report_data
 from lowlife.documentation_navigation import NavigationHandler
 from lowlife.link_datums_core import natural_key
@@ -24,13 +26,13 @@ from lowlife.link_views import safe_name
 
 
 _XAML = os.path.join(os.path.dirname(__file__), "xaml", "documentation_check_results.xaml")
-_FINDING_COLUMNS = report_data.Row._fields + ("RowIndex",)
+_FINDING_COLUMNS = report_data.Row._fields + ("Change", "Cause", "RowIndex")
 _WINDOW = None
 _MATCH_COLUMNS = ("Kit", "Value", "Sheet", "View", "NodeId", "DeviceIds")
 
 
 class _ResultsWindow(forms.WPFWindow):
-    def __init__(self, doc, settings, checks, findings_by_check, sheet_count, node_count, matches, status, report):
+    def __init__(self, doc, settings, checks, findings_by_check, sheet_count, node_count, matches, status, report, active, inventory, register, rules):
         forms.WPFWindow.__init__(self, xaml_i18n.load(_XAML), literal_string=True)
         self.document = doc
         self.model = doc.Title
@@ -41,6 +43,24 @@ class _ResultsWindow(forms.WPFWindow):
         self._checks = checks
         self._sheet_count = sheet_count
         self._rows, self._locations = report_data.snapshot(doc, checks, findings_by_check, settings)
+        self._active = active
+        self._items = [f for c in checks for f in findings_by_check.get(c.key, ())]
+        self._changes, self._causes = [], []
+        try:
+            from Autodesk.Revit.DB import FilteredElementCollector, RevitLinkInstance
+            links = sorted((link.UniqueId, bool(link.GetLinkDocument()))
+                           for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance))
+            sheet_scope = sorted((r.kit, r.sheet.UniqueId, sorted(inventory.get(r.sheet.UniqueId, ())))
+                                 for r in active)
+            config = history.digest([settings, rules, links])
+            scopes = {}
+            for c in checks:
+                if c.key not in status and (active or c.key in (registry.MODEL_CHECKS | CAB_IDS)):
+                    scopes[c.key] = history.digest([config, [] if c.key in (registry.MODEL_CHECKS | CAB_IDS) else sheet_scope,
+                                                    register if c.key == "register" else None])
+            self._changes, self._causes = history.track(doc, self._rows, self._locations, self._items, scopes)
+        except Exception as exc:
+            self.feedback.Text = tr(u"История недоступна · {}", u"History unavailable · {}").format(exc)
         self._ready = False
         self._topics = registry.grouped(checks)
         self._status = status
@@ -49,6 +69,9 @@ class _ResultsWindow(forms.WPFWindow):
         self.summary.Text = tr(u"Проверено листов: {}. Замечаний: {}.",
                                u"Sheets checked: {}. Findings: {}.").format(
                                    sheet_count, sum(len(rows) for rows in findings_by_check.values()))
+        if self._changes:
+            self.summary.Text += u" · " + u" · ".join(u"{} {}".format(k, v) for k, v in
+                                                       sorted(Counter(c[0] for c in self._changes).items()))
         if status:
             self.summary.Text += tr(u" Пропущено или проверено частично: {}.",
                                     u" Skipped or partially checked: {}.").format(len(status))
@@ -75,6 +98,7 @@ class _ResultsWindow(forms.WPFWindow):
         self.goSheet.Click += lambda s, e: self._request("sheet")
         self.go3D.Click += lambda s, e: self._request("3d")
         self.openReport.Click += lambda s, e: self._request("report")
+        self.saveHtml.Click += lambda s, e: self._request("html")
         self.saveReport.Click += self._save
         self.resetFilters.Click += self._reset
         self.closeResults.Click += lambda s, e: self.Close()
@@ -129,8 +153,11 @@ class _ResultsWindow(forms.WPFWindow):
         check = self._selected_check()
         key = check.key if check else None
         indices = [i for i in self._indices if key is None or self._rows[i].key == key]
+        if self._causes:
+            indices.sort(key=lambda i: (self._causes[i], i+1 != self._causes[i]))
         ui_theme.set_rows(self.findings, _FINDING_COLUMNS,
-                  (tuple(self._rows[i]) + (u"{}".format(i),) for i in indices))
+                  (tuple(self._rows[i]) + (self._changes[i][0] if self._changes else u"",
+                                          u"#{}".format(self._causes[i]) if self._causes else u"", u"{}".format(i)) for i in indices))
         self.shown.Text = tr(u"Показано {} из {} · Двойной щелчок открывает объект",
                              u"Showing {} of {} · Double-click to locate an object").format(len(indices), len(self._rows))
         message = self._status.get(key, u"")
@@ -176,12 +203,21 @@ class _ResultsWindow(forms.WPFWindow):
         if self.pending is not None:
             return
         location = self._location()
-        if action != "report" and not location:
+        if action not in ("report", "html") and not location:
             return
         self.pending = (action, location)
         if self._event.Raise() != ExternalEventRequest.Accepted:
             self.pending = None
             self.feedback.Text = tr(u"Revit занят. Повторите действие.", u"Revit is busy. Try again.")
+
+    def save_html(self):
+        from lowlife.documentation_html import export
+        path = forms.save_file(files_filter="HTML (*.html)|*.html", default_name="LowLife.html")
+        if path:
+            with forms.ProgressBar(title=u"HTML · {value}/{max_value}") as progress:
+                export(path, self.document, self._active, self._rows, self._locations, self._items,
+                       self._changes, self._causes, self._status, progress.update_progress)
+            self.feedback.Text = path
 
     def _save(self, sender, args):
         try:
@@ -189,6 +225,8 @@ class _ResultsWindow(forms.WPFWindow):
                                      u"Documentation findings"))
             if path:
                 tables = report_data.tables(self.model, self._sheet_count, self._all, self._rows, self._status)
+                if self._changes:
+                    tables.append(history.history_table(self._changes))
                 write_workbook(path, tables)
                 self.feedback.Text = tr(u"Выгружены все замечания ({}) · {}",
                                         u"All findings exported ({}) · {}").format(len(self._rows), path)
@@ -196,11 +234,11 @@ class _ResultsWindow(forms.WPFWindow):
             self.feedback.Text = tr(u"Ошибка выгрузки · {}", u"Export failed · {}").format(exc)
 
 
-def show_results(doc, settings, checks, findings_by_check, sheet_count, node_count, matches, status, report):
+def show_results(doc, settings, checks, findings_by_check, sheet_count, node_count, matches, status, report, active, inventory, register, rules):
     global _WINDOW
     if _WINDOW is not None:
         _WINDOW.Close()
     window = _ResultsWindow(doc, settings, checks, findings_by_check, sheet_count, node_count,
-                            matches, status, report)
+                            matches, status, report, active, inventory, register, rules)
     _WINDOW = window
     ui_theme.apply(window).Show()

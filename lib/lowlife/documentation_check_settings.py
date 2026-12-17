@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """Local settings for the documentation check."""
 
+import os
+import re
+from copy import copy
+from lowlife.settings_core import JsonStore
 from lowlife import documentation_check_core as core
 from lowlife.i18n import N_, tr
 from lowlife.param_autocomplete import SINGLE
@@ -101,8 +105,24 @@ RULE_EDITOR = RuleEditor(
 )
 
 
-def custom_rules():
-    raw = SETTINGS.store.read().get(CUSTOM_CHECKS, [])
+def project_settings(title):
+    """Prefer a model-specific profile, then a leading project number."""
+    names = [os.path.basename(title)]
+    match = re.match(r"^(\d+)(?:[-_ .]|$)", title)
+    if match:
+        names.append(match.group(1))
+    for name in names:
+        store = JsonStore(u"LowLifeDocumentationCheck_{}.json".format(name), share=False)
+        if os.path.isfile(store.path()):
+            store.read(strict=True)
+            profile = copy(SETTINGS)
+            profile.store = store
+            return profile
+    return SETTINGS
+
+
+def custom_rules(profile=SETTINGS):
+    raw = profile.store.read().get(CUSTOM_CHECKS, [])
     if not isinstance(raw, list):
         return []
     rules = {}
@@ -113,11 +133,11 @@ def custom_rules():
     return sorted(rules.values(), key=lambda rule: rule.name.lower())
 
 
-def edit_rules():
+def edit_rules(profile=SETTINGS):
     from pyrevit import forms
     from lowlife.select_list import CommandSwitchWindow, SelectFromList
 
-    rules = custom_rules()
+    rules = custom_rules(profile)
     add = tr(u"Добавить проверку", u"Add check")
     edit = tr(u"Изменить проверку", u"Edit check")
     remove = tr(u"Удалить проверку", u"Remove check")
@@ -151,4 +171,4 @@ def edit_rules():
                 break
             forms.alert(tr(u"Проверка с таким названием уже существует.",
                            u"A check with this name already exists."))
-    SETTINGS.save_values({CUSTOM_CHECKS: [dict(rule._asdict()) for rule in remaining]})
+    profile.save_values({CUSTOM_CHECKS: [dict(rule._asdict()) for rule in remaining]})

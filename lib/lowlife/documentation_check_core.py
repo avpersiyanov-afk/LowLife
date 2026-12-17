@@ -15,8 +15,34 @@ from lowlife.link_datums_core import natural_key
 
 
 CheckOption = namedtuple("CheckOption", "key title required")
-OPT_IN_CHECKS = frozenset(("register", "explication_content", "graphic_overlap"))
+EXTRA_IDS = frozenset(("GEN-101", "GEN-103", "GEN-105", "GEN-106", "GEN-108", "GEN-109",
+                       "GEN-110", "GEN-111", "SCH-101", "SCH-103"))
+CAB_IDS = frozenset(("CAB-101", "CAB-102", "CAB-103"))
+OPT_IN_CHECKS = CAB_IDS | EXTRA_IDS | frozenset(("register", "explication_content", "graphic_overlap"))
 ParameterRule = namedtuple("ParameterRule", "name scope parameter operation expected sheet_filter")
+
+
+def extra_options():
+    labels = {
+        "CAB-101": tr(u"Нулевая длина цепи", u"Zero circuit length"),
+        "CAB-102": tr(u"Не назначен проводник", u"Missing conductor"),
+        "CAB-103": tr(u"Цепь без источника", u"Circuit without source"),
+        "GEN-101": tr(u"Устройства одного типа в одной точке", u"Same device type at the same point"),
+        "GEN-103": tr(u"Проверить привязку уровня по высоте", u"Review level by elevation"),
+        "GEN-105": tr(u"Нет комплекта у оборудования на плане", u"Plan device without a set"),
+        "GEN-106": tr(u"Оборудование не видно на планах комплекта", u"Device missing on set plans"),
+        "GEN-108": tr(u"Пустые спецификации", u"Empty schedules"),
+        "GEN-109": tr(u"Повтор марки или адреса в комплекте", u"Repeated mark or address in set"),
+        "GEN-110": tr(u"Марки без объекта", u"Orphan tags"),
+        "GEN-111": tr(u"Вопросительный знак в марке", u"Question mark in tag"),
+        "SCH-101": tr(u"Устройство без узла схемы", u"Device without diagram node"),
+        "SCH-103": tr(u"Количество устройств и узлов", u"Device and node counts"),
+    }
+    for key in sorted(labels):
+        required = ("audit_device_match_param",) if key.startswith("SCH") else ()
+        if key == "GEN-109":
+            required = ("device_address_param",)
+        yield CheckOption(key, u"{} · {}".format(key, labels[key]), required)
 
 
 def placement_checks():

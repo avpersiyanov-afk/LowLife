@@ -3,7 +3,6 @@
 
 from lowlife.element_ids import id_value
 from collections import Counter, defaultdict, namedtuple
-from itertools import combinations
 
 from Autodesk.Revit.DB import (
     BuiltInCategory, FamilyInstance, FilteredElementCollector,
@@ -26,7 +25,9 @@ SheetRow = namedtuple("SheetRow", "kit number name sheet")
 class Finding(object):
     """Keep the original host target for pyRevit links and an optional exact linked element."""
     def __init__(self, kit, number, sheet, target, rule, detail, view=None, linked=None,
-                 expected=None, actual=None):
+                 expected=None, actual=None, point=None, peer=None, field=None):
+        self.field = field
+        self.point, self.peer = point, peer
         self.kit, self.number, self.sheet = kit, number, sheet
         self.check_id = None
         self.target, self.rule, self.detail = target, rule, detail
@@ -54,6 +55,46 @@ def collect_sheets(doc, settings):
             number = param_to_text(sheet.LookupParameter(number_param)).strip() if number_param else u""
             rows.append(SheetRow(kit, number, safe_name(sheet), sheet))
     return sorted(rows, key=core.sheet_sort_key)
+
+
+def readiness(doc, settings, options):
+    """Report dependencies without starting expensive geometry or circuit checks."""
+    missing = defaultdict(list)
+    for option in options:
+        for name in option.required:
+            if not settings.get(name):
+                missing[name].append(option.key)
+    lines = []
+    if not settings.get("sheet_kit_param"):
+        missing["sheet_kit_param"].append(tr(u"Листы", u"Sheets"))
+    else:
+        rows = [r for r in collect_sheets(doc, settings)
+                if not core.excluded(r.name, split_names(settings.get("skip_sheet_names")))]
+        plans = diagrams = schedules = 0
+        for row in rows:
+            for placement in _placements(doc, row.sheet):
+                if isinstance(placement.element, ScheduleSheetInstance):
+                    schedules += 1
+                elif isinstance(placement.view, ViewPlan):
+                    plans += 1
+                elif placement.view.ViewType == ViewType.DraftingView:
+                    diagrams += 1
+        lines.append(tr(u"Листов {} · планов {} · чертёжных видов {} · таблиц {}",
+                        u"Sheets {} · plans {} · drafting views {} · schedules {}").format(
+                            len(rows), plans, diagrams, schedules))
+        if not rows:
+            lines.append(tr(u"Проверьте параметр комплекта и фильтр листов", u"Check set parameter and filters"))
+        elif not plans or not diagrams:
+            lines.append(tr(u"Некоторые проверки планов или схем недоступны",
+                            u"Some plan or diagram checks are unavailable"))
+    links = list(FilteredElementCollector(doc).OfClass(RevitLinkInstance))
+    off = [safe_name(link) for link in links if link.GetLinkDocument() is None]
+    lines.append(tr(u"Связей {} · выгружено {}", u"Links {} · unloaded {}").format(len(links), len(off)))
+    lines.extend(off)
+    if missing:
+        lines.append(tr(u"Не заполнены настройки", u"Missing settings"))
+        lines.extend(u"{} · {}".format(name, u", ".join(keys)) for name, keys in sorted(missing.items()))
+    return u"\n".join(lines)
 
 
 def _finding(row, rule, detail=u"", target=None, **context):
@@ -90,7 +131,7 @@ def code_checks():
 
 
 def check_options(custom_rules=()):
-    return (tuple(check.option for check in code_checks()) + core.placement_checks() + tuple(registry.options())
+    return (tuple(check.option for check in code_checks()) + core.placement_checks() + tuple(core.extra_options()) + tuple(registry.options())
             + tuple(core.CheckOption(core.custom_check_key(rule.name), rule.name, ())
                     for rule in custom_rules))
 
@@ -179,28 +220,49 @@ def _frame_findings(doc, row, placements, frame_token):
     return findings
 
 
-def _overlap_findings(row, placements, tolerance_mm):
+def _candidate_pairs(placements):
+    """Index view and label rectangles once for both overlap checks."""
+    from lowlife.slab_marks_core import BoxGrid
+    grid = BoxGrid(0.5)
+    candidates = []
+    for j, second in enumerate(placements):
+        prior = set()
+        for box in second.boxes:
+            if box:
+                prior.update(grid.overlapping(box))
+        for i in sorted(prior):
+            regions = list(_placement_overlap_regions(placements[i], second))
+            if regions:
+                candidates.append((i, j, regions))
+        for box in second.boxes:
+            if box:
+                grid.add(j, box)
+    return candidates
+
+
+def _overlap_findings(row, placements, tolerance_mm, candidates):
     """Report one overlap per pair of placements, including viewport labels."""
     for item in placements:
         if not any(item.boxes):
             yield _finding(row, tr(u"Границы вида недоступны", u"View bounds unavailable"),
                            safe_name(item.view), item.element)
-    for first, second in combinations(placements, 2):
+    for a, b, regions in candidates:
+        first, second = placements[a], placements[b]
         # IronPython 2.7 fails to compile tuple unpacking in a comprehension inside a generator.
         hits = []
-        for i, j, region in _placement_overlap_regions(first, second):
+        for i, j, region in regions:
             depth = min(region[2] - region[0], region[3] - region[1]) * MM_IN_FOOT
-            hits.append((depth, i, j))
+            hits.append((depth, i, j, region))
         if not hits:
             continue
-        depth, i, j = max(hits)
+        depth, i, j, region = max(hits)
         if depth <= tolerance_mm:
             continue
         yield _finding(
             row, tr(u"Пересечение габаритов на листе", u"Bounds overlap on sheet"),
             tr(u"{} · {:.1f} мм", u"{} · {:.1f} mm").format(
                 _placement_pair_label(first, second, i, j), depth), first.element,
-            expected=u"≤ {} mm".format(tolerance_mm), actual=u"{:.2f} mm".format(depth))
+            point=rect_center(region), peer=second.element, expected=u"≤ {} mm".format(tolerance_mm), actual=u"{:.2f} mm".format(depth))
 
 
 def _placement_overlap_regions(first, second):
@@ -223,27 +285,23 @@ def _placement_pair_label(first, second, i, j):
     return u" ↔ ".join(labels)
 
 
-def _graphic_overlap_findings(doc, row, placements):
+def _graphic_overlap_findings(doc, row, placements, candidates):
     # Avoid IronPython 2.7 generator compilation errors on comprehensions.
     results = []
     from lowlife.sheet_graphics import read_placement_graphics
     from lowlife.sheet_graphics_core import Graphics, find_contact, uncertain_contact
 
-    candidates = []
     regions_by_placement = defaultdict(list)
     for i, first in enumerate(placements):
         if not any(first.boxes):
             results.append(_finding(row, tr(u"Границы вида недоступны", u"View bounds unavailable"),
                            safe_name(first.view), first.element))
-        for j in range(i + 1, len(placements)):
-            regions = list(_placement_overlap_regions(first, placements[j]))
-            if regions:
-                candidates.append((i, j, regions))
-            for a, b, region in regions:
-                if a == 0:
-                    regions_by_placement[i].append(region)
-                if b == 0:
-                    regions_by_placement[j].append(region)
+    for i, j, regions in candidates:
+        for a, b, region in regions:
+            if a == 0:
+                regions_by_placement[i].append(region)
+            if b == 0:
+                regions_by_placement[j].append(region)
     graphics = {index: read_placement_graphics(doc, placements[index], regions)
                 for index, regions in regions_by_placement.items()}
 
@@ -260,14 +318,14 @@ def _graphic_overlap_findings(doc, row, placements):
                                tr(u"{} · участок X {:.1f}, Y {:.1f} мм на листе",
                                   u"{} · sheet area X {:.1f}, Y {:.1f} mm").format(
                                       _placement_pair_label(first, second, a, b),
-                                      x * MM_IN_FOOT, y * MM_IN_FOOT), first.element))
+                                      x * MM_IN_FOOT, y * MM_IN_FOOT), first.element, point=(x, y), peer=second.element))
                 break
             if possible is None and uncertain_contact(ink_a, ink_b, region):
                 possible = (a, b)
         else:
             if possible is not None:
                 results.append(_finding(row, tr(u"Графика проверена частично", u"Graphics checked partially"),
-                               _placement_pair_label(first, second, *possible), first.element))
+                               _placement_pair_label(first, second, *possible), first.element, peer=second.element))
     return results
 
 
@@ -343,14 +401,11 @@ def _modeled_device_index(doc, kit_param, match_param):
     return devices
 
 
-def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token=None):
-    """Find model candidates for each view-specific family on a drafting view."""
+def _nodes(doc, view, settings):
     match_param = settings["audit_device_match_param"].strip()
     kit_param = settings["sheet_kit_param"]
     mask = settings.get("audit_node_family_token", u"").strip()
-    view_name = safe_name(view)
-    checked = 0
-    findings = []
+    result = []
     for node in (FilteredElementCollector(doc).OwnedByView(view.Id).OfClass(FamilyInstance)
                  .WhereElementIsNotElementType()):
         if not node.ViewSpecific:
@@ -363,6 +418,18 @@ def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token=N
         if not mask and not found:
             continue
         _, kit = read_param(doc, node, kit_param)
+        result.append((node, kit, value))
+    return result
+
+
+def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token=None, nodes=None):
+    """Find model candidates for each view-specific family on a drafting view."""
+    match_param = settings["audit_device_match_param"].strip()
+    kit_param = settings["sheet_kit_param"]
+    view_name = safe_name(view)
+    checked = 0
+    findings = []
+    for node, kit, value in (_nodes(doc, view, settings) if nodes is None else nodes):
         if kit_token and kit and not core.contains(kit, kit_token):
             continue
         checked += 1
@@ -372,7 +439,7 @@ def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token=N
                        if not (text or u"").strip()]
             findings.append(_finding(
                 row, tr(u"У узла неполные данные сопоставления", u"Incomplete node matching data"),
-                u"{} · {}".format(view_name, u", ".join(missing)), node))
+                u"{} · {}".format(view_name, u", ".join(missing)), node, field=tuple(missing)))
             continue
         candidates = devices.get(key, ())
         if not candidates:
@@ -402,7 +469,7 @@ def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token=N
                    u"{} · {} · model [#{}]: {} · schematic: {}").format(
                        view_name, name, source.Id, model if model_found else absent,
                        schematic if node_found else absent), node, view=view,
-                expected=model if model_found else absent, actual=schematic if node_found else absent))
+                expected=model if model_found else absent, actual=schematic if node_found else absent, field=name))
     return findings, checked
 
 
@@ -447,7 +514,7 @@ def _parameter_findings(doc, row, element, rules):
 
 
 def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schematic_matches=None,
-        findings_by_check=None, status_by_check=None):
+        findings_by_check=None, status_by_check=None, inventory=None):
     """Run selected checks and optionally collect matches and findings by check key."""
     if checks is None:
         checks = {option.key for option in check_options()} - core.OPT_IN_CHECKS - registry.REGISTRY_IDS
@@ -464,6 +531,13 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
             findings_by_check.setdefault(check_key, []).append(finding)
 
     status = status_by_check if status_by_check is not None else {}
+    for option in check_options(custom_rules):
+        if option.key in checks:
+            missing = [key for key in option.required if not settings.get(key)]
+            if missing:
+                checks.discard(option.key)
+                status[option.key] = tr(u"Заполните настройки · {}", u"Missing settings · {}").format(
+                    u", ".join(missing))
     for key in checks & registry.PENDING:
         status[key] = registry.clarification(key)
 
@@ -473,9 +547,16 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
         else:
             record(key, _finding(row, rule, detail, target, **context))
 
+    if checks & core.CAB_IDS:
+        from lowlife.documentation_systems import check_cables
+        check_cables(doc, checks & core.CAB_IDS, registry_issue, status)
     if checks & registry.MODEL_CHECKS:
         from lowlife import documentation_registry
         documentation_registry.run(doc, checks, registry_issue, status, settings, progress)
+    extra = None
+    if checks & core.EXTRA_IDS:
+        from lowlife.documentation_extra import Extra
+        extra = Extra(doc, settings, checks & core.EXTRA_IDS, registry_issue, status)
     scoped = checks & registry.SCOPED
     counts = Counter()
     if scoped:
@@ -502,12 +583,15 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
     placement_rules = checks.intersection(("required_view", "legend", "explication"))
     needs_placements = bool(placement_rules or check_frame or check_overlap or check_graphic_overlap or explication_audit
                             or check_rooms or check_nodes or view_rules or scoped)
+    if extra:
+        needs_placements = True
     if not needs_placements and not sheet_rules:
         return findings, active, 0
 
     links = _room_links(doc) if check_rooms else []
     tag_token = settings.get("room_tag_token", u"").strip()
     room_results = {}
+    node_cache = {}
     visited_schemes = set()
     visited_registry = set()
     device_index = None
@@ -520,16 +604,24 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
         if not needs_placements:
             continue
         placements = list(_placements(doc, row.sheet, measure=check_frame or check_overlap or check_graphic_overlap))
+        if inventory is not None:
+            inventory[row.sheet.UniqueId] = [p.element.UniqueId for p in placements]
+        if extra:
+            extra.sheet(row, placements)
         if scoped:
             documentation_scope.check_sheet(doc, row, placements, scoped, registry_issue, counts)
         if check_frame:
             for finding in _frame_findings(doc, row, placements, settings["titleblock_token"].strip()):
                 record("frame", finding)
+        if check_overlap or check_graphic_overlap:
+            pairs = _candidate_pairs(placements)
         if check_overlap:
-            for finding in _overlap_findings(row, placements, settings.get("overlap_tolerance_mm", 2.0)):
+            for finding in _overlap_findings(row, placements, settings.get("overlap_tolerance_mm", 2.0), pairs):
                 record("overlap", finding)
         if check_graphic_overlap:
-            for finding in _graphic_overlap_findings(doc, row, placements):
+            for finding in _graphic_overlap_findings(doc, row, placements, pairs):
+                if finding.point is None:
+                    status["graphic_overlap"] = tr(u"Часть графики недоступна", u"Some graphics unavailable")
                 record("graphic_overlap", finding)
         if explication_audit:
             for entry in explication_audit.findings(row, placements):
@@ -552,16 +644,24 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
                         row, tr(u"Нет требуемой марки помещения", u"Required room tag missing"),
                         u"{} · {}".format(safe_name(view), label), target,
                         linked=linked, view=view, expected=tag_token, actual=0))
+                if unavailable:
+                    status["room_tags"] = tr(u"Недоступны источники помещений", u"Room sources unavailable")
                 for label in unavailable:
                     record("room_tags", _finding(
                         row, tr(u"Помещения источника не проверены", u"Rooms could not be checked"),
                         u"{} · {}".format(safe_name(view), label), view))
+            if view.ViewType == ViewType.DraftingView and (
+                    check_nodes or scoped.intersection(registry.SCHEMES) or (extra and extra.sch)):
+                if view.Id not in node_cache:
+                    node_cache[view.Id] = _nodes(doc, view, settings)
+                if extra and extra.sch:
+                    extra.diagram(row, view, node_cache[view.Id])
             if check_nodes and view.ViewType == ViewType.DraftingView and view.Id not in visited_schemes:
                 visited_schemes.add(view.Id)
                 if device_index is None:
                     device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param)
                 node_findings, checked = _node_findings(
-                    doc, row, view, settings, keys, device_index, schematic_matches)
+                    doc, row, view, settings, keys, device_index, schematic_matches, nodes=node_cache[view.Id])
                 for finding in node_findings:
                     record("schematic", finding)
                 nodes_checked += checked
@@ -574,10 +674,19 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
                     if device_index is None:
                         device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param)
                     issues, checked = _node_findings(
-                        doc, row, view, settings, [settings["designation_param"]], device_index, None, token)
+                        doc, row, view, settings, [settings["designation_param"]], device_index, None, token, node_cache[view.Id])
                     counts[key] += checked
                     for issue in issues:
                         record(key, issue)
+    if extra:
+        extra.finish(active, device_index)
+    if check_rooms and any(link.GetLinkDocument() is None
+                           for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance)):
+        status["room_tags"] = tr(u"Выгруженные связи не проверены", u"Unloaded links were not checked")
+    if check_rooms and not room_results:
+        status["room_tags"] = tr(u"Нет размещённых планов", u"No placed plans")
+    if check_nodes and not nodes_checked:
+        status["schematic"] = tr(u"Нет подходящих узлов схемы", u"No eligible diagram nodes")
     for key in scoped:
         if not counts[key]:
             status[key] = tr(u"Нет подходящих объектов на выбранных листах",
