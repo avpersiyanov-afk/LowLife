@@ -23,7 +23,9 @@ fire_alarm_settings/fire_alarm_buttons.build_loop_circuits (система "SPA"
 рабочий набор с ключевым словом «СПА»).
 """
 
+import sys
 from lowlife.element_ids import id_value
+from lowlife.opening_tasks_core import guid
 from Autodesk.Revit.DB import BuiltInCategory, CategoryType
 from lowlife.i18n import tr
 from Autodesk.Revit.DB.Electrical import ElectricalSystemType
@@ -119,6 +121,8 @@ def _is_panel(el):
 
 
 class _PanelSelectionFilter(_NotLinkedSelectionFilter):
+    __namespace__ = "LowLife.Circuits.Pick_" + guid().replace("-", "")
+
     def AllowElement(self, elem):
         return _is_panel(elem) and super(_PanelSelectionFilter, self).AllowElement(elem)
 
@@ -155,27 +159,35 @@ def _choose_named_panel(doc):
     return by_label.get(label)
 
 
-def choose_panel_and_devices(uidoc, doc, strict=False):
-    """Выбирает панель, затем устройства. При отмене возвращает (None, [])."""
+def choose_panel(uidoc, doc):
+    """Выбор источника с плана или по штатному имени. Отмена возвращает None."""
     on_plan = tr(u"Выбрать панель на плане", u"Pick a panel on the plan")
     from_list = tr(u"Показать список панелей", u"Show the panel list")
-    mode = select_list.CommandSwitchWindow.show(
-        [on_plan, from_list],
-        message=tr(u"Как выбрать панель?", u"How would you like to select the panel?"),
-    )
+    prompt = tr(u"Как выбрать панель?", u"How would you like to select the panel?")
+    if sys.version_info[0] == 2:
+        mode = select_list.CommandSwitchWindow.show([on_plan, from_list], message=prompt)
+    else:
+        mode = select_list.show_dropdown([on_plan, from_list], prompt)
     if not mode:
-        return None, []
+        return None
 
     try:
         if mode == on_plan:
             reference = uidoc.Selection.PickObject(
                 ObjectType.Element, _PanelSelectionFilter(),
                 tr(u"Выберите панель на плане.", u"Pick a panel on the plan."))
-            panel = doc.GetElement(reference)
-        else:
-            panel = _choose_named_panel(doc)
-        if panel is None:
-            return None, []
+            return doc.GetElement(reference)
+        return _choose_named_panel(doc)
+    except OperationCanceledException:
+        return None
+
+
+def choose_panel_and_devices(uidoc, doc, strict=False):
+    """Выбирает панель, затем устройства. При отмене возвращает (None, [])."""
+    panel = choose_panel(uidoc, doc)
+    if panel is None:
+        return None, []
+    try:
         devices = pick_rectangle_then_clicks(
             uidoc, doc, _DeviceSelectionFilter(strict),
             tr(u"Выберите устройства рамкой. Esc — перейти к одиночным кликам.",

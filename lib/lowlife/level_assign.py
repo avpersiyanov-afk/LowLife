@@ -416,13 +416,11 @@ def _systems(el):
 
 def _relink_circuits(new, as_device, as_panel):
     """Переносит new в цепи старого элемента. Текст ошибки или None."""
-    from Autodesk.Revit.DB import ElementSet
+    from lowlife.electrical_circuits import change_members
 
     for system in as_device:
         try:
-            members = ElementSet()
-            members.Insert(new)
-            if system.AddToCircuit(members) is False:
+            if not change_members(system, [new]):
                 return tr(u"цепь {} не приняла новый элемент").format(_circuit_name(system))
         except Exception as ex:
             return tr(u"цепь {}: {}").format(_circuit_name(system), ex)

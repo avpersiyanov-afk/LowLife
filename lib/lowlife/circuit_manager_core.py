@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+"""Detached circuit rows and selection rules. No Revit or WPF objects."""
+
+from collections import Counter
+
+from lowlife.circuit_load import filter_records
+from lowlife.link_datums_core import natural_key
+from lowlife.name_mask import render_mask
+from lowlife.i18n import tr
+
+
+class Member(object):
+    def __init__(self, uid, number, name, category, level, mark, workset):
+        self.uid, self.number = uid, number
+        self.name, self.category, self.level = name, category, level
+        self.mark, self.workset = mark, workset
+        self.search = u" ".join((name, category, level, mark, workset, str(number)))
+
+
+class Circuit(object):
+    def __init__(self, uid, element_id, number, name, system, panel, members, wire, workset):
+        self.uid, self.element_id = uid, element_id
+        self.number, self.name, self.system = number, name, system
+        self.panel_uid = panel.uid if panel else None
+        self.panel_id = panel.number if panel else None
+        self.panel = panel.name if panel else u""
+        self.members = members
+        self.count = len(members)
+        self.wire, self.workset = wire, workset
+        self.related = set(m.uid for m in members)
+        self.related.add(uid)
+        if panel:
+            self.related.add(panel.uid)
+        self.search = u" ".join([number, name, system, wire, workset, str(element_id),
+                                 panel.search if panel else u""] + [m.search for m in members])
+
+
+def filter_rows(rows, query=u"", system=None, selection=None, issue=0):
+    """None means unfiltered. An empty selection must never match everything."""
+    candidates = [r for r in rows if (not system or system == r.system)
+                  and (selection is None or not r.related.isdisjoint(selection))
+                  and (not issue or (issue == 1 and not r.panel_uid)
+                       or (issue == 2 and not r.name.strip()) or (issue == 3 and not r.count))]
+    return filter_records(candidates, query.strip(), search_key=lambda r: r.search)
+
+
+def panel_groups(rows):
+    """Group by identity. Similar or empty panel names do not merge sources."""
+    counts = Counter(r.panel_uid for r in rows)
+    names = {r.panel_uid: r.panel for r in rows if r.panel_uid}
+    ids = {r.panel_uid: r.panel_id for r in rows}
+    duplicates = Counter(names.values())
+    result = []
+    if None in counts:
+        result.append((None, tr(u"Без панели"), counts[None]))
+    for uid in sorted(names, key=lambda k: (natural_key(names[k]), k)):
+        label = names[uid]
+        if duplicates[label] > 1:
+            label += u" · ID {}".format(ids[uid])
+        result.append((uid, label, counts[uid]))
+    return result
+
+
+def edit_members(current, targets, panel_uid, removing):
+    """Compute the exact postcondition before any model write."""
+    if not targets or panel_uid in targets:
+        raise ValueError(tr(u"Выберите устройства без панели-источника."))
+    if removing:
+        if not targets.issubset(current):
+            raise ValueError(tr(u"Состав изменился. Обновите список цепей."))
+        if current == targets:
+            raise ValueError(tr(u"Оставьте в цепи хотя бы одно устройство."))
+        return current - targets
+    if current.intersection(targets):
+        raise ValueError(tr(u"Часть выделенных устройств уже входит в цепь."))
+    return current | targets
+
+
+def load_name(mask, old, number):
+    value = render_mask(mask, {1: old, 2: number})
+    if not value:
+        raise ValueError(tr(u"Получилось пустое имя нагрузки. Проверьте шаблон."))
+    return value

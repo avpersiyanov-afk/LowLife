@@ -186,7 +186,23 @@ def edit(rules, names, linked_names):
 
 
 def confirm(preview):
-    win, outer = _window(N_(u'План изменений рабочих наборов'))
+    lines = []
+    for op in preview['operations']:
+        label = tr(LABELS[core.ACTIONS.index(op['action'])])
+        line = u'{0}: {1} → {2}'.format(label, op['source'], op['target'])
+        if op['action'] == 'map':
+            line += tr(u' (элементов: {0})').format(len(op['elements']))
+        lines.append(line)
+    return confirm_lines(N_(u'План изменений рабочих наборов'), lines,
+                         N_(u'Вернуться к правилам'))
+
+
+def confirm_lines(title, lines, back_caption, owner=None):
+    """Scrollable, copyable change preview. Closing the window cancels."""
+    win, outer = _window(title)
+    if owner is not None:
+        win.Owner = owner
+        win.WindowStartupLocation = WindowStartupLocation.CenterOwner
     result = {'apply': False}
     footer = StackPanel()
     footer.Orientation = Orientation.Horizontal
@@ -196,20 +212,13 @@ def confirm(preview):
     text.IsReadOnly = True
     text.TextWrapping = TextWrapping.Wrap
     text.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    lines = []
-    for op in preview['operations']:
-        label = tr(LABELS[core.ACTIONS.index(op['action'])])
-        line = u'{0}: {1} → {2}'.format(label, op['source'], op['target'])
-        if op['action'] == 'map':
-            line += tr(u' (элементов: {0})').format(len(op['elements']))
-        lines.append(line)
     text.Text = u'\n'.join(lines) or tr(u'Изменений нет.')
     outer.Children.Add(text)
     def apply(sender, args):
         result['apply'] = True
         win.Close()
     _button(footer, N_(u'Применить к проекту'), apply)
-    back = _button(footer, N_(u'Вернуться к правилам'), lambda sender, args: win.Close())
+    back = _button(footer, back_caption, lambda sender, args: win.Close())
     back.IsCancel = True
     ui_theme.apply(win).ShowDialog()
     return result['apply']

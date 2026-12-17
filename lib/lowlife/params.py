@@ -247,11 +247,13 @@ def param_to_text(p):
     return u""
 
 
-def set_param_text(p, text):
+def set_param_text(p, text, project_units_only=False):
     u"""
     Записать текст в параметр, подобрав способ под тип хранения: строка —
     Set, число с единицами — SetValueString (пробуя и точку, и запятую),
     целое / «Да-Нет» — да/нет/1/0. ElementId не пишется. True, если записалось.
+    project_units_only запрещает запись числа Double во внутренних единицах
+    при ошибке разбора введённого значения в единицах проекта.
     """
     st = p.StorageType
     try:
@@ -263,6 +265,8 @@ def set_param_text(p, text):
             alt = text.replace(u".", u",") if u"." in text else text.replace(u",", u".")
             if alt != text and p.SetValueString(alt):
                 return True
+            if project_units_only:
+                return False
             return bool(p.Set(float(text.replace(u",", u"."))))
         if st == StorageType.Integer:
             t = text.strip().lower()

@@ -71,6 +71,14 @@ def key_name(row):
     return None
 
 
+def schedule_key_name(schedule):
+    """Revit exposes the key parameter name on ViewSchedule."""
+    try:
+        return schedule.KeyScheduleParameterName or u""
+    except Exception:
+        return getattr(getattr(schedule, "Definition", None), "KeyScheduleParameterName", u"") or u""
+
+
 class KeySchedule(object):
     """Ключевая спецификация и её строки."""
 
@@ -79,11 +87,7 @@ class KeySchedule(object):
         self.rows = rows
         self.name = _name(schedule) or u"ID {}".format(id_value(schedule.Id))
         d = schedule.Definition
-        self.key_param_name = u""
-        try:
-            self.key_param_name = d.KeyScheduleParameterName or u""
-        except Exception:
-            pass
+        self.key_param_name = schedule_key_name(schedule)
         self.category_id = d.CategoryId
 
     @property

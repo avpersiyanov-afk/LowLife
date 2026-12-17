@@ -485,6 +485,21 @@ no=True)`, а не `forms.CommandSwitchWindow`/`TemplateListItem` — оба п�
 | `build_and_commit_line` | `build_and_commit_line(doc, view, line_plan, side_pt)` | `build_curves_for_side` + сразу коммит: удаляет исходную вторую линию, создаёт новые `DetailCurve` со стилем оригинала, всё в одной транзакции |
 | `run_line_bypass_tool` | `run_line_bypass_tool(doc, uidoc, view)` | Весь сценарий кнопки: диаметр → режим → базовые линии (`PickObjects`) → цикл «вторая линия → сторона → сразу построить», пока не нажмут Esc на выборе линии |
 
+## circuit_manager_core.py / circuit_manager.py / circuit_manager_ui.py
+
+Менеджер цепей работает с проектом через ExternalEvent. `snapshot(doc)`
+строит строки Circuit и Member без объектов Revit. `filter_rows` учитывает
+источник и нагрузки, `panel_groups` разделяет одноимённые панели по UniqueId.
+`Change.prepare` собирает план для просмотра, `Change.apply` записывает пакет
+в одной транзакции и проверяет результат до фиксации. `edit_members` проверяет
+состав и защищает последнее устройство. После изменений извне нужен F5.
+
+Общие функции для этой кнопки и существующих команд — `manual_circuits.choose_panel`,
+`generic_circuits.create_groups`, `electrical_circuits.electrical_system_types`
+и `change_members`, `wire_catalog.schedule_key_name`, `ui_theme.set_rows`,
+`workset_manager_dialog.confirm_lines`. Флаг `params.set_param_text(..., project_units_only=True)`
+запрещает запасную запись Double во внутренних единицах Revit.
+
 ## electrical_circuits.py
 Создание электрических цепей Revit — без привязки к дисциплине. Вынесен из
 `fire_alarm_circuits.py`, чтобы кнопки ручного построения цепей на панелях

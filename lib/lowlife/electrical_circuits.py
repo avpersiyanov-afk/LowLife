@@ -28,16 +28,21 @@ def detect_electrical_system_type(el):
     определить не удалось — тогда вызывающий код сам решает, что подставить
     по умолчанию.
     """
+    return next(electrical_system_types(el), None)
+
+
+def electrical_system_types(el, free_only=False):
+    """Тип каждого электрического коннектора, при необходимости только свободного."""
     mep_model = getattr(el, "MEPModel", None)
     connector_mgr = getattr(mep_model, "ConnectorManager", None) if mep_model else None
 
     if connector_mgr is None:
-        return None
+        return
 
     try:
         connectors = list(connector_mgr.Connectors)
     except:
-        return None
+        return
 
     for c in connectors:
         try:
@@ -47,14 +52,16 @@ def detect_electrical_system_type(el):
             continue
 
         try:
+            # Logical connectors can report both MEPSystem=None and IsConnected=False.
+            if free_only and (c.MEPSystem is not None or any(
+                    isinstance(ref.Owner, ElectricalSystem) for ref in c.AllRefs)):
+                continue
             system_type = c.ElectricalSystemType
         except:
             continue
 
         if isinstance(system_type, ElectricalSystemType):
-            return system_type
-
-    return None
+            yield system_type
 
 
 def count_electrical_connectors(el):
@@ -85,6 +92,18 @@ def count_electrical_connectors(el):
             continue
 
     return count
+
+
+def change_members(system, devices, remove=False):
+    """Apply one Revit membership operation in the caller's transaction."""
+    from Autodesk.Revit.DB import ElementSet
+    members = ElementSet()
+    for device in devices:
+        members.Insert(device)
+    if remove:
+        system.RemoveFromCircuit(members)
+        return True
+    return system.AddToCircuit(members) is not False
 
 
 def resolve_system_type(name):
