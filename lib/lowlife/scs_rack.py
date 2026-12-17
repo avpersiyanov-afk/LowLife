@@ -48,7 +48,8 @@ def catalog(doc, cfg):
     fields = cfg['fields']
     cabinets = []
     for symbol in symbols:
-        if symbol.FamilyName != cfg['rack_family']:
+        if (symbol.Category.Id != DB.ElementId(DB.BuiltInCategory.OST_DetailComponents)
+                or symbol.FamilyName != cfg['rack_family']):
             continue
         units = symbol.LookupParameter(fields['units'])
         dims = [get_double_param(symbol, [fields[k]]) for k in ('width', 'height', 'depth')]
@@ -295,24 +296,40 @@ def run(uidoc, forms, configure=False):
         manage_profiles(forms, cfg)
         return
     check_config(cfg)
+    types, cabinets = catalog(doc, cfg)
+    if not cabinets:
+        raise ValueError(tr(
+            u"Для фасада нужны типы семейства «{}» из категории «Элементы узлов». "
+            u"Проверьте загрузку семейства, размеры и количество юнитов в типе.",
+            u"The elevation requires detail component types from ‘{}'. "
+            u"Check the loaded family, dimensions and rack unit count.").format(cfg['rack_family']))
     selection = [doc.GetElement(i) for i in uidoc.Selection.GetElementIds()]
     active, reserve, skipped = selected_ports(
         [e.Symbol.FamilyName if isinstance(e, DB.FamilyInstance) else None for e in selection], cfg)
     manual = tr(u"Ввести число портов", u"Enter port count")
-    choices = [manual]
+    circuits = tr(u"Посчитать порты по цепям модели", u"Count ports from model circuits")
+    choices = [manual, circuits]
     data = {}
     if active + reserve:
         label = tr(u"Выделение — {} портов, пропущено элементов {}",
                    u"Selection — {} ports, {} items skipped").format(active + reserve, skipped)
         choices.insert(0, label)
         data[label] = ('', active, reserve)
-    for (name, eid), (used, spare) in sorted(panel_ports(doc, cfg).items()):
-        label = tr(u"{} [ID {}] — {} портов, из них резерв {}",
-                   u"{} [ID {}] — {} ports including {} spare").format(name, eid, used + spare, spare)
-        choices.append(label)
-        data[label] = (name, used, spare)
     choice = SelectFromList.show(choices, title=tr(
-        u"Источник портов СКС", u"SCS port source"), width=650)
+        u"Как определить число портов?", u"How should ports be counted?"), width=650)
+    if choice == circuits:
+        panels = []
+        for (name, eid), (used, spare) in sorted(panel_ports(doc, cfg).items()):
+            label = tr(u"{} [ID {}] — {} портов, из них резерв {}",
+                       u"{} [ID {}] — {} ports including {} spare").format(name, eid, used + spare, spare)
+            panels.append(label)
+            data[label] = (name, used, spare)
+        if not panels:
+            forms.alert(tr(u"В модели нет подходящих цепей СКС.", u"No matching SCS circuits found."))
+            return
+        choice = SelectFromList.show(panels, width=710, title=tr(
+            u"Оборудование модели для подсчёта портов · тип фасада выбирается далее",
+            u"Model equipment for port count · choose the elevation type later"))
     if not choice:
         return
     if choice == manual:
@@ -333,10 +350,6 @@ def run(uidoc, forms, configure=False):
                 return
             ports = used if mode == only else ports
     # Compare each loaded type against this port count.
-    types, cabinets = catalog(doc, cfg)
-    if not cabinets:
-        raise ValueError(tr(u"Не найдено шкафов с размерами и числом юнитов.",
-                            u"No cabinets with dimensions and U capacity found."))
     profiles = {p['name']: p for p in cfg['profiles']}
     while True:
         key = SelectFromList.show(sorted(profiles), width=520, title=tr(
@@ -359,7 +372,8 @@ def run(uidoc, forms, configure=False):
             options[label] = cab
         back = tr(u"← Изменить компоновку", u"← Change layout")
         selected = SelectFromList.show(labels + [back], width=1040, title=tr(
-            u"Шкаф — ширина × глубина × высота, мм", u"Rack — width × depth × height, mm"))
+            u"Фасад · Элементы узлов · {} · Ш × Г × В, мм",
+            u"Elevation · Detail items · {} · W × D × H, mm").format(cfg['rack_family']))
         if not selected:
             return
         if selected == back:
@@ -381,7 +395,8 @@ def run(uidoc, forms, configure=False):
                 u"Свободно спереди {}U.\nПроверьте позиции и питание перед выпуском.",
                 u"Create a drafting view for {}?\n{}\n{} · {}U\n{} of {} ports. {} blocks. "
                 u"{}U free at front.\nReview positions and power before issue.")
-    if not forms.alert(prompt.format(name, choice, key, cabinet[0], ports, count * size, count, free),
+    detail = u"{}\n{}\n{}".format(choice, cabinet[4].FamilyName, safe_element_name(cabinet[4]))
+    if not forms.alert(prompt.format(name, detail, key, cabinet[0], ports, count * size, count, free),
                        yes=True, no=True, ok=False):
         return
     tx = DB.Transaction(doc, tr(u"Компоновка шкафа", u"Rack layout"))
