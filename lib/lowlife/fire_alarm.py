@@ -118,3 +118,14 @@ def group_devices_by_loop(devices, address_by_id):
         loops[key].sort(key=lambda e: address_by_id[id_value(e.Id)][2])
 
     return loops
+
+
+def address_suffix(raw_address):
+    """Последнее число в адресе вида "3.1.2" -> 2, либо None."""
+    if not raw_address:
+        return None
+    parts = unicode(raw_address).strip().split(u".")
+    try:
+        return int(parts[-1])
+    except:
+        return None

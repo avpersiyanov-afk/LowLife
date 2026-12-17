@@ -10,6 +10,7 @@ from lowlife import fop_catalog as fc
 LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib", "lowlife")
 
 SETTINGS_MODULES = {
+    "SERVICE": "service_circuit_settings.py",
     "SCS": "scs_settings.py",
     "SKUD": "skud_settings.py",
     "SPS": "fire_alarm_settings.py",
