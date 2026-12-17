@@ -2,6 +2,11 @@
 
 # SCS.panel — requirements for families and parameters
 
+**Rack layout** creates a drafting view from loaded families and a portable layout.
+Shift+click saves variants and imports or exports a local JSON file. Choose a panel,
+preselected outlets or a manual count, then select a layout, cabinet size and unique mark.
+Check power, item numbers and schedules before placing the view on a sheet.
+
 > The manual circuit button «SCS circuits» physically lives on a separate panel `CircuitsSCS.panel` («Electrical circuits» → SCS) and doesn't use the SCS settings at all (the «Wire» parameter is a built-in Revit parameter with no project-specific name) — see the «SCS circuits» section at the end of this file.
 
 Five buttons on the `SCS` panel share one settings file (see `lib/README.md` → `scs_settings.py`), but EACH shows its own scoped-down window on Shift+click — only the fields it uses itself (there's no shared form for the whole panel any more). The first four are a common ecosystem of route nodes (panels/risers/route); the fifth (the riser diagram) doesn't look at route nodes at all, only at devices/panels through the circuits already set up (see item 4 below). No parameter/family names are stored in the repository — everything is entered in the particular button's settings window on the first run and saved locally, in the shared file `%APPDATA%\pyRevit\LowLifeSCS_settings.json`.
