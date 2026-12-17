@@ -39,14 +39,26 @@ def test_equipment_types_and_filtering():
     assert filter_records(rows, u"нет такого") == []
 
 
-def test_window_xaml_declares_x_namespace_and_named_controls():
+def test_load_window_uses_manager_navigation_and_load_controls():
+    import xml.etree.ElementTree as ET
     root = os.path.dirname(os.path.dirname(__file__))
     path = os.path.join(root, "LowLife.tab", "ToolsCables.panel", "CircuitLoad.pushbutton", "script.py")
     with io.open(path, "r", encoding="utf-8") as stream:
-        source = stream.read()
-    assert 'xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"' in source
-    for name in ("filter", "circuits", "equipment"):
-        assert 'x:Name="{}"'.format(name) in source
+        assert "circuit_manager_ui.show(revit.uidoc, load_settings=" in stream.read()
+    layout = ET.parse(os.path.join(root, "lib", "lowlife", "xaml", "circuit_manager.xaml"))
+    key = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+    controls = {e.get(key): e for e in layout.iter() if e.get(key)}
+    assert controls["loadPane"].get("Visibility") == "Collapsed"
+    assert controls["loadPane"].get("Grid.Column", "0") == "0"
+    assert controls["circuits"].get("SelectionMode") == "Extended"
+    assert {"panels", "searchBox", "loads", "loadMode", "equipment", "loadLimits", "loadCable"} <= set(controls)
+
+
+def test_load_readings_keep_zero_and_small_estimated_currents():
+    from lowlife.circuit_load import reading_text
+    assert reading_text(None, True) == u"—"
+    assert reading_text(0) == "0"
+    assert reading_text(0.0003, True) == u"≈ 0.0003"
 
 
 def test_copper_conductor_and_voltage_drop():

@@ -18,6 +18,10 @@ EN = "en"
 LANGUAGES = (RU, EN)
 DEFAULT = RU
 
+# Some IronPython workspace loaders read UTF-8 Python literals as Latin-1.
+# Detect that loader without touching correctly decoded XAML or model strings.
+_LATIN1_SOURCE = u"Я" != u"\u042f"
+
 # Подписи участников списка «Язык» — одинаковые при любом языке, чтобы свой язык было видно всегда.
 LABELS = {RU: u"Русский", EN: u"English"}
 
@@ -117,6 +121,11 @@ def tr(ru, en=None):
     Оборачивайте строку до ``.format``: ``tr(u"Найдено цепей: {}").format(n)`` — ключ каталога
     остаётся постоянным. ``tools/i18n_tool.py extract`` собирает все ``tr(u"…")`` и ``N_(u"…")``
     в каталог, ``tests/test_i18n.py`` проверяет, что у каждой есть перевод."""
+    if _LATIN1_SOURCE and ru and (u"\xd0" in ru or u"\xd1" in ru):
+        try:
+            ru = ru.encode("latin-1").decode("utf-8")
+        except UnicodeError:
+            pass
     if not ru or current() != EN:
         return ru
     if en:
