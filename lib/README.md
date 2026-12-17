@@ -116,6 +116,9 @@ detached HEAD — хеш в самом HEAD) и возвращает `(ветк�
 «О программе». Флаг `window` в LowLifeTheme_settings.json независим от темы.
 `panel_themes.command_groups` собирает группы из каталога и своих панелей.
 Кнопки передают исходную запись через ExternalEvent в `ribbon_search.run_button`.
+Старый обработчик окна остаётся в памяти до перезапуска Revit, поэтому
+`highlight=False` тоже выбирает запуск из окна. Разметка `xaml/command_pane.xaml`
+использует цвета `ui_theme.PALETTES` без подключения общего словаря к панели Revit.
 Для окна `command_runner.execute_button` проверяет доступность и вызывает класс
 команды из загруженной сборки pyRevit. Revit может принять PostCommand для
 скрытой кнопки и отклонить её при обработке очереди.

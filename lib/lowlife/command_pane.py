@@ -10,13 +10,12 @@ import uuid
 from lowlife import datum_filter_panel as dock
 from lowlife import favorites, panel_themes as themes, ribbon_catalog, ribbon_search, ui_theme
 from lowlife.i18n import tr
+from lowlife import favorites_core, wordmark_wpf, xaml_i18n
 from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEvent,
                               ExternalEventRequest, IExternalEventHandler)
-from System.Windows import Thickness, HorizontalAlignment, TextWrapping
-from System.Windows.Controls import (Page, DockPanel, Dock, StackPanel, Button,
-                                     Expander, ScrollViewer, TextBlock, Image,
-                                     TextBox, CheckBox, ScrollBarVisibility)
-from System.Windows.Media import Brushes
+from System.Windows import Thickness, TextWrapping, VerticalAlignment, Visibility
+from System.Windows.Controls import DockPanel, StackPanel, Button, Expander, TextBlock, Image
+from System.Windows.Markup import XamlReader
 from System.Windows.Input import Key, Keyboard, ModifierKeys
 from pyrevit import forms
 
@@ -62,25 +61,18 @@ class Pane(IDockablePaneProvider):
         self.icons = {}
         self.expanded = set()
         self.filtered = False
-        self.page = Page()
-        self.page.Background = Brushes.White
-        self.page.Foreground = Brushes.Black
-        layout = DockPanel()
-        layout.Margin = Thickness(8)
-        self.page.Content = layout
-        self.label = TextBlock()
-        self.search = TextBox()
-        self.search.Padding = Thickness(5)
-        self.only_theme = CheckBox()
-        self.only_theme.Margin = Thickness(0, 6, 0, 8)
-        for control in (self.label, self.search, self.only_theme):
-            DockPanel.SetDock(control, Dock.Top)
-            layout.Children.Add(control)
-        self.scroll = ScrollViewer()
-        self.scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        self.groups = StackPanel()
-        self.scroll.Content = self.groups
-        layout.Children.Add(self.scroll)
+        self.skin = ui_theme.current_theme()
+        source = xaml_i18n.load(os.path.join(os.path.dirname(__file__), 'xaml', 'command_pane.xaml'))
+        for key, value in ui_theme.PALETTES[self.skin].items():
+            source = source.replace('@' + key + '@', value)
+        self.page = XamlReader.Parse(source)
+        for name in ('label', 'search', 'only_theme', 'scroll', 'groups', 'count', 'clear'):
+            setattr(self, name, self.page.FindName(name))
+        try:
+            self.page.FindName('brand').Source = wordmark_wpf.build_image()
+        except Exception:
+            self.page.FindName('brand').Visibility = Visibility.Collapsed
+        self.clear.Click += lambda s, e: self.search.Clear()
         self.search.TextChanged += self.render
         self.search.KeyDown += self.on_key
         self.only_theme.Click += self.render
@@ -118,10 +110,16 @@ class Pane(IDockablePaneProvider):
 
     def render(self, sender=None, args=None):
         self.label.Text = tr(u'Поиск команд', u'Search commands')
-        self.only_theme.Content = tr(u'Только выбранная на ленте тема', u'Only the selected ribbon theme')
+        self.only_theme.Content.Text = tr(u'Только выбранная на ленте тема', u'Only the selected ribbon theme')
         query = self.search.Text
+        self.label.Visibility = Visibility.Collapsed if query else Visibility.Visible
+        self.clear.Visibility = Visibility.Visible if query else Visibility.Collapsed
+        self.clear.ToolTip = tr(u'Очистить поиск', u'Clear search')
         theme = self.theme if self.only_theme.IsChecked else None
         groups = themes.command_groups(self.entries, self.custom, theme, query)
+        total = len(set(favorites_core.button_key(item)
+                        for _, _, items in groups for item in items))
+        self.count.Text = tr(u'Команд: {}', u'Commands: {}').format(total)
         if not self.filtered:
             self.expanded = set(item.Tag for item in self.groups.Children
                                 if isinstance(item, Expander) and item.IsExpanded)
@@ -130,9 +128,9 @@ class Pane(IDockablePaneProvider):
         for key, title, entries in groups:
             group = Expander()
             group.Tag = key
-            group.Header = u'{}  ·  {}'.format(title, len(entries))
-            group.Margin = Thickness(0, 2, 0, 3)
-            group.HorizontalContentAlignment = HorizontalAlignment.Stretch
+            group.Header = title
+            group.DataContext = unicode(len(entries))
+            group.Style = self.page.FindResource('Section')
             group.Expanded += lambda s, e, items=entries: self.populate(s, items)
             group.IsExpanded = self.filtered or key in self.expanded
             self.groups.Children.Add(group)
@@ -153,11 +151,13 @@ class Pane(IDockablePaneProvider):
         button = Button()
         button.Tag = entry
         button.ToolTip = ribbon_catalog.localized(entry, 'tooltip')
-        button.HorizontalContentAlignment = HorizontalAlignment.Stretch
-        button.Padding = Thickness(5, 3, 5, 3)
-        button.Margin = Thickness(0, 1, 0, 0)
+        button.Style = self.page.FindResource('Command')
         row = DockPanel()
         path = os.path.join(entry['folder'], 'icon.png')
+        if self.skin == 'dark':
+            dark = os.path.join(entry['folder'], 'icon.dark.png')
+            if os.path.isfile(dark):
+                path = dark
         if path not in self.icons:
             try:
                 self.icons[path] = ui_theme.bitmap(path)
@@ -165,13 +165,14 @@ class Pane(IDockablePaneProvider):
                 self.icons[path] = None
         if self.icons[path] is not None:
             icon = Image()
-            icon.Width = icon.Height = 22
-            icon.Margin = Thickness(0, 0, 6, 0)
+            icon.Width = icon.Height = 26
+            icon.Margin = Thickness(0, 0, 9, 0)
             icon.Source = self.icons[path]
             row.Children.Add(icon)
         caption = TextBlock()
         caption.Text = ribbon_catalog.localized(entry, 'title')
         caption.TextWrapping = TextWrapping.Wrap
+        caption.VerticalAlignment = VerticalAlignment.Center
         row.Children.Add(caption)
         button.Content = row
         button.Click += self.launch
