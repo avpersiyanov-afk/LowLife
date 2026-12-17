@@ -88,6 +88,7 @@ THEMES = {
         (u"SCS", u"SyncCircuitsAndLengths"),
         (u"SCS", u"ShowCircuitRoute"),
         (u"SCS", u"BuildScsSchematic"),
+        (u"SCS", u"RackLayout"),
         (u"CircuitsSCS", u"BuildCircuitsSCS"),
     ],
     u"ACS": [

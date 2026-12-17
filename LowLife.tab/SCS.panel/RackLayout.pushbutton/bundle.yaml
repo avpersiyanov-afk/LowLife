@@ -1,0 +1,10 @@
+title: "Компоновка\nшкафа"
+title_en: "Rack\nlayout"
+tooltip: |
+  Создаёт отдельный вид фасада по цепям шкафа, выделенным розеткам и коннекторам или числу портов.
+  Выберите компоновку и типоразмер загруженного шкафа.
+  Shift+клик — создать компоновку, импортировать или экспортировать JSON.
+tooltip_en: |
+  Create a rack elevation from panel circuits, selected outlets and connectors, or a port count.
+  Select a layout and a loaded rack type.
+  Shift+click to save a variant, import or export JSON.

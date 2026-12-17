@@ -883,7 +883,18 @@ def circuit_manager(c):
         c.line([(57, y), (71, y)], color, 5)
 
 
+def rack_layout(c):
+    c.rect((18, 8, 78, 88), BLUE, WHITE, 5, 6)
+    for y in (18, 35, 67):
+        color = ORANGE if y == 35 else BLUE
+        c.rect((26, y, 70, y + 11), color, color, 2, 2)
+        for x in range(32, 68, 8):
+            c.line([(x, y + 4), (x, y + 7)], WHITE, 3)
+    c.line([(27, 57), (69, 57)], BLUE, 3)
+
+
 ICONS = [
+    ("SCS.panel/RackLayout.pushbutton", rack_layout),
     ("CircuitsGeneric.panel/CircuitManager.pushbutton", circuit_manager),
     ("Tools.panel/ServiceCircuitGraph.pushbutton", service_graph),
     ("Tools.panel/ServiceCircuitCalculateAndMark.pushbutton", service_mark),
