@@ -3,4 +3,5 @@ tooltip: Черновые структурные схемы, строящиес�
 layout:
   - BuildRoomSchematic
   - UgoLegends
+  - TagDetails
 title_en: "Diagrams"

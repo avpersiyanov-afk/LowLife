@@ -91,6 +91,13 @@ class Canvas(object):
         self.im.resize((96, 96), Image.LANCZOS).save(path)
 
 
+def tag_details(c):
+    c.circle((48, 64), 19, BLUE, WHITE, 4)
+    c.line([(35, 77), (61, 51)], BLUE, 4)
+    c.rect((18, 12, 78, 33), ORANGE, None, 4)
+    c.line([(30, 22), (66, 22)], ORANGE, 4)
+
+
 def ugo_legends(c):
     # A legend: three different symbols with text rows.
     c.rect((13, 12, 83, 84), BLUE, WHITE, 3)
@@ -913,6 +920,7 @@ ICONS = [
     ("Tools.panel/ServiceCircuitCalculateAndMark.pushbutton", service_mark),
     ("Tools.panel/ARTaskAnnotations.pushbutton", ar_task_annotations),
     ("Schematic.panel/UgoLegends.pushbutton", ugo_legends),
+    ("Schematic.panel/TagDetails.pushbutton", tag_details),
     ("ToolsExport.panel/ExportViews.pushbutton", export_views),
     ("ToolsExport.panel/MergePDF.pushbutton", merge_pdf),
     ("Tools.panel/LinkWorksets.pushbutton", link_worksets),

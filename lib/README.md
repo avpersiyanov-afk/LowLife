@@ -23,6 +23,14 @@
 нет. Проверки с подставным API: `tests/test_room_tags.py`; они не заменяют
 проверку загруженной связи в Revit.
 
+## detail_tags.py
+
+Кнопка «Марки элементов узлов» (`Schematic.panel/TagDetails`).
+`place(doc, view, elements, type_id, gap_mm)` вызывается в транзакции.
+`equipment_tags.symbol_rect` определяет габарит УГО в координатах вида,
+`tag_layout.shift_above` вычисляет сдвиг по центру и зазор между краями.
+После первого перемещения новой марки повторяем замер габарита в Revit.
+
 ## ugo_core.py / ugo_revit.py / ugo_ui.py
 
 Кнопка «Списки УГО» (`Schematic.panel/UgoLegends`). Каталог всех типов

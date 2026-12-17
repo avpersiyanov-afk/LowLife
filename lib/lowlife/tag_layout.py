@@ -63,6 +63,11 @@ def rect_center(r):
     return ((r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5)
 
 
+def shift_above(symbol, tag, gap):
+    """Translation in view coordinates, measured between facing edges."""
+    return rect_center(symbol)[0] - rect_center(tag)[0], symbol[3] + gap - tag[1]
+
+
 def rect_union(rects):
     rects = list(rects)
     return (min(r[0] for r in rects), min(r[1] for r in rects),
