@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+import json
+from lowlife import documentation_html as atlas
+from lowlife import documentation_history as hist
+from lowlife import documentation_check_core as core
+
+
+def test_status_roundtrip():
+    issue = ("uid", ["frame", "A", "1", "3", "outside", ""])
+    scopes = {"frame": "same"}
+    first, a = hist.compare({}, [issue], scopes)
+    again, b = hist.compare(first, [issue], scopes)
+    assert a[0][0] != b[0][0]
+    for scope in ({}, {"frame": "different"}):
+        pending, c = hist.compare(again, [], scope)
+        assert not pending["uid"]["closed"]
+    done, d = hist.compare(pending, [], scopes)
+    assert done["uid"]["closed"]
+    assert hist.compare(done, [], scopes)[1] == []
+    back, e = hist.compare(done, [issue], scopes)
+    assert not back["uid"]["closed"]
+    assert len({x[0][0] for x in (a, b, c, d, e)}) == 5
+
+
+def test_partial_run_does_not_close_other_issues():
+    now, _ = hist.compare({}, [("one", ["a"]), ("two", ["b"])], {"a": "x", "b": "y"})
+    state, _ = hist.compare(now, [], {"b": "y"})
+    assert not state["one"]["closed"] and state["two"]["closed"]
+
+
+def test_atlas_escaping_and_units():
+    name = u"План </script><script>alert(1)</script>"
+    html = atlas.render(name, [], [], {}, [])
+    assert html.count("</script>") == 1
+    data = html.split("issues,status,changes,L]=")[1].split(";\n")[0]
+    assert json.loads(data)[0] == name
+    assert atlas.bounds((1, 2, 3, 5)) == [304.8, -1524, 609.6, 914.4]
+    assert atlas.paper(0, -1) == [0, 304.8]
+
+
+def test_optional_checks_only():
+    assert {c.key for c in core.extra_options()} == core.EXTRA_IDS | core.CAB_IDS
+    assert core.CAB_IDS == {"CAB-101", "CAB-102", "CAB-103"}
+    assert core.EXTRA_IDS <= core.OPT_IN_CHECKS
+    assert {int(k[4:]) for k in core.EXTRA_IDS if k.startswith("GEN")} == {101,103,105,106,108,109,110,111}
+    assert sorted(k for k in core.EXTRA_IDS if not k.startswith("GEN")) == ["SCH-101", "SCH-103"]
+
+
+def test_primary_group_uses_pair_and_prefers_confirmed_graphics():
+    from types import SimpleNamespace as Stub
+    rows = [Stub(key=k, rule=k) for k in ("overlap", "graphic_overlap", "overlap", "legend")]
+    locations = [Stub(target="one", sheet="A", linked=None)] * len(rows)
+    findings = [Stub(peer=Stub(UniqueId=k)) for k in ("two", "two", "three", "four")]
+    assert hist.primary_groups(rows, locations, findings) == [2, 2, 3, 4]
+
+
+def test_document_profiles_are_exact_then_project_then_default(tmp_path, monkeypatch):
+    from lowlife import documentation_check_settings as settings
+    from lowlife import settings_core
+    monkeypatch.setattr(settings_core, "settings_folder", lambda: str(tmp_path))
+    assert settings.project_settings("24-model") is settings.SETTINGS
+    project = tmp_path / "LowLifeDocumentationCheck_24.json"
+    project.write_text('{"kit_filter":"project"}')
+    assert settings.project_settings("24-model").store.read()["kit_filter"] == "project"
+    assert settings.project_settings("240-model") is settings.SETTINGS
+    model = tmp_path / "LowLifeDocumentationCheck_24-model.json"
+    model.write_text('{"kit_filter":"exact"}')
+    assert settings.project_settings("24-model").store.read()["kit_filter"] == "exact"
+
+
+def test_incomplete_nodes_share_a_group_only_on_the_same_diagram():
+    from types import SimpleNamespace as Stub
+    rows = [Stub(key="schematic")] * 4
+    locations = [Stub(view=v) for v in ("one", "one", "two", "one")]
+    findings = [Stub(field=(k,)) for k in ("kit", "kit", "kit", "match")]
+    assert hist.primary_groups(rows, locations, findings) == [1, 1, 3, 4]
+
+
+def test_cable_checks_are_model_wide_and_opt_in():
+    from lowlife.documentation_registry_core import needs_sheets
+    assert not needs_sheets(core.CAB_IDS)
+    assert needs_sheets(core.CAB_IDS | {"GEN-105"})
+    assert core.CAB_IDS <= core.OPT_IN_CHECKS

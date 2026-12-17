@@ -145,13 +145,15 @@ def options():
 
 
 def group_name(key):
+    if key.startswith("CAB-"):
+        return tr(u"Кабели и цепи", u"Cables and circuits")
     if key in _GROUPS:
         return tr(_GROUPS[key])
     if key.startswith("custom:"):
         return tr(u"Пользовательские проверки", u"Custom checks")
     if key in ("room_tags", "explication", "explication_content"):
         return tr(u"Помещения и экспликации", u"Rooms and schedules")
-    if key == "schematic":
+    if key == "schematic" or key.startswith("SCH-"):
         return tr(u"Схемы", u"Diagrams")
     return tr(u"Листы и оформление", u"Sheets and layout")
 
@@ -167,7 +169,8 @@ def grouped(items):
 
 
 def needs_sheets(keys):
-    return bool(set(keys) - MODEL_CHECKS - PENDING - SKIPPED)
+    from lowlife.documentation_check_core import CAB_IDS
+    return bool(set(keys) - CAB_IDS - MODEL_CHECKS - PENDING - SKIPPED)
 
 
 def loop_size(members, branches):

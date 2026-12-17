@@ -237,12 +237,26 @@ def circuit_length_m(circuit):
         return None
 
 
+def conductor_label(circuit):
+    """Use the cable catalog key when present, otherwise the built-in wire type."""
+    from Autodesk.Revit.DB import StorageType
+    from lowlife import wire_catalog
+    from lowlife.scs import safe_element_name
+    wire = getattr(circuit, "WireType", None)
+    key = circuit.LookupParameter(wire_catalog.DEFAULT_KEY_PARAM_NAME)
+    label = u""
+    if key and key.HasValue and (key.StorageType != StorageType.ElementId or id_value(key.AsElementId()) > 0):
+        label = wire_catalog.param_text(circuit, wire_catalog.DEFAULT_KEY_PARAM_NAME)
+    if not key:
+        label = safe_element_name(wire) or u""
+    return label
+
+
 def circuit_record(circuit, settings=None, cache=None):
     """Read one circuit. Share the type cache only within one model refresh."""
     from Autodesk.Revit.DB import (BuiltInCategory, BuiltInParameter as B, SpecTypeId as S,
                                    StorageType, UnitTypeId as U)
-    from lowlife import circuit_builtins, wire_catalog
-    from lowlife.scs import safe_element_name
+    from lowlife import circuit_builtins
     settings = settings or {}
     cache = {} if cache is None else cache
     rules = family_parameter_rules(settings.get("family_rules"))
@@ -252,12 +266,7 @@ def circuit_record(circuit, settings=None, cache=None):
     load = _double(circuit.get_Parameter(B.RBS_ELEC_APPARENT_LOAD), S.ApparentPower, U.VoltAmperes)
     current = _double(circuit.get_Parameter(B.RBS_ELEC_APPARENT_CURRENT_PARAM), S.Current, U.Amperes)
     wire = getattr(circuit, "WireType", None)
-    key = circuit.LookupParameter(wire_catalog.DEFAULT_KEY_PARAM_NAME)
-    label = u""
-    if key and key.HasValue and (key.StorageType != StorageType.ElementId or id_value(key.AsElementId()) > 0):
-        label = wire_catalog.param_text(circuit, wire_catalog.DEFAULT_KEY_PARAM_NAME)
-    if not key:
-        label = safe_element_name(wire) or u""
+    label = conductor_label(circuit)
     descriptions = (p.AsString() for p in circuit.Parameters
                     if p.StorageType == StorageType.String and p.HasValue)
     conductor = conductor_parts(label, settings.get("conductor_mask"), descriptions)

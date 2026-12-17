@@ -1088,6 +1088,7 @@
  "Граница помещения": "Room boundary",
  "Графа «Категория» пустая: параметр категории не задан (Shift+клик по кнопке).": "The «Category» column is empty: no category parameter is set (Shift+click the button).",
  "Групп: {0}. Вне маски: {1}.": "Groups: {0}. Outside mask: {1}.",
+ "Динамика": "Changes",
  "Группа": "Group",
  "Группа «{0}» применена. Изменено: {1}. Пропущено: {2}.": "Preset «{0}» applied. Changed: {1}. Skipped: {2}.",
  "Группа «{0}» сохранена.": "Preset «{0}» saved.",
