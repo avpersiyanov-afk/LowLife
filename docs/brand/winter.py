@@ -136,8 +136,9 @@ def snow_preview(paths):
 
 if __name__ == '__main__':
     paths = []
-    # Append the two late additions without shifting the original ornament cycle.
-    for p in sorted(pyrevit_icons(), key=lambda p: 'ServiceCircuit' in Path(p).parent.name):
+    # Append new groups without shifting the original ornament cycle.
+    for p in sorted(pyrevit_icons(), key=lambda p: (
+            Path(p).parent.name.startswith('ARLevel'), 'ServiceCircuit' in Path(p).parent.name)):
         if any(s.endswith('.panel') and is_slot(Path(s).stem) for s in Path(p).parts):
             continue
         tile, pos = placement(Image.open(p), len(paths) % 6)

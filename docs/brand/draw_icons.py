@@ -423,6 +423,19 @@ def align_view_range(c):
     c.rect((46, 68, 58, 80), BLUE, WHITE, 4, 2)
 
 
+def ar_levels(c, compare=False):
+    for y in (28, 50, 72):
+        c.polygon([(12, y - 10), (28, y - 10), (20, y)], fill=WHITE, outline=BLUE, w=4)
+        c.line([(20, y), (76, y)], BLUE, 4)
+    if compare:
+        c.magnifier((59, 54), 19, 16)
+        c.line([(48, 57), (57, 57), (57, 49), (69, 49)], ORANGE, 5)
+    else:
+        c.rect((47, 39, 68, 51), BLUE, WHITE, 4)
+        c.rect((34, 46, 85, 81), BLUE, WHITE, 5, 6)
+        c.circle((59, 63), 11, ORANGE, WHITE, 5)
+
+
 def level_views(c):
     """«Виды по уровням»: три уровня (отметки-треугольники) и на каждом —
     свой план; оранжевые стрелки «уровень → вид»."""
@@ -934,6 +947,8 @@ ICONS = [
     ("_Themes.panel/Actions.stack/MyPanels.pushbutton", favorites),
     ("LOI.panel/UpdateLevelName.pushbutton", level_name),
     ("Tools.panel/SpellCheck.pushbutton", spell_check),
+    ("Tools.panel/ARLevelSnapshot.pushbutton", ar_levels),
+    ("Tools.panel/ARLevelCompare.pushbutton", lambda c: ar_levels(c, compare=True)),
     ("Tools.panel/DocumentationCheck.pushbutton", documentation_check),
     ("Tools.panel/CropView.pushbutton", crop_view),
     ("Tools.panel/Rotate3DView.pushbutton", rotate_3d_view),
