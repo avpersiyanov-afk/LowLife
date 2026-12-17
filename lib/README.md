@@ -94,6 +94,9 @@ detached HEAD — хеш в самом HEAD) и возвращает `(ветк�
 «О программе». Флаг `window` в LowLifeTheme_settings.json независим от темы.
 `panel_themes.command_groups` собирает группы из каталога и своих панелей.
 Кнопки передают исходную запись через ExternalEvent в `ribbon_search.run_button`.
+Для окна `command_runner.execute_button` проверяет доступность и вызывает класс
+команды из загруженной сборки pyRevit. Revit может принять PostCommand для
+скрытой кнопки и отклонить её при обработке очереди.
 
 ## ribbon_catalog.py
 Список панелей и кнопок вкладки по папкам расширения — для окон «Обратная связь»
