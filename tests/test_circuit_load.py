@@ -4,6 +4,26 @@ import os
 from lowlife.circuit_load import summarize, equipment_type_summary, filter_records, conductor_parts, voltage_drop
 
 
+def test_unassigned_circuit_skips_length_and_keeps_load():
+    from lowlife.circuit_load import circuit_length_m, apply_mode
+
+    class Unassigned(object):
+        BaseEquipment = None
+
+        @property
+        def Length(self):
+            raise AssertionError("Revit cannot compute Length without a panel")
+
+    length = circuit_length_m(Unassigned())
+    assert length is None
+    row = apply_mode(dict(source_voltage=24, source_load=12, source_current=0.5,
+                          length_m=length, conductor={"section_mm2": 1.5},
+                          resistance=0.018, ampacity_a=None, equipment=[]))
+    assert row["load_va"] == 12
+    assert row["voltage_drop_v"] is None
+    assert row["voltage_drop_pct"] is None
+
+
 def test_summarize_load_and_limits():
     rows = [{"load_va": 2300, "reserve_a": -2, "voltage_drop_pct": 6},
             {"load_va": 1000, "reserve_a": 3, "voltage_drop_pct": 2}]

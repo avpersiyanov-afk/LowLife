@@ -220,6 +220,17 @@ def apply_mode(record, mode=None):
     return record
 
 
+def circuit_length_m(circuit):
+    """Revit cannot calculate a route length until a panel is assigned."""
+    if circuit.BaseEquipment is None:
+        return None
+    from Autodesk.Revit.Exceptions import InvalidOperationException
+    try:
+        return circuit.Length * FT_TO_M
+    except InvalidOperationException:
+        return None
+
+
 def circuit_record(circuit, settings=None, cache=None):
     """Read one circuit. Share the type cache only within one model refresh."""
     from Autodesk.Revit.DB import (BuiltInCategory, BuiltInParameter as B, SpecTypeId as S,
@@ -259,7 +270,7 @@ def circuit_record(circuit, settings=None, cache=None):
         "equipment": equipment, "element_count": len(equipment),
         "source_voltage": voltage, "source_load": load if voltage else None,
         "source_current": current if voltage else None,
-        "length_m": circuit.Length * FT_TO_M, "wire": label, "conductor": conductor,
+        "length_m": circuit_length_m(circuit), "wire": label, "conductor": conductor,
         "ampacity_a": limit, "resistance": settings.get("resistance_ohm_mm2_m", COPPER_RESISTIVITY),
     })
 
