@@ -36,6 +36,7 @@ from System.Windows.Media import SolidColorBrush, Color, Pen
 from System.Windows.Threading import DispatcherTimer
 
 from lowlife import xaml_i18n, ribbon_catalog, ribbon_language, ribbon_focus
+from lowlife.command_runner import execute_button
 
 TAB_NAME = ribbon_focus.TAB_NAME
 SELF = (u"_Themes", u"Search")  # саму кнопку «Поиск» в результатах не показываем
@@ -204,21 +205,24 @@ def _record_usage(uiapp, entry):
         pass
 
 
-def run_button(uiapp, entry, highlight=True):
-    """Запускает кнопку как клик по ленте (после завершения этого скрипта). Возвращает текст ошибки или None."""
+def run_button(uiapp, entry, from_pane=False):
+    """Run inside the pane's ExternalEvent or post after modal search closes."""
     from Autodesk.Revit.UI import RevitCommandId
     panel, chain = _find_ribbon_item(entry)
     if not chain:
         return tr(u"Кнопка «{}» не найдена на ленте — перезагрузите pyRevit.").format(ribbon_catalog.localized(entry, u"title"))
+    if from_pane:
+        if not execute_button(uiapp, chain[-1].get_rvtapi_object()):
+            return tr(u"Команда «{}» сейчас недоступна.", u"Command “{}” is currently unavailable.").format(
+                ribbon_catalog.localized(entry, u"title"))
+        _record_usage(uiapp, entry)
+        return None
     for cmd_id in _command_id(entry, chain):
         cmd = RevitCommandId.LookupCommandId(cmd_id)
         if cmd is not None and uiapp.CanPostCommand(cmd):
             uiapp.PostCommand(cmd)
             _record_usage(uiapp, entry)
             return None
-    if not highlight:
-        return tr(u"Команда «{}» сейчас недоступна.", u"Command “{}” is currently unavailable.").format(
-            ribbon_catalog.localized(entry, u"title"))
     return (tr(u"Revit не даёт запустить «{}» отсюда (возможно, кнопка недоступна без открытой модели) — "
             u"она подсвечена на ленте.").format(ribbon_catalog.localized(entry, u"title")))
 

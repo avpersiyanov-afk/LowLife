@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""LowLife command launcher. Only the external event posts Revit commands."""
+"""LowLife command launcher. Only the external event runs Revit commands."""
 try:
     unicode
 except NameError:
@@ -8,7 +8,7 @@ except NameError:
 import os
 import uuid
 from lowlife import datum_filter_panel as dock
-from lowlife import favorites, panel_themes as themes, ribbon_catalog, ui_theme
+from lowlife import favorites, panel_themes as themes, ribbon_catalog, ribbon_search, ui_theme
 from lowlife.i18n import tr
 from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEvent,
                               ExternalEventRequest, IExternalEventHandler)
@@ -44,8 +44,7 @@ class Launch(IExternalEventHandler):
         if entry is None or not self.pane.active:
             return
         try:
-            from lowlife import ribbon_search
-            error = ribbon_search.run_button(uiapp, entry, highlight=False)
+            error = ribbon_search.run_button(uiapp, entry, from_pane=True)
         except Exception as exc:
             error = unicode(exc)
         if error:
