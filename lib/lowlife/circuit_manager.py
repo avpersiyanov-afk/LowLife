@@ -34,7 +34,8 @@ def _member(el, name=None):
                        get_workset_name(el) or u"")
 
 
-def snapshot(doc):
+def snapshot(doc, load_settings=None):
+    load_cache = {}
     panels, devices, systems = {}, {}, {}
     keys = [ks.key_param_name for ks in wire_catalog.find_wire_catalogs(doc)
             if ks.is_circuit and ks.key_param_name]
@@ -60,6 +61,9 @@ def snapshot(doc):
                                  builtins.circuit_load_name(c), systems[kind], panel,
                                  sorted(members, key=lambda m: natural_key(m.mark or m.name)),
                                  u" · ".join(w for w in wires if w and w != u"-1"), get_workset_name(c) or u""))
+        if load_settings is not None:
+            from lowlife.circuit_load import circuit_record
+            rows[-1].load = circuit_record(c, load_settings, load_cache)
     return sorted(rows, key=lambda r: (natural_key(r.panel), natural_key(r.number), r.element_id))
 
 

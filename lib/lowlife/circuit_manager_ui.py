@@ -6,8 +6,10 @@ import sys
 from pyrevit import forms
 from Autodesk.Revit.UI import IExternalEventHandler, ExternalEvent, ExternalEventRequest
 from System import Array, String
-from System.Windows import Visibility, WindowState
-from System.Windows.Controls import DataGridRow
+from System.Windows import Visibility, WindowState, GridLength, GridUnitType
+from System.Windows.Controls import DataGridLength, DataGridRow, Grid
+from lowlife import circuit_load
+from lowlife.circuit_load import reading_text
 from System.Windows.Input import Key, Keyboard, ModifierKeys
 from lowlife import circuit_manager as api, circuit_manager_core as core, ui_theme, xaml_i18n
 from lowlife.i18n import tr
@@ -16,7 +18,7 @@ from lowlife.opening_tasks_core import guid
 from lowlife.workset_manager_dialog import confirm_lines
 
 _XAML = os.path.join(os.path.dirname(__file__), "xaml", "circuit_manager.xaml")
-_WINDOW = None
+_WINDOWS = {}
 
 
 class Handler(IExternalEventHandler):
@@ -40,6 +42,8 @@ class Handler(IExternalEventHandler):
         except Exception as exc:
             w.feedback.Text = u"{}".format(exc)
         finally:
+            if w.load_view and not w.feedback.Text:
+                w.loadHint.Visibility = Visibility.Visible
             w.pending = None
             w.window.IsEnabled = True
 
@@ -51,7 +55,9 @@ class Manager(object):
             raise AttributeError(name)
         return control
 
-    def __init__(self, uidoc):
+    def __init__(self, uidoc, load_settings=None):
+        self.load_settings = load_settings
+        self.load_view = load_settings is not None
         source = xaml_i18n.load(_XAML)
         if sys.version_info[0] == 2:
             self.window = forms.WPFWindow(source, literal_string=True)
@@ -61,8 +67,27 @@ class Manager(object):
             from System.Windows.Interop import WindowInteropHelper
             self.window = XamlReader.Parse(source)
             WindowInteropHelper(self.window).Owner = uidoc.Application.MainWindowHandle
+        if self.load_view:
+            self.window.Title = self.windowHeading.Text = tr(u"Нагрузка электрических цепей")
+            self.memberPane.Visibility = self.editActions.Visibility = Visibility.Collapsed
+            self.createActions.Visibility = Visibility.Collapsed
+            self.loadPane.Visibility = Visibility.Visible
+            Grid.SetColumn(self.panelPane, 2)
+            Grid.SetColumn(self.circuitPane, 4)
+            for i, size, minimum in ((0, 5, 420), (2, 1.8, 145), (4, 3.6, 245)):
+                column = self.workspaceGrid.ColumnDefinitions[i]
+                column.MinWidth = minimum
+                column.Width = GridLength(float(size), GridUnitType.Star)
+            self.panelsHeading.Height = self.circuitHeader.Height = 32
+            self.circuits.Columns[0].Width = DataGridLength(128.0)
+            self.allLoads.Visibility = Visibility.Visible
+            self.allLoads.Click += lambda *_: self.circuits.UnselectAll()
+            self.feedback.Text = u""
+            self.loadHint.Visibility = Visibility.Visible
+            self.loadMode.SelectionChanged += self._refresh_loads
+            self.loads.SelectionChanged += self._load_details
         self.document = uidoc.Document
-        self.window.Title += u"   ·   " + self.document.Title
+        self.window.Title += u"   \u00b7   " + self.document.Title
         self.ready = self.closed = False
         self.pending = self.scope = None
         self.actions = {
@@ -93,16 +118,20 @@ class Manager(object):
         self.window.Closed += self._closed
 
     def _closed(self, *args):
-        global _WINDOW
         self.closed = True
         self.event.Dispose()
-        if _WINDOW is self:
-            _WINDOW = None
+        if _WINDOWS.get(self.load_view) is self:
+            del _WINDOWS[self.load_view]
 
     def _load(self, select=None, reset=False):
-        rows = api.snapshot(self.document)
+        rows = api.snapshot(self.document, self.load_settings)
         self.ready = False
         self.rows = rows
+        if self.load_view:
+            modes = sorted(set(k for r in rows for e in r.load["equipment"] for k in e["modes"]))
+            current = self.loadMode.SelectedItem
+            self.loadMode.ItemsSource = Array[String]([tr(u"По параметрам оборудования")] + modes)
+            self.loadMode.SelectedIndex = modes.index(current) + 1 if current in modes else 0
         self.index = {r.uid: r for r in rows}
         systems = [tr(u"Все системы")] + sorted(set(r.system for r in rows))
         current = self.systemFilter.SelectedItem
@@ -158,6 +187,11 @@ class Manager(object):
         key = self._panel_key()
         rows = [r for r in self.filtered if key == u"*" or key == (r.panel_uid or u"")]
         self.ready = False
+        if self.load_view:
+            visibility = Visibility.Visible if key == u"*" else Visibility.Collapsed
+            self.loads.Columns[6].Visibility = visibility
+            self.circuits.Columns[2].Visibility = visibility
+        self.visible_rows = rows
         ui_theme.set_rows(self.circuits, ("Uid", "Num", "Load", "Panel", "Qty", "Kind", "Wire", "Workset", "Id"),
                           ((r.uid, r.number, r.name, r.panel or tr(u"Без панели"), str(r.count), r.system,
                             r.wire, r.workset, str(r.element_id)) for r in rows), ("Qty", "Id"))
@@ -177,22 +211,79 @@ class Manager(object):
         if not self.ready:
             return
         rows = self._selected()
+        self.circuitsHeading.Text = tr(u"Цепи · выбрано {}").format(len(rows))
+        self.selectCircuits.IsEnabled = bool(rows)
+        self.showPanel.IsEnabled = any(r.panel_uid for r in rows)
+        if self.load_view:
+            self.allLoads.IsEnabled = bool(rows)
+            self.showDevices.IsEnabled = any(r.members for r in rows)
+            self._refresh_loads()
+            return
         members = {}
         for row in rows:
             for m in row.members:
                 members[m.uid] = m
-        self.circuitsHeading.Text = tr(u"Цепи · выбрано {}").format(len(rows))
         self.membersHeading.Text = tr(u"Состав · устройств {}").format(len(members))
         ui_theme.set_rows(self.members, ("Uid", "Mark", "Device", "Level", "Category", "Id"),
                           ((m.uid, m.mark, m.name, m.level, m.category, str(m.number))
                            for m in sorted(members.values(), key=lambda m: natural_key(m.mark or m.name))),
                           ("Id",))
-        for button in (self.editName, self.editParam, self.editWire, self.movePanel, self.selectCircuits):
+        for button in (self.editName, self.editParam, self.editWire, self.movePanel):
             button.IsEnabled = bool(rows)
-        self.showPanel.IsEnabled = any(r.panel_uid for r in rows)
         self.showDevices.IsEnabled = bool(members)
         self.addMember.IsEnabled = len(rows) == 1
         self._member_changed()
+
+    def _refresh_loads(self, *args):
+        if not self.ready:
+            return
+        rows = self._selected() or self.visible_rows
+        mode = self.loadMode.SelectedItem if self.loadMode.SelectedIndex > 0 else None
+        active = self.loads.SelectedItem
+        uid = active["Uid"] if active is not None else None
+        values = []
+        selected = 0
+        for row in rows:
+            if row.uid == uid:
+                selected = len(values)
+            data = circuit_load.apply_mode(row.load, mode)
+            values.append((row.uid, row.number or str(row.element_id),
+                           reading_text(data["voltage_v"]),
+                           reading_text(data["current_a"], data["estimated"]),
+                           reading_text(data["power_w"]),
+                           reading_text(data["load_va"], data["estimated"]),
+                           reading_text(data["voltage_drop_pct"], data["estimated"]),
+                           row.panel or tr(u"Без панели")))
+        self.loadPane.RowDefinitions[1].Height = (
+            GridLength.Auto if len(values) <= 3 else GridLength(1.25, GridUnitType.Star))
+        self.loadHeading.Text = tr(u"Нагрузка · {}").format(len(values))
+        ui_theme.set_rows(self.loads, ("Uid", "Num", "Voltage", "Current", "Power",
+                                       "Apparent", "Drop", "Panel"), values)
+        if values:
+            self.loads.SelectedIndex = selected
+            self.loads.ScrollIntoView(self.loads.SelectedItem)
+        else:
+            self._load_details()
+
+    def _load_details(self, *args):
+        active = self.loads.SelectedItem
+        if active is None:
+            self.loadTitle.Text = self.loadCable.Text = self.loadLimits.Text = u""
+            self.equipment.ItemsSource = None
+            return
+        row = self.index[active["Uid"]]
+        data = row.load
+        self.loadTitle.Text = tr(u"Панель {} · Цепь {} · Устройств {}").format(
+            row.panel or tr(u"Без панели"), active["Num"], data["element_count"])
+        self.loadCable.Text = tr(u"Кабель {} · {} мм² · {} м").format(
+            data["wire"] or row.wire or u"\u2014", reading_text(data["conductor"]["section_mm2"]),
+            reading_text(data["length_m"]))
+        self.loadLimits.Text = tr(u"Допустимый ток {} А · Запас {} А · ΔU {} В").format(
+            reading_text(data["ampacity_a"]), reading_text(data["reserve_a"], data["estimated"]),
+            reading_text(data["voltage_drop_v"], data["estimated"]))
+        ui_theme.set_rows(self.equipment, ("Device", "Voltage", "Current", "Power", "Type", "Category", "Id"),
+                          ((e.Name or e.Type, reading_text(e.Voltage), e.CurrentText, reading_text(e.Power),
+                            e.Type, e.Category, str(e.Id)) for e in circuit_load.equipment_rows(data)), ("Id",))
 
     def _member_changed(self, *args):
         n = self.members.SelectedItems.Count
@@ -219,6 +310,8 @@ class Manager(object):
         self.pending = (self.actions[button], self._selected(),
                         [item["Uid"] for item in self.members.SelectedItems], button.Content)
         self.feedback.Text = u""
+        if self.load_view:
+            self.loadHint.Visibility = Visibility.Collapsed
         try:
             if self.event.Raise() != ExternalEventRequest.Accepted:
                 raise ValueError(tr(u"Revit занят. Повторите действие."))
@@ -258,14 +351,16 @@ class Manager(object):
         self.feedback.Text = message
 
 
-def show(uidoc):
-    global _WINDOW
-    if _WINDOW is not None and _WINDOW.document == uidoc.Document:
-        if _WINDOW.window.WindowState == WindowState.Minimized:
-            _WINDOW.window.WindowState = WindowState.Normal
-        _WINDOW.window.Activate()
+def show(uidoc, load_settings=None):
+    key = load_settings is not None
+    existing = _WINDOWS.get(key)
+    if existing is not None and existing.document == uidoc.Document:
+        if existing.window.WindowState == WindowState.Minimized:
+            existing.window.WindowState = WindowState.Normal
+        existing.window.Activate()
         return
-    if _WINDOW is not None:
-        _WINDOW.window.Close()
-    _WINDOW = Manager(uidoc)
-    ui_theme.apply(_WINDOW.window).Show()
+    if existing is not None:
+        existing.window.Close()
+    manager = Manager(uidoc, load_settings)
+    _WINDOWS[key] = manager
+    ui_theme.apply(manager.window).Show()

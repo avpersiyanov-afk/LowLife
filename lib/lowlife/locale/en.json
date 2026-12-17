@@ -1,4 +1,13 @@
 {
+ "Все цепи панели": "All panel circuits",
+ "Выберите панель или цепи. Слева выберите строку для просмотра оборудования. ≈ оценка по P/U.": "Select a panel or circuits. Select a row on the left to inspect equipment. ≈ estimated from P/U.",
+ "Допустимый ток {} А · Запас {} А · ΔU {} В": "Ampacity {} A · Reserve {} A · ΔU {} V",
+ "Кабель {} · {} мм² · {} м": "Cable {} · {} mm² · {} m",
+ "Нагрузка · {}": "Loads · {}",
+ "Панель {} · Цепь {} · Устройств {}": "Panel {} · Circuit {} · Devices {}",
+ "По параметрам оборудования": "Equipment parameters",
+ "Режим нагрузки": "Load mode",
+ "Снять выделение цепей": "Clear circuit selection",
  "Допуск по высоте у торцов шахты, м": "Vertical clearance at shaft ends, m",
  "Без способа прокладки, м": "Unclassified, m",
  "В трубе открыто, м": "Exposed pipe, m",

@@ -499,6 +499,12 @@ no=True)`, а не `forms.CommandSwitchWindow`/`TemplateListItem` — оба п�
 
 ## circuit_manager_core.py / circuit_manager.py / circuit_manager_ui.py
 
+Кнопка «Нагрузка цепей» вызывает то же окно через `show(uidoc, load_settings=...)`.
+В этом режиме `snapshot` добавляет к строкам расчёт из `circuit_load.circuit_record`.
+Слева видны все цепи выбранной панели или выделенные справа цепи. Выбор строки
+нагрузки показывает её кабель и оборудование. `apply_mode` пересчитывает показания
+из снимка, F5 перечитывает модель. Редактирование доступно в обычном менеджере.
+
 Менеджер цепей работает с проектом через ExternalEvent. `snapshot(doc)`
 строит строки Circuit и Member без объектов Revit. `filter_rows` учитывает
 источник и нагрузки, `panel_groups` разделяет одноимённые панели по UniqueId.

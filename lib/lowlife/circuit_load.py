@@ -49,6 +49,13 @@ def equipment_type_summary(equipment):
     return u", ".join(k + u" (" + str(v) + u")" for k, v in sorted(counts.items()))
 
 
+def reading_text(value, estimated=False):
+    """Preserve sub-amp readings and distinguish missing values from zero."""
+    if value is None:
+        return u"\u2014"
+    return (u"\u2248 " if estimated else u"") + u"{:.5g}".format(float(value))
+
+
 def equipment_rows(record):
     """Return plain row objects for reliable WPF binding of a selected circuit."""
     result = []
@@ -63,12 +70,11 @@ class EquipmentRow(object):
         self.Type = item.get("type", u"")
         self.Voltage = item.get("voltage_v")
         self.Current = item.get("current_a")
-        self.CurrentText = u"\u2014"
-        if self.Current is not None:
-            prefix = u"\u2248 " if item.get("estimated") else u""
-            self.CurrentText = prefix + u"{:.5g}".format(float(self.Current))
+        self.CurrentText = reading_text(self.Current, item.get("estimated"))
         self.Power = item.get("power_w")
         self.Name = item.get("name", u"")
+        if self.Name == self.Type:
+            self.Name = item.get("family") or self.Name
         self.Id = item.get("id")
 
 

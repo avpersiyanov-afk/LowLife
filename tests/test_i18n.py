@@ -36,6 +36,15 @@ def test_opening_settings_titles_follow_language(appdata, role, russian, english
     assert i18n.tr(settings.button_name) == russian
 
 
+def test_ironpython_source_encoding_preserves_xaml_and_translates_literals(appdata, monkeypatch):
+    monkeypatch.setattr(i18n, "_LATIN1_SOURCE", True)
+    label = u"Все панели"
+    literal = label.encode("utf-8").decode("latin-1")
+    assert i18n.tr(literal) == i18n.tr(label) == label
+    i18n.save(i18n.EN)
+    assert i18n.tr(literal) == i18n.tr(label) != label
+
+
 def test_russian_is_the_default(appdata):
     assert i18n.current() == i18n.RU
     assert i18n.tr(u"Цепи", u"Circuits") == u"Цепи"
