@@ -12,13 +12,10 @@ from lowlife.scs_settings import TypeOption, list_symbols_by_categories
 TITLE = N_(u"Марки элементов узлов")
 
 
-def settings(names):
+def settings():
     return settings_core.TextSettings(
         "LowLifeDetailTags_settings.json", TITLE, TITLE,
         N_(u"марок элементов узлов"), [
-            settings_core.ChoiceField(
-                "tag", N_(u"Тип марки элемента узла"), u"",
-                [(name, name) for name in sorted(names)]),
             settings_core.NumberField(
                 "gap_mm", N_(u"Отступ от верхнего края УГО, мм на листе"), u"",
                 default=2.0, minimum=0),
@@ -80,16 +77,27 @@ def place(doc, view, elements, type_id, gap_mm):
 
 def run(uidoc, configure=False):
     from pyrevit import forms, revit
+    from lowlife.select_list import SelectFromList
+    config = settings()
+    if configure:
+        config.get_settings_interactive()
+        return
     doc = uidoc.Document
     view = doc.ActiveView
     symbols = list_symbols_by_categories(doc, [BuiltInCategory.OST_DetailComponentTags])
-    by_name = dict((TypeOption(s).name, s.Id) for s in symbols)
-    if not by_name:
+    if not symbols:
         forms.alert(tr(u"Загрузите в проект семейство марок элементов узлов."))
         return
-    values = settings(by_name).get_settings_interactive()
-    if not values or configure:
+    last = config.store.read().get("tag")
+    options = sorted((TypeOption(s) for s in symbols),
+                     key=lambda opt: (opt.name != last, opt.name))
+    choice = SelectFromList.show(
+        options, name_attr="name", title=tr(u"Тип марки элемента узла"),
+        button_name=tr(u"Выбрать"), multiselect=False)
+    if not choice:
         return
+    config.save_values({"tag": choice.name})
+    gap = config.get_settings_silent()["gap_mm"]
     category = ElementId(BuiltInCategory.OST_DetailComponents)
     elements, _ = selected_or_picked(
         uidoc, doc, tr(u"Выберите элементы узлов рамкой или кликами."),
@@ -99,6 +107,6 @@ def run(uidoc, configure=False):
         forms.alert(tr(u"В выборе нет элементов узлов текущего вида."))
         return
     with revit.Transaction(tr(TITLE), doc=doc):
-        skipped = place(doc, view, elements, by_name[values["tag"]], values["gap_mm"])
+        skipped = place(doc, view, elements, choice.symbol.Id, gap)
     if skipped:
         forms.alert(tr(u"Пропущено элементов узлов: {}. Проверьте существующие марки и видимость УГО.").format(skipped))
