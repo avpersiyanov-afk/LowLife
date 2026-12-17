@@ -264,7 +264,10 @@ def test_enclosure_commands_request_only_missing_parameter(action, config_mode, 
     saved = dict(box_type_uid='valid', product='OSK', rating=180, inside_flag_param=saved_flag)
     calls = []
 
-    def choose_flag(doc):
+    from contextlib import nullcontext
+
+    def choose_flag(doc, checkbox):
+        assert checkbox == (action == 'mark')
         calls.append('parameter')
         return chosen_flag
 
@@ -285,10 +288,13 @@ def test_enclosure_commands_request_only_missing_parameter(action, config_mode, 
     scope = dict(EXEC_PARAMS=NS(config_mode=config_mode),
                  cfg=NS(load=lambda: saved, STORE=NS(update=update)),
                  _choose_inside_flag=choose_flag, fire_boxes_ui=NS(show=show), pick=pick_elements,
-                 forms=NS(alert=lambda *args: None), tr=lambda ru, en: en,
+                 mark_targets=lambda doc, settings, progress: calls.append('scan'),
+                 forms=NS(alert=lambda *args: None, ProgressBar=lambda **kw: nullcontext()), tr=lambda ru, en: en,
                  script=NS(get_logger=lambda: NS(exception=lambda: None)))
     exec(compile(tree, str(source), 'exec'), scope)
     scope['run'](object(), object(), action)
+    if action == 'mark':
+        expected = ['scan' if item == 'trays' else item for item in expected]
     assert calls == expected
 
 
@@ -444,3 +450,66 @@ def test_correct_section_does_not_rewrite_dimensions():
     a.scope['fb'].write_data = lambda *args: None
     element = NS(category=1, get_Parameter=lambda key: NS(IsReadOnly=False, AsDouble=lambda: 3000/304.8))
     session.apply(element)
+
+
+def test_mark_targets_whole_model(monkeypatch):
+    import sys
+    source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name == 'mark_targets' or isinstance(node, ast.Assign)
+                 and getattr(node.targets[0], 'id', '') == '_BOX_LABELS']
+
+    def tray(key, checked):
+        flag = NS(StorageType='int', AsInteger=lambda: checked)
+        return NS(Id=key, GetParameters=lambda name: [flag], GetTypeId=lambda: 'tray')
+
+    # 1 partially inside, 2 just touching, 3 far away, 4 already correct,
+    # 5 a cable tray used as an enclosure, 6 in an unrelated routing zone.
+    trays = [tray(i, i in (2, 3, 4)) for i in range(1, 7)]
+    trays[4].GetTypeId = lambda: u'Короб_огнезащитный'
+    trays[4].get_BoundingBox = lambda view: NS(Min=0, Max=1)
+    zone = NS(Id=7, GetTypeId=lambda: u'Зона прокладки')
+
+    class Collector:
+        def __init__(self, doc):
+            self.items = []
+
+        def OfCategory(self, cat):
+            self.items = {'tray': trays, 'duct': [zone]}.get(cat, [])
+            return self
+
+        def WherePasses(self, rule):
+            return self
+
+        def WhereElementIsNotElementType(self):
+            return self
+
+        def ToElementIds(self):
+            return [1, 2, 4, 5]
+
+        def __iter__(self):
+            return iter(self.items)
+
+    db = NS(FilteredElementCollector=Collector, StorageType=NS(Integer='int'),
+            ElementMulticategoryFilter=list, BoundingBoxIntersectsFilter=tuple,
+            Outline=lambda a, b: (a, b), BuiltInCategory='cat')
+    scope = dict(DB=db, CURVE_CATS=('duct', 'tray'), FITTING_CATS=('bend', 'elbow'),
+                 List={'cat': list}, eid=int, type_label=str, read_data=lambda el: None,
+                 in_categories=lambda el, cats: True, resolve_route=lambda curves: ({}, {}),
+                 geometry_solids=lambda e: [e.Id], tr=lambda ru, en: en)
+    monkeypatch.setitem(sys.modules, 'lowlife.cable_tray', NS(find_trays_and_fittings=lambda doc: trays))
+    monkeypatch.setitem(sys.modules, 'lowlife.ss1_easy_settings', NS(is_yes_no_param=lambda p: True))
+    monkeypatch.setitem(sys.modules, 'lowlife.opening_tasks_neighbors',
+                        NS(overlaps_volume=lambda s, v: s in (1, 4) and v == 5))
+    exec(compile(tree, str(source), 'exec'), scope)
+    doc = NS(GetElement=lambda tid: tid)
+    settings = {'inside_flag_param': 'Flag'}
+    changes = scope['mark_targets'](doc, settings)
+    assert [(el.Id, value) for el, value in changes] == [(1, True), (2, False), (3, False)]
+    scope['geometry_solids'] = lambda e: []
+    with pytest.raises(ValueError, match='Missing enclosure geometry'):
+        scope['mark_targets'](doc, settings)
+    trays.pop(4)
+    with pytest.raises(ValueError, match='No enclosures'):
+        scope['mark_targets'](doc, settings)

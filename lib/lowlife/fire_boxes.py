@@ -212,16 +212,42 @@ def _inside_mark_value(parameter):
     return 1.0 if is_number else None
 
 
-def _choose_inside_flag(doc):
-    from lowlife import select_list
+# Keep lookup tokens independent of the source encoding used by IronPython
+# workspace loaders. Match the generic suffix and either word order for boxes.
+_FLAG_SUFFIX = u'\u044d\u043b\u0435\u043c\u0435\u043d\u0442 \u0432 \u043e\u043a\u043a'.split()
+_BOX_LABELS = (u'\u043a\u043e\u0440\u043e\u0431 \u043e\u0433\u043d\u0435\u0437\u0430\u0449\u0438\u0442\u043d\u044b\u0439', u'\u043e\u0433\u043d\u0435\u0437\u0430\u0449\u0438\u0442\u043d\u044b\u0439 \u043a\u043e\u0440\u043e\u0431')
 
-    categories = List[DB.BuiltInCategory]([
-        DB.BuiltInCategory.OST_CableTray, DB.BuiltInCategory.OST_CableTrayFitting])
-    elements = (DB.FilteredElementCollector(doc)
-                .WherePasses(DB.ElementMulticategoryFilter(categories))
-                .WhereElementIsNotElementType())
-    names = {param.Definition.Name for element in elements for param in element.Parameters
-             if _inside_mark_value(param) is not None}
+
+def _choose_inside_flag(doc, checkbox=False):
+    from lowlife import select_list
+    from lowlife.cable_tray import find_trays_and_fittings
+    from lowlife.ss1_easy_settings import is_yes_no_param
+
+    names = set()
+    seen = set()
+    sampled = set()
+    for element in find_trays_and_fittings(doc):
+        if checkbox:
+            # One representative per type for the picker. Validate every
+            # instance independently before planning any writes.
+            tid = element.GetTypeId()
+            if tid in sampled:
+                continue
+            sampled.add(tid)
+        for param in element.Parameters:
+            name = param.Definition.Name
+            if name in seen or _inside_mark_value(param) is None:
+                continue
+            seen.add(name)
+            if not checkbox or (param.StorageType == DB.StorageType.Integer and is_yes_no_param(param)):
+                names.add(name)
+    if checkbox:
+        matches = [name for name in names if name.lower().replace('_', ' ').split()[-3:] == _FLAG_SUFFIX]
+        if len(matches) == 1:
+            return matches[0]
+        if not names:
+            raise ValueError(tr(u'Нет доступного параметра Да/Нет у лотков и деталей.',
+                                u'No writable Yes/No parameter on trays or fittings.'))
     if not names:
         forms.alert(tr(u'У лотков и соединительных деталей нет доступного для записи '
                        u'текстового, числового или логического параметра экземпляра для отметки в ОКК.',
@@ -237,14 +263,14 @@ def _choose_inside_flag(doc):
         button_name=u'OK')
 
 
-def mark(element, settings):
+def mark(element, settings, inside=True):
     name = settings.get('inside_flag_param', '').strip()
     parameter = element.LookupParameter(name) if name else None
     value = _inside_mark_value(parameter)
     if value is None:
         raise ValueError(tr(u'У элемента {} нет доступного для записи параметра отметки «{}».',
                             u'Element {} has no writable marking parameter "{}".').format(eid(element.Id), name))
-    if not parameter.Set(value):
+    if not parameter.Set(value if inside else 0):
         raise ValueError(tr(u'Не удалось отметить элемент {}.', u'Could not mark element {}.').format(eid(element.Id)))
 
 
@@ -920,67 +946,76 @@ def geometry_solids(element):
     return result
 
 
-def mark_targets(doc, elements, settings):
-    """Explicit trays, or complete tray solids inside selected enclosures.
+def mark_targets(doc, settings, progress=None):
+    """Return only changed host instances, including stale flags far from any box."""
+    from lowlife.cable_tray import find_trays_and_fittings
+    from lowlife.opening_tasks_neighbors import overlaps_volume
+    from lowlife.ss1_easy_settings import is_yes_no_param
 
-    Sequential solid subtraction tests containment in the union of the box
-    segments AND their fittings. Mere bounding-box intersections never qualify.
-    """
     configured = doc.GetElement(settings['box_type_uid']) if settings.get('box_type_uid') else None
-    def is_box(element):
-        return bool(read_data(element)) or (configured is not None and element.GetTypeId() == configured.Id)
-    boxes = [el for el in elements if is_box(el) and in_categories(el, CURVE_CATS + FITTING_CATS)]
-    for el in elements:
-        if in_categories(el, FITTING_CATS) and any(is_box(c) for c in connected_curves(el).values()):
-            if el not in boxes:
-                boxes.append(el)
+    trays = find_trays_and_fittings(doc)
+    boxes = {}
+    types = {}
+    for cat in CURVE_CATS + FITTING_CATS:
+        for el in DB.FilteredElementCollector(doc).OfCategory(cat).WhereElementIsNotElementType():
+            tid = el.GetTypeId()
+            if tid not in types:
+                label = type_label(doc.GetElement(tid)).lower().replace('_', ' ')
+                types[tid] = ((configured is not None and tid == configured.Id) or
+                              any(token in label for token in _BOX_LABELS))
+            if types[tid] or read_data(el):
+                boxes[eid(el.Id)] = el
     if not boxes:
-        selected = [el for el in elements if in_categories(el, (DB.BuiltInCategory.OST_CableTray, DB.BuiltInCategory.OST_CableTrayFitting))]
-        _curves, fittings = resolve_route(selected)
-        return list(dict((eid(el.Id), el) for el in selected + list(fittings.values())).values())
-    curves, fittings = resolve_route(boxes)
-    enclosures = list(curves.values()) + list(fittings.values())
-    volumes = [solid for enclosure in enclosures for solid in geometry_solids(enclosure)]
-    if not volumes:
-        raise ValueError(tr(u'У выбранного короба нет геометрии для проверки содержимого.',
-                            u'The selected enclosure has no solids for containment testing.'))
-    bounds = [el.get_BoundingBox(None) for el in enclosures]
-    bounds = [box for box in bounds if box is not None]
-    minimum = DB.XYZ(min(b.Min.X for b in bounds), min(b.Min.Y for b in bounds), min(b.Min.Z for b in bounds))
-    maximum = DB.XYZ(max(b.Max.X for b in bounds), max(b.Max.Y for b in bounds), max(b.Max.Z for b in bounds))
-    cats = List[DB.BuiltInCategory]([DB.BuiltInCategory.OST_CableTray, DB.BuiltInCategory.OST_CableTrayFitting])
-    candidates = list(DB.FilteredElementCollector(doc).WherePasses(DB.ElementMulticategoryFilter(cats))
-                      .WhereElementIsNotElementType().WherePasses(DB.BoundingBoxIntersectsFilter(DB.Outline(minimum, maximum))))
-    excluded = set(eid(el.Id) for el in enclosures)
-    result = []
-    with forms.ProgressBar(title=tr(u'Проверка содержимого короба', u'Checking enclosure contents'), cancellable=True) as progress:
-        for index, element in enumerate(candidates):
+        raise ValueError(tr(u'Короба не найдены. Проверьте тип короба. Отметки сохранены.',
+                            u'No enclosures found. Check the enclosure type. Flags are unchanged.'))
+    # Resolve only fittings belonging to enclosure curves. An explicit fitting
+    # must never pull ordinary adjacent tray runs into the enclosure set.
+    curves = [el for el in boxes.values() if in_categories(el, CURVE_CATS)]
+    _, fittings = resolve_route(curves)
+    boxes.update(fittings)
+    cats = List[DB.BuiltInCategory]([CURVE_CATS[1], FITTING_CATS[1]])
+    tray_filter = DB.ElementMulticategoryFilter(cats)
+    nearby = {}
+    for key, box in boxes.items():
+        bounds = box.get_BoundingBox(None)
+        volumes = geometry_solids(box)
+        if bounds is None or not volumes:
+            raise ValueError(tr(u'Нет геометрии короба {}.', u'Missing enclosure geometry: {}.').format(key))
+        region = DB.BoundingBoxIntersectsFilter(DB.Outline(bounds.Min, bounds.Max))
+        ids = (DB.FilteredElementCollector(doc).WherePasses(tray_filter)
+               .WhereElementIsNotElementType().WherePasses(region).ToElementIds())
+        for element_id in ids:
+            nearby.setdefault(eid(element_id), []).extend(volumes)
+
+    changes = []
+    name = settings['inside_flag_param'].strip()
+    for index, element in enumerate(trays):
+        if progress is not None and index % 50 == 0:
+            progress.update_progress(index, len(trays))
             if progress.cancelled:
                 raise OperationCanceledException()
-            progress.update_progress(index + 1, max(1, len(candidates)))
-            if eid(element.Id) in excluded or is_box(element):
-                continue
-            solids = geometry_solids(element)
-            if not solids:
-                continue
-            contained = True
-            for solid in solids:
-                remainder = solid
-                tolerance = max(1e-8, solid.Volume * 1e-6)
-                try:
-                    for volume in volumes:
-                        remainder = DB.BooleanOperationsUtils.ExecuteBooleanOperation(remainder, volume, DB.BooleanOperationsType.Difference)
-                        if remainder.Volume <= tolerance:
-                            break
-                except Exception:
-                    raise ValueError(tr(u'Не удалось проверить геометрию элемента {}. Выберите лотки и детали явно.',
-                                        u'Could not check element {} geometry. Select the trays and fittings explicitly.').format(eid(element.Id)))
-                if remainder.Volume > tolerance:
-                    contained = False
-                    break
-            if contained:
-                result.append(element)
-    return result
+        key = eid(element.Id)
+        if key in boxes:
+            continue
+        params = element.GetParameters(name)
+        if (len(params) != 1 or params[0].StorageType != DB.StorageType.Integer
+                or not is_yes_no_param(params[0])):
+            raise ValueError(tr(u'Проверьте параметр Да/Нет «{}» у элемента {}.',
+                                u'Check Yes/No parameter "{}" on element {}.').format(name, key))
+        checked = bool(params[0].AsInteger())
+        if key not in nearby and not checked:
+            continue
+        solids = geometry_solids(element)
+        if not solids:
+            raise ValueError(tr(u'Нет геометрии элемента {}.', u'Missing element geometry: {}.').format(key))
+        try:
+            inside = any(overlaps_volume(s, v) for s in solids for v in nearby.get(key, ()))
+        except Exception:
+            raise ValueError(tr(u'Не удалось проверить пересечение элемента {} с ОКК.',
+                                u'Could not check enclosure intersection for element {}.').format(key))
+        if checked != inside:
+            changes.append((element, inside))
+    return changes
 
 
 def draw(doc, uidoc, settings):
@@ -1000,7 +1035,7 @@ def run(doc, uidoc, action):
             fire_boxes_ui.show(doc)
             return
         if action in ('box', 'mark') and not settings.get('inside_flag_param', '').strip():
-            flag_name = _choose_inside_flag(doc)
+            flag_name = _choose_inside_flag(doc, checkbox=(action == 'mark'))
             if not flag_name:
                 return
             if not cfg.STORE.update({'inside_flag_param': flag_name}):
@@ -1019,19 +1054,21 @@ def run(doc, uidoc, action):
             draw(doc, uidoc, settings)
             return  # The native command begins after this API context returns.
         else:
-            selected = pick(uidoc, cable_trays_only=(action == 'box'))
-            if not selected:
-                return
-            if action == 'add':
-                if any(not row.get('tray_type_uid') for row in settings['trays']):
+            if action == 'mark':
+                with forms.ProgressBar(title=tr(u'Проверка содержимого короба', u'Checking enclosure contents'),
+                                       cancellable=True) as progress:
+                    changes = mark_targets(doc, settings, progress)
+                if not changes:
+                    forms.alert(tr(u'Отметки ОКК актуальны.', u'Enclosure flags are up to date.'))
+                    return
+            else:
+                selected = pick(uidoc, cable_trays_only=(action == 'box'))
+                if not selected:
+                    return
+                if action == 'add' and any(not row.get('tray_type_uid') for row in settings['trays']):
                     settings = fire_boxes_ui.show(doc, settings)
                     if settings is None:
                         return
-            targets = mark_targets(doc, selected, settings) if action == 'mark' else None
-            if targets is not None and not targets:
-                forms.alert(tr(u'Не найдены лотки и детали, полностью находящиеся в выбранном коробе.',
-                               u'No trays or fittings fully contained in the selected enclosure were found.'))
-                return
             transaction_name = (tr(u'Короб на лотки', u'Enclosure on trays') if action == 'box' else
                                 tr(u'Лотки в огнезащитном коробе', u'Trays in fire enclosure'))
             transaction = DB.Transaction(doc, transaction_name)
@@ -1042,15 +1079,19 @@ def run(doc, uidoc, action):
                 elif action == 'box':
                     created = add_boxes(doc, selected, settings)
                 else:
-                    created = targets
-                    for element in created:
-                        mark(element, settings)
+                    for element, inside in changes:
+                        mark(element, settings, inside)
                 if transaction.Commit() != DB.TransactionStatus.Committed:
                     raise ValueError(tr(u'Revit отменил операцию.', u'Revit rolled back the operation.'))
             except Exception:
                 if transaction.GetStatus() == DB.TransactionStatus.Started:
                     transaction.RollBack()
                 raise
+        if action == 'mark':
+            added = sum(inside for element, inside in changes)
+            forms.alert(tr(u'ОКК. Установлено отметок: {}. Снято: {}.',
+                           u'Enclosure flags set: {}. Cleared: {}.').format(added, len(changes) - added))
+            return
         if created:
             uidoc.Selection.SetElementIds(List[DB.ElementId]([e.Id for e in created]))
             forms.alert(tr(u'Готово. Элементов: {}.', u'Done. Elements: {}.').format(len(created)))
