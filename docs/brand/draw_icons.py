@@ -913,7 +913,111 @@ def rack_layout(c):
     c.line([(27, 57), (69, 57)], BLUE, 3)
 
 
+def isolator_circuits(c):
+    # Изолятор в линии шлейфа и ответвление на устройства.
+    c.line([(11, 26), (85, 26)])
+    c.line([(48, 36), (48, 56)])
+    c.line([(19, 72), (19, 56), (77, 56), (77, 72)])
+    c.polygon([(48, 9), (65, 26), (48, 43), (31, 26)], WHITE, ORANGE, 5)
+    c.line([(43, 31), (53, 21)], BLUE, 4)
+    for x in (19, 77):
+        c.circle((x, 74), 10, BLUE, WHITE, 5)
+
+
+def cable_length(c, loop=False):
+    # Общая линейка для измерения шлейфа и маркируемой цепи.
+    c.rect((10, 64, 86, 85), BLUE, WHITE, 4, 2)
+    for i, x in enumerate(range(21, 80, 9)):
+        c.line([(x, 65), (x, 75 if i % 2 == 0 else 70)], BLUE, 3)
+    if loop:
+        c.rect((13, 14, 83, 53), BLUE, WHITE, 5, 14)
+        for x, y in ((16, 33), (59, 16), (59, 51)):
+            c.circle((x, y), 8, ORANGE, WHITE, 5)
+    else:
+        c.line([(23, 24), (43, 24), (43, 44), (60, 44)])
+        c.rect((10, 14, 30, 34), BLUE, WHITE, 5)
+        _name_tag(c, (54, 29, 86, 55))
+
+
+def draw_fire_enclosure(c):
+    fire_enclosure(c)
+    # Карандаш поверх поперечного сечения.
+    c.polygon([(43, 85), (48, 66), (77, 37), (90, 50), (61, 79)],
+              ORANGE, WHITE, 7)
+    c.polygon([(43, 85), (48, 66), (77, 37), (90, 50), (61, 79)],
+              ORANGE, BLUE, 4)
+    c.line([(49, 66), (61, 78)], BLUE, 4)
+
+
+def ar_opening_tasks(c):
+    # Проём в кладке и тот же знак приёмки, что у КР.
+    c.rect((11, 13, 85, 79), BLUE, WHITE, 4, 1)
+    for y in (30, 46, 62):
+        c.line([(13, y), (83, y)], BLUE, 3)
+    for x in (29, 66):
+        c.line([(x, 14), (x, 30)], BLUE, 3)
+    c.line([(29, 62), (29, 77)], BLUE, 3)
+    c.rect((27, 25, 69, 67), WHITE, WHITE, 2)
+    c.rect((30, 28, 66, 64), ORANGE, WHITE, 5, 1)
+    tick = [(52, 75), (62, 85), (85, 61)]
+    c.line(tick, WHITE, 12)
+    c.line(tick, ORANGE, 6)
+
+
+def bind_parameters(c):
+    # Строки параметров привязываются к двум категориям.
+    c.rect((10, 16, 46, 80), BLUE, WHITE, 5, 4)
+    for y in (32, 48, 64):
+        c.line([(20, y), (35, y)], BLUE, 4)
+    c.line([(46, 48), (57, 48)], ORANGE, 5)
+    c.line([(68, 23), (57, 23), (57, 73), (68, 73)], ORANGE, 5)
+    c.rect((66, 13, 86, 33), BLUE, WHITE, 5, 2)
+    c.circle((76, 73), 10, BLUE, WHITE, 5)
+
+
+def assign_cables(c):
+    # Маркированный кабель с разделанными жилами.
+    c.rect((9, 47, 55, 69), BLUE, WHITE, 5, 5)
+    for y, dy in ((51, -14), (58, 0), (65, 14)):
+        c.line([(54, y), (63, y), (74, y + dy), (86, y + dy)], BLUE, 4)
+        c.line([(80, y + dy), (86, y + dy)], ORANGE, 5)
+    c.line([(31, 34), (31, 47)], ORANGE, 4)
+    _name_tag(c, (11, 10, 52, 35))
+
+
+def tray_bypass(c):
+    # Вид сбоку — две грани лотка над круглой трубой.
+    for y in (0, 13):
+        c.line([(9, 48 + y), (20, 48 + y), (36, 20 + y),
+                (60, 20 + y), (76, 48 + y), (87, 48 + y)], BLUE, 5)
+    c.circle((48, 65), 15, ORANGE, WHITE, 6)
+
+
+def circuit_load(c):
+    # Шкала нагрузки со стрелкой и молнией.
+    c.d.arc([11*K, 16*K, 85*K, 90*K], 155, 385, fill=BLUE, width=6*K)
+    for angle in range(180, 361, 45):
+        a = math.radians(angle)
+        c.line([(48 + r * math.cos(a), 53 + r * math.sin(a))
+                for r in (25, 33)], BLUE, 4)
+    c.line([(48, 53), (68, 40)], ORANGE, 6)
+    c.circle((48, 53), 6, None, ORANGE)
+    c.polygon([(45, 64), (60, 64), (50, 73), (61, 73),
+               (39, 90), (44, 78), (34, 78)], ORANGE)
+
+
 ICONS = [
+    ("CircuitsSPS.panel/BuildIsolatorCircuitsSPS.pushbutton", isolator_circuits),
+    ("CircuitsSPA.panel/CalcLoopLengthsSPA.pushbutton", lambda c: cable_length(c, loop=True)),
+    ("SOUE.panel/CalcLoopLengths.pushbutton", lambda c: cable_length(c, loop=True)),
+    ("SPS.panel/CalcLoopLengths.pushbutton", lambda c: cable_length(c, loop=True)),
+    ("SKUD.panel/CalcSkudLengths.pushbutton", cable_length),
+    ("SCS.panel/SetupParameters.pushbutton", bind_parameters),
+    ("SKUD.panel/SetupParameters.pushbutton", bind_parameters),
+    ("SKUD.panel/AssignCircuitsAndCables.pushbutton", assign_cables),
+    ("Tools.panel/TrayBypass.pushbutton", tray_bypass),
+    ("ToolsCables.panel/CircuitLoad.pushbutton", circuit_load),
+    ("FireBoxes.panel/AddFireBox.pushbutton", fire_enclosure),
     ("SCS.panel/RackLayout.pushbutton", rack_layout),
     ("CircuitsGeneric.panel/CircuitManager.pushbutton", circuit_manager),
     ("Tools.panel/ServiceCircuitGraph.pushbutton", service_graph),
@@ -928,11 +1032,11 @@ ICONS = [
     ("Tools.panel/ModelFilter.pushbutton", model_filter),
     ("Tools.panel/GenericModelToDetailLine.pushbutton", generic_model_to_detail_line),
     ("Tools.panel/GenericModelToLine.pushbutton", detail_line_to_generic_model),
-    ("OpeningTasks.panel/ARInterface.pushbutton", kr_opening_tasks),
+    ("OpeningTasks.panel/ARInterface.pushbutton", ar_opening_tasks),
     ("OpeningTasks.panel/VISInterface.pushbutton", vis_opening_tasks),
     ("Tools.panel/VISBox3D.pushbutton", vis_box_3d),
     ("OpeningTasks.panel/KRInterface.pushbutton", kr_opening_tasks),
-    ("FireBoxes.panel/DrawFireBox.pushbutton", fire_enclosure),
+    ("FireBoxes.panel/DrawFireBox.pushbutton", draw_fire_enclosure),
     ("FireBoxes.panel/AddInternalTrays.pushbutton", fire_trays),
     ("FireBoxes.panel/MarkInsideFireBox.pushbutton", fire_mark),
     ("ToolsCables.panel/RouteQuantities.pushbutton", route_quantities),
