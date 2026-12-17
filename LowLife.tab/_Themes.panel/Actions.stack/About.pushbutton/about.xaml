@@ -32,7 +32,10 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Версия:" Foreground="#666666" Margin="0,0,10,4"/>
-                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="version_tb" TextWrapping="Wrap" Margin="0,0,0,4" FontFamily="Consolas"/>
+                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,6">
+                    <TextBlock x:Name="version_tb" FontFamily="Consolas" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="main_tb" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                </StackPanel>
                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Дата изменения:" Foreground="#666666" Margin="0,0,10,4"/>
                 <TextBlock Grid.Row="1" Grid.Column="1" x:Name="change_date_tb" Margin="0,0,0,4"/>
                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Ваш Revit:" Foreground="#666666" Margin="0,0,10,4"/>

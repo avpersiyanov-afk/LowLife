@@ -67,6 +67,12 @@ class Transport(object):
 
 
     def _post(self,url, body, timeout_ms, track=True):
+        return self._request(url, body, timeout_ms, track)
+
+    def get_json(self, url, timeout_ms=5000):
+        return json.loads(self._request(url, None, timeout_ms, True))
+
+    def _request(self, url, body, timeout_ms, track):
         from System.Net import HttpWebRequest, ServicePointManager, SecurityProtocolType, CredentialCache
         from System.IO import StreamReader
         from System.Text import Encoding
@@ -79,25 +85,32 @@ class Transport(object):
                 ServicePointManager.DefaultConnectionLimit = 8
         except Exception:
             pass
-        data = Encoding.UTF8.GetBytes(body)
         req = HttpWebRequest.Create(url)
-        req.Method = 'POST'
-        req.ContentType = 'text/plain; charset=utf-8'
+        if body is None:
+            req.Method = 'GET'
+            req.UserAgent = 'LowLife-pyRevit'
+        else:
+            data = Encoding.UTF8.GetBytes(body)
+            req.Method = 'POST'
+            req.ContentType = 'text/plain; charset=utf-8'
+            req.ContentLength = data.Length
         req.Timeout = timeout_ms
         req.ReadWriteTimeout = timeout_ms
         req.AllowAutoRedirect = True  # Apps Script отвечает редиректом на googleusercontent.com
         if req.Proxy is not None:
             req.Proxy.Credentials = CredentialCache.DefaultNetworkCredentials
-        req.ContentLength = data.Length
         if track:
             with self._lock:
+                if self._cancelled[0]:
+                    raise ApiError(tr(u'Запрос отменён: окно закрыто.'))
                 self._active.append(req)
         try:
-            stream = req.GetRequestStream()
-            try:
-                stream.Write(data, 0, data.Length)
-            finally:
-                stream.Close()
+            if body is not None:
+                stream = req.GetRequestStream()
+                try:
+                    stream.Write(data, 0, data.Length)
+                finally:
+                    stream.Close()
             resp = req.GetResponse()
             try:
                 return StreamReader(resp.GetResponseStream(), Encoding.UTF8).ReadToEnd()

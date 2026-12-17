@@ -18,7 +18,7 @@ from lowlife.ui_theme import bitmap as _bitmap
 from lowlife import panel_themes
 from pyrevit import forms
 
-from lowlife import about, ribbon_snow, updates, greeting_window, wordmark_wpf, xaml_i18n
+from lowlife import about, background, cloud_io, ribbon_snow, updates, greeting_window, wordmark_wpf, xaml_i18n
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -49,7 +49,8 @@ class AboutWindow(forms.WPFWindow):
                 about.extension_root(), "docs", "brand", "lowlife-wordmark.png"))
         self.tagline_tb.Text = tr(about.TAGLINE)
         self.disciplines_tb.Text = tr(about.DISCIPLINES)
-        self.version_tb.Text = about.version_text()
+        self.revision = about.git_revision()
+        self.version_tb.Text = about.version_text(revision=self.revision)
         self.change_date_tb.Text = about.change_date_text()
         self.revit_tb.Text = about.revit_version_text(_revit_version())
         self.revit_support_tb.Text = about.revit_support_summary()
@@ -78,6 +79,19 @@ class AboutWindow(forms.WPFWindow):
         self.update_status.Text = updates.status()
         self.check_btn.Click += self._check_updates
         self.close_btn.Click += lambda s, e: self.Close()
+        if self.revision:
+            self.main_tb.Text = tr(u"Проверяем main на GitHub…")
+            self.ContentRendered += self._check_main
+        else:
+            self.main_tb.Text = about.main_status(None, None)
+
+    def _check_main(self, sender, event):
+        transport = cloud_io.Transport()
+        background.in_background(self, lambda: transport.get_json(about.MAIN_REF_URL),
+                                 self._show_main, transport)
+
+    def _show_main(self, response, error):
+        self.main_tb.Text = about.main_status(self.revision, response)
 
     def _snow(self, sender, args):
         if not ribbon_snow.set_enabled(bool(sender.IsChecked)):

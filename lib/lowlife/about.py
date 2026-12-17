@@ -10,8 +10,10 @@
 import io
 from lowlife.i18n import N_, tr
 import os
+import re
 
 REPO_URL = u"https://github.com/avpersiyanov-afk/LowLife"
+MAIN_REF_URL = REPO_URL.replace("github.com/", "api.github.com/repos/") + "/git/ref/heads/main"
 TAGLINE = N_(u"Слаботочные системы в Revit")
 DISCIPLINES = N_(u"СКС · СКУД · СОТ · СОУЭ · СПС · СПА · КНК")
 PARAMS_URL = REPO_URL + u"/blob/main/docs/parameters.md"
@@ -98,9 +100,22 @@ def git_revision(root=None):
     return None
 
 
-def version_text(root=None):
+def main_status(revision, response):
+    """Compare full commit IDs. A different HEAD may also be ahead of main."""
+    obj = response.get("object") if isinstance(response, dict) else None
+    sha = obj.get("sha") if isinstance(obj, dict) and obj.get("type") == "commit" else None
+    if not revision or not re.match(r"^[0-9a-fA-F]{40}\Z", u"{}".format(revision[1])):
+        return tr(u"Локальный коммит неизвестен")
+    if not re.match(r"^[0-9a-fA-F]{40}\Z", u"{}".format(sha)):
+        return tr(u"Не удалось проверить main на GitHub")
+    if revision[1].lower() == sha.lower():
+        return tr(u"Версия актуальна · совпадает с main")
+    return tr(u"Версия отличается от main @ {}").format(sha[:7])
+
+
+def version_text(root=None, revision=None):
     """Строка версии для окна: «main @ 1a2b3c4» или «неизвестна»."""
-    rev = git_revision(root)
+    rev = revision or git_revision(root)
     if not rev:
         return tr(u"неизвестна")
     branch, sha = rev
