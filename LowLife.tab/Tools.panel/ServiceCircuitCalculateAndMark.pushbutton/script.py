@@ -1,48 +1,67 @@
 # -*- coding: utf-8 -*-
+__title__ = u"Рассчитать и\nмаркировать цепи"
+
+from pyrevit import DB, revit, forms, script, EXEC_PARAMS
+from lowlife.i18n import tr
+from lowlife.select_list import CommandSwitchWindow
+from lowlife.service_circuit_settings import SETTINGS, PARAMS
+from lowlife.service_circuit_calculator import calculate_document, report_table
+from lowlife.service_circuit_marks import update_notes, write_parameters
 from lowlife.element_ids import id_value
-from pyrevit import revit, forms, script
-from lowlife.service_circuit_runtime import build_document_graph, collect_element_points
-from lowlife.service_circuit_adapters import adapt_revit_circuits, element_point
-from Autodesk.Revit.DB import ElementId, FilteredElementCollector, BuiltInCategory
-from lowlife.service_circuit_calculator import calculate_circuit_paths
+
+if EXEC_PARAMS.config_mode:
+    SETTINGS.get_settings_interactive()
+    script.exit()
 
 doc = revit.doc
 try:
-    graph = build_document_graph(doc)
-    circuits = adapt_revit_circuits(doc, "SCS")
-    points = collect_element_points(doc)
-    for circuit in circuits:
-        for element_id in [circuit.source_id] + list(circuit.device_ids):
-            element = doc.GetElement(ElementId(int(element_id)))
-            point = element_point(element) if element is not None else None
-            if point is not None:
-                points[element_id] = point
-    # ElectricalSystem.Elements is authoritative. It also contains generic
-    # model devices whose category and location vary between families.
-    for electrical in FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_ElectricalCircuit).WhereElementIsNotElementType():
-        for element in electrical.Elements:
-            if element.Category is not None and id_value(element.Category.Id) == int(BuiltInCategory.OST_GenericModel):
-                continue
-            point = element_point(element)
-            if point is not None:
-                points[id_value(element.Id)] = point
-    results = calculate_circuit_paths(graph, circuits, points)
+    options = SETTINGS.get_settings_silent()
+    selected = set(id_value(i) for i in revit.uidoc.Selection.GetElementIds())
+    if not selected and options["system"] != "auto":
+        forms.alert(tr(u"Для принудительного режима выделите цепи или выберите автоматический режим через Shift+клик.",
+                       u"Select circuits for a forced system or use Shift+click to switch to automatic mode."))
+        script.exit()
+    results = calculate_document(doc, options, selected or None)
+    if not results:
+        forms.alert(tr(u"Нет цепей. Выберите электрические цепи или снимите выделение.",
+                       u"No circuits. Select electrical circuits or clear the selection."))
+        script.exit()
+    columns, rows, summary = report_table(results)
+    allowance = sum(1 for row in results if row.get("clearance"))
+    if allowance:
+        summary += tr(u" · проверить переходы у шахт {} (допуск {} м)",
+                      u" · review {} shaft transitions (allowance {} m)").format(
+                          allowance, options["shaft_clearance"])
     output = script.get_output()
-    output.print_md("### Служебный расчёт цепей")
-    output.print_md("Граф: **{}** вершин, **{}** рёбер".format(len(graph.nodes), len(graph.edges)))
-    output.print_md("Цепей найдено: **{}**".format(len(results)))
-    ok = no_path = missing = 0
-    for result in results:
-        circuit = result["circuit"]
-        if result["status"] == "ok":
-            ok += 1
-            output.print_md("- Цепь `{}`: **{:.2f} м**".format(circuit.circuit_id, result["length"] * 0.3048))
-        elif result["status"] == "no_path":
-            no_path += 1
-            output.print_md("- Цепь `{}`: **путь не найден**".format(circuit.circuit_id))
-        else:
-            missing += 1
-            output.print_md("- Цепь `{}`: **нет точки подключения**".format(circuit.circuit_id))
-    forms.alert("Расчёт выполнен.\nУспешно: {}\nПуть не найден: {}\nНет точки подключения: {}".format(ok, no_path, missing))
+    output.print_md(u"### " + summary)
+    output.print_md(tr(u"Длины в метрах. Подводы учтены в трубе. Пределы в плане и по высоте — {} и {} м. "
+                       u"Недостающие маршруты не записываются. Shift+клик открывает настройки.",
+                       u"Lengths in metres. Leads count as pipe. Horizontal and vertical limits are {} and {} m. "
+                       u"Unresolved routes are skipped on write. Shift+click opens settings.").format(
+                           options["horizontal"], options["vertical"]))
+    output.print_table(table_data=rows, columns=columns)
+    preview = tr(u"Оставить только отчёт", u"Report only")
+    mark = tr(u"Обновить марки на плане", u"Update plan notes")
+    write = tr(u"Записать параметры", u"Write parameters")
+    both = tr(u"Записать и маркировать", u"Write and annotate")
+    fields = [options[k] for k in PARAMS.values() if options.get(k)]
+    message = summary + u"\n" + tr(u"Поля записи ({}) — {}", u"Output fields ({}) — {}").format(
+        options["units"], u", ".join(fields) or tr(u"не заданы", u"not set"))
+    choice = CommandSwitchWindow.show([preview, mark, write, both], message=message)
+    if choice in (mark, write, both):
+        tx = DB.Transaction(doc, tr(u"Служебный расчёт цепей", u"Service circuit calculation"))
+        tx.Start()
+        try:
+            written = write_parameters(doc, results, options) if choice in (write, both) else 0
+            notes = update_notes(doc, doc.ActiveView, results) if choice in (mark, both) else 0
+            if tx.Commit() != DB.TransactionStatus.Committed:
+                raise RuntimeError(tr(u"Revit отменил изменения.", u"Revit rolled back the changes."))
+        except Exception:
+            if tx.GetStatus() == DB.TransactionStatus.Started:
+                tx.RollBack()
+            raise
+        forms.alert(tr(u"Записано параметров {} · марок на плане {}", u"Parameters written {} · plan notes {}").format(
+            written, notes))
 except Exception as error:
-    forms.alert("Ошибка служебного расчёта:\n{}".format(error), exitscript=True)
+    forms.alert(tr(u"Ошибка служебного расчёта цепей\n{}", u"Circuit calculation failed\n{}").format(error),
+                exitscript=True)

@@ -1,11 +1,19 @@
 # -*- coding: utf-8 -*-
-import heapq, math
+import heapq
+import math
+from collections import defaultdict
+from itertools import product
+
+from lowlife.scs_circuits import bfs_component
+from lowlife.tray_connection_core import horizontal_distance
+
 
 class PathResult(object):
     def __init__(self, node_ids, length, edge_ids=None):
         self.node_ids = node_ids
         self.length = length
         self.edge_ids = list(edge_ids or [])
+        self.parts = []
 
 class Graph(object):
     def __init__(self):
@@ -13,28 +21,134 @@ class Graph(object):
         self.edges = {}
         self.neighbors = {}
 
+        self.index = defaultdict(list)
+        self.dirty = False
+
+    def nearby(self, point, radius):
+        seen = set()
+        for cell in _cells(point, point, radius):
+            for edge in self.index.get(cell, ()):
+                key = edge["key"]
+                if key not in seen:
+                    seen.add(key)
+                    yield edge
+
+    def refresh(self):
+        """Keep original edges for projection. Route only between consecutive cuts."""
+        if not self.dirty:
+            return
+        self.neighbors = defaultdict(list)
+        for edge in self.edges.values():
+            cuts = sorted(edge["cuts"].items())
+            for (lo, a), (hi, b) in zip(cuts, cuts[1:]):
+                part = {"id": edge["id"], "length": edge["length"] * (hi - lo),
+                        "install": edge["install"], "a": a, "b": b}
+                self.neighbors[a].append((b, part))
+                self.neighbors[b].append((a, part))
+        self.dirty = False
+
+
+def _cells(a, b, margin=0.0):
+    # 10 ft buckets, including both boundaries and negative coordinates.
+    return product(*(range(int(math.floor((min(x, y) - margin) / 10.0)),
+                           int(math.floor((max(x, y) + margin) / 10.0)) + 1)
+                     for x, y in zip(a, b)))
+
+
 def _key(point):
     return tuple(round(float(v), 6) for v in point)
 
 def _distance(a, b):
     return abs(a[0]-b[0]) + abs(a[1]-b[1]) + abs(a[2]-b[2])
 
-def build_graph(curves, tolerance=0.01):
+
+def _projection(edge, point):
+    a, b = edge["a"], edge["b"]
+    dx, dy, dz = b[0]-a[0], b[1]-a[1], b[2]-a[2]
+    dot = (point[0]-a[0])*dx + (point[1]-a[1])*dy + (point[2]-a[2])*dz
+    t = max(0.0, min(1.0, dot / (dx*dx + dy*dy + dz*dz)))
+    return t, (a[0]+t*dx, a[1]+t*dy, a[2]+t*dz)
+
+
+def build_graph(curves, tolerance=0.01, intersections=False):
     graph = Graph()
+    buckets = defaultdict(list)
     for curve in curves:
-        a = _key(curve["p0"]); b = _key(curve["p1"])
+        ends = []
+        for point in (curve["p0"], curve["p1"]):
+            node = _key(point)
+            if tolerance and node not in graph.nodes:
+                matches = (n for cell in _cells(node, node, tolerance)
+                           for n in buckets.get(cell, ()) if _distance(node, n) <= tolerance)
+                node = next(matches, node)
+            if node not in graph.nodes:
+                graph.nodes[node] = node
+                buckets[next(_cells(node, node))].append(node)
+            ends.append(node)
+        a, b = ends
         if a == b:
             continue
-        graph.nodes.setdefault(a, a); graph.nodes.setdefault(b, b)
-        edge_id = curve.get("id")
-        length = float(curve.get("length", _distance(a, b)))
-        edge = {"id": edge_id, "a": a, "b": b, "length": length, "install": curve.get("install")}
-        graph.edges[(a, b, edge_id)] = edge
-        graph.neighbors.setdefault(a, []).append((b, edge))
-        graph.neighbors.setdefault(b, []).append((a, edge))
+        key = (a, b, curve.get("id"))
+        edge = {"key": key, "id": curve.get("id"), "a": a, "b": b,
+                "length": float(curve.get("length", math.hypot(horizontal_distance(a, b), a[2]-b[2]))),
+                "install": curve.get("install"), "cuts": {0.0: a, 1.0: b}}
+        if not (0 <= edge["length"] < float("inf")):
+            from lowlife.i18n import tr
+            raise ValueError(tr(u"Некорректная длина участка ID {}", u"Invalid length for edge ID {}").format(edge["id"]))
+        graph.edges[key] = edge
+        for cell in _cells(a, b):
+            graph.index[cell].append(edge)
+
+    # A branch may terminate in the middle of a continuous run.
+    for node in graph.nodes:
+        for edge in graph.nearby(node, tolerance):
+            if node == edge["a"] or node == edge["b"]:
+                continue
+            t, projected = _projection(edge, node)
+            if 0 < t < 1 and _distance(node, projected) <= tolerance:
+                edge["cuts"][t] = node
+    if intersections:
+        # Only drawn routes. Physical crossings require actual junctions.
+        from lowlife.fire_boxes_core import line_intersection, sub, cross, dot
+        from itertools import combinations
+        seen = set()
+        for bucket in graph.index.values():
+            for e, f in combinations(bucket, 2):
+                pair = (e["key"], f["key"])
+                if pair in seen or e["install"] in ("shaft", "shaft_clearance", "step") or f["install"] in ("shaft", "shaft_clearance", "step"):
+                    continue
+                seen.add(pair)
+                if any(max(e["a"][i], e["b"][i]) + tolerance < min(f["a"][i], f["b"][i])
+                       or max(f["a"][i], f["b"][i]) + tolerance < min(e["a"][i], e["b"][i])
+                       for i in range(3)):
+                    continue
+                d, v = sub(e["b"], e["a"]), sub(f["b"], f["a"])
+                normal = cross(d, v)
+                if dot(normal, normal) < 1e-8 * dot(d, d) * dot(v, v):
+                    continue
+                try:
+                    node = _key(line_intersection(e["a"], d, f["a"], v, tolerance))
+                except ValueError:
+                    continue
+                t, p = _projection(e, node)
+                u, q = _projection(f, node)
+                if (0 < t < 1 and 0 < u < 1 and _distance(p, q) <= tolerance
+                        and node not in e["cuts"].values() and node not in f["cuts"].values()):
+                    graph.nodes[node] = node
+                    e["cuts"][t] = f["cuts"][u] = node
+    graph.dirty = True
+    graph.refresh()
+    adjacency = {a: [b for b, _ in links] for a, links in graph.neighbors.items()}
+    graph.components = {}
+    for node in sorted(adjacency):
+        if node not in graph.components:
+            for member in bfs_component(adjacency, node):
+                graph.components[member] = node
     return graph
 
+
 def find_path(graph, start, end):
+    graph.refresh()
     start = _key(start); end = _key(end)
     if start not in graph.nodes or end not in graph.nodes:
         return PathResult([], None)
@@ -55,11 +169,17 @@ def find_path(graph, start, end):
     if end not in costs:
         return PathResult([], None)
     nodes = [end]; edges = []; current = end
+    parts = []
     while current != start:
+        if len(nodes) > len(previous):
+            return PathResult([], None)
         parent, edge = previous[current]
+        parts.append((edge["length"], edge["install"]))
         nodes.append(parent); edges.append(edge["id"]); current = parent
     nodes.reverse(); edges.reverse()
-    return PathResult(nodes, costs[end], edges)
+    path = PathResult(nodes, costs[end], edges)
+    path.parts = parts[::-1]
+    return path
 
 def nearest_node(graph, point):
     point = _key(point)
@@ -71,32 +191,47 @@ def nearest_node_with_distance(graph, point):
     node = nearest_node(graph, point)
     return (node, _distance(node, _key(point))) if node is not None else (None, None)
 
-def attach_point(graph, point, tolerance=5.0):
-    """Snap an element to the nearest point on a route segment, not only an endpoint."""
-    p = tuple(float(v) for v in point)
-    best = None
-    for edge in list(graph.edges.values()):
-        a, b = edge["a"], edge["b"]
-        dx, dy, dz = b[0]-a[0], b[1]-a[1], b[2]-a[2]
-        denom = dx*dx + dy*dy + dz*dz
-        t = 0.0 if denom == 0 else max(0.0, min(1.0, ((p[0]-a[0])*dx + (p[1]-a[1])*dy + (p[2]-a[2])*dz) / denom))
-        q = (a[0]+t*dx, a[1]+t*dy, a[2]+t*dz)
-        distance = _distance(p, q)
-        if best is None or distance < best[0]:
-            best = (distance, q, a, b, edge, t)
-    if best is None or best[0] > tolerance:
-        return None, best[0] if best else None
-    _, q, a, b, edge, t = best
-    q = _key(q)
-    if q not in graph.nodes:
-        graph.nodes[q] = q
-        for endpoint, fraction in ((a, t), (b, 1.0-t)):
-            if fraction <= 0.0:
+
+def attachment_options(graph, point, tolerance, vertical):
+    """Project in 3D. A separate vertical allowance permits drops to devices."""
+    # _key rounds coordinates to six decimals in feet.
+    tolerance += 0.000002
+    if vertical is not None:
+        vertical += 0.000002
+    radius = tolerance if vertical is None else max(tolerance, vertical)
+    best = {}
+    for edge in graph.nearby(point, radius):
+        if edge["install"] in ("shaft", "shaft_clearance", "step"):
+            continue
+        t, q = _projection(edge, point)
+        gap = _distance(point, q)
+        if vertical is None:
+            if gap > tolerance:
                 continue
-            part = dict(edge)
-            part["a"], part["b"] = endpoint, q
-            part["length"] = edge["length"] * fraction
-            graph.neighbors.setdefault(endpoint, []).append((q, part))
-            graph.neighbors.setdefault(q, []).append((endpoint, part))
-    return q, best[0]
+        elif horizontal_distance(point, q) > tolerance or abs(point[2]-q[2]) > vertical:
+            continue
+        rank = (gap, q, edge["a"], edge["b"])
+        component = graph.components[edge["a"]]
+        if component not in best or rank < best[component][0]:
+            best[component] = (rank, edge, t)
+    options = {}
+    for component, (rank, edge, t) in best.items():
+        node = _key(rank[1])
+        if t in edge["cuts"]:
+            node = edge["cuts"][t]
+        elif node not in edge["cuts"].values():
+            graph.nodes[node] = node
+            edge["cuts"][t] = node
+            graph.dirty = True
+        options[component] = (node, _distance(point, node))
+    # Never move an endpoint already on a route to bypass a real break.
+    exact = {key: pair for key, pair in options.items() if pair[1] < 1e-6}
+    return exact or options
+
+
+def attach_point(graph, point, tolerance=5.0, vertical=None):
+    options = attachment_options(graph, point, tolerance, vertical)
+    if not options:
+        return None, None
+    return min(options.values(), key=lambda pair: (pair[1], pair[0]))
 

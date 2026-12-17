@@ -17,11 +17,11 @@ from lowlife.i18n import tr
 SCHEMA_ID = Guid('81fa4cc6-b226-432a-a006-93f8c9f55ed4')
 
 
-def schema():
-    value = Schema.Lookup(SCHEMA_ID)
+def schema(schema_id=SCHEMA_ID, name="LowLifeARTaskAnnotationV1"):
+    value = Schema.Lookup(schema_id)
     if value is None:
-        builder = SchemaBuilder(SCHEMA_ID)
-        builder.SetSchemaName('LowLifeARTaskAnnotationV1')
+        builder = SchemaBuilder(schema_id)
+        builder.SetSchemaName(name)
         builder.SetReadAccessLevel(AccessLevel.Public)
         builder.SetWriteAccessLevel(AccessLevel.Public)
         builder.AddSimpleField('SourceUid', String)
@@ -29,10 +29,10 @@ def schema():
     return value
 
 
-def owned_notes(doc, view):
+def owned_notes(doc, view, schema_id=SCHEMA_ID):
     """Только примечания нашей схемы, индексированные по источнику."""
     result = {}
-    definition = Schema.Lookup(SCHEMA_ID)
+    definition = Schema.Lookup(schema_id)
     if definition is None:
         return result
     # Скрытая подпись тоже существует: сбор только видимых породил бы дубль.
@@ -46,6 +46,12 @@ def owned_notes(doc, view):
     return result
 
 
+def identify_note(note, definition, uid):
+    entity = Entity(definition)
+    entity.Set[String](definition.GetField('SourceUid'), uid)
+    note.SetEntity(entity)
+
+
 class TextAnnotation(object):
     """Адаптер TextNote для equipment_tags.run; ошибки отменяют транзакцию."""
 
@@ -56,10 +62,7 @@ class TextAnnotation(object):
     def create(self, doc, view, element, _type_id, point):
         note = TextNote.Create(doc, view.Id, point,
                                settings_module.text_for(element.Symbol, self.settings), self.type_id)
-        definition = schema()
-        entity = Entity(definition)
-        entity.Set[String](definition.GetField('SourceUid'), element.UniqueId)
-        note.SetEntity(entity)
+        identify_note(note, schema(), element.UniqueId)
         return note
 
     def prepare(self, note, element):

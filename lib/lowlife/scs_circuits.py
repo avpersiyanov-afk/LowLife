@@ -113,7 +113,7 @@ def bfs_component(graph, start):
     return visited
 
 
-def find_closest_pair_between_sets(segments, start_set, end_set):
+def find_closest_pair_between_sets(segments, start_set, end_set, distance=None):
     """Ближайшая пара узлов между двумя множествами (где именно порвана связность)."""
     best_a = None
     best_b = None
@@ -126,7 +126,7 @@ def find_closest_pair_between_sets(segments, start_set, end_set):
         a_pt = segments[a]["pt"]
         for b in end_set:
             b_pt = segments[b]["pt"]
-            d = a_pt.DistanceTo(b_pt)
+            d = distance(a_pt, b_pt) if distance else a_pt.DistanceTo(b_pt)
             if d < best_d:
                 best_d = d
                 best_a = a

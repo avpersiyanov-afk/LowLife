@@ -1,4 +1,4 @@
-title: Служебный граф цепей
-title_en: "Service circuit graph"
-tooltip: Построить общий граф трасс и показать статистику.
-tooltip_en: Build the common route graph and show statistics.
+title: "Служебный\nграф цепей"
+title_en: "Service\ncircuit graph"
+tooltip: Проверить связность трасс и переходы по шахтам. Shift+клик — настройки.
+tooltip_en: Inspect route connectivity and shaft links. Shift+click for settings.

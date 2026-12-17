@@ -30,6 +30,7 @@
 """
 
 from lowlife.element_ids import id_value
+from lowlife.fire_alarm import address_suffix as _address_suffix
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -146,17 +147,6 @@ def split_manual_devices(device_els):
     manual = [d for d in device_els if is_manual_device(d)]
     other = [d for d in device_els if not is_manual_device(d)]
     return manual, other
-
-
-def _address_suffix(raw_address):
-    """Последнее число в адресе вида "3.1.2" -> 2, либо None."""
-    if not raw_address:
-        return None
-    parts = unicode(raw_address).strip().split(u".")
-    try:
-        return int(parts[-1])
-    except:
-        return None
 
 
 def _pick_load_device(device_els, address_param):
