@@ -2,6 +2,9 @@
 """Pure geometry for local cable-tray bypasses."""
 
 import math
+from lowlife.i18n import tr
+from lowlife.tray_connection_core import offset_run
+from lowlife.tray_tags_core import clip_segment, lerp
 
 
 EPS = 1.0e-9
@@ -42,6 +45,25 @@ def _clean_points(points, tolerance):
     return result
 
 
+def route_crossing(first, second, spans, length, width, height, elevation):
+    """Clip the obstacle axis in tray coordinates, including both sections."""
+    dx, dy, dz = (span / 2.0 for span in spans)
+    y, z = dy + width / 2.0, dz + height / 2.0
+    interval = clip_segment(first[1:], second[1:], (-y, -z, y, z))
+    if interval is None:
+        return None
+    a, b = [lerp(first, second, t) for t in interval]
+    start, end = min(a[0], b[0]) - dx, max(a[0], b[0]) + dx
+    if start >= length or end <= 0:
+        return None
+    axis = _sub(second, first)
+    riser = abs(axis[2]) > math.hypot(axis[0], axis[1])
+    return dict(start=start, end=end, mode="side" if riser else "vertical",
+                perp_min=min(a[1], b[1]) - dy, perp_max=max(a[1], b[1]) + dy,
+                vertical_min=elevation + min(a[2], b[2]) - dz,
+                vertical_max=elevation + max(a[2], b[2]) + dz)
+
+
 def _merged_crossings(crossings, length, clearance, tolerance, group_gap):
     """Merge crossing intervals that would produce touching detours."""
     prepared = []
@@ -80,7 +102,8 @@ def _merged_crossings(crossings, length, clearance, tolerance, group_gap):
 
 def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
                 clearance, tolerance=1.0e-6, tray_half_height=None,
-                group_gap=None, vertical_side=None, horizontal_side=None):
+                group_gap=None, vertical_side=None, horizontal_side=None,
+                angle_deg=None):
     """Return a polyline that detours around all crossing intervals."""
     axis = _sub(end, start)
     length = _length(axis)
@@ -98,6 +121,7 @@ def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
         return [tuple(start), tuple(end)]
 
     points = [tuple(start)]
+    previous_exit = 0.0
     for group in groups:
         if group["mode"] == "vertical":
             if (group["vertical_min"] is None or
@@ -125,10 +149,22 @@ def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
             else:
                 offset = positive if positive <= negative else -negative
 
-        entry = _add(start, _mul(direction, group["start"]))
-        exit_ = _add(start, _mul(direction, group["end"]))
-        points.extend((entry, _add(entry, _mul(detour_vector, offset)),
-                       _add(exit_, _mul(detour_vector, offset)), exit_))
+        padding = run = 0.0
+        if angle_deg is not None:
+            padding = tray_half_height if group["mode"] == "vertical" else tray_half_width
+            run = offset_run(offset, angle_deg)
+        first = group["start"] - padding
+        last = group["end"] + padding
+        if angle_deg is not None and (first - run <= previous_exit + tolerance or
+                                      last + run >= length - tolerance):
+            raise ValueError(tr(u"\u0414\u043b\u044f \u043e\u0442\u0432\u043e\u0434\u043e\u0432 \u043d\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u043c\u0435\u0441\u0442\u0430 \u043c\u0435\u0436\u0434\u0443 \u043f\u0440\u0435\u043f\u044f\u0442\u0441\u0442\u0432\u0438\u044f\u043c\u0438 \u0438\u043b\u0438 \u0443 \u043a\u043e\u043d\u0446\u0430 \u043b\u043e\u0442\u043a\u0430. \u0418\u0437\u043c\u0435\u043d\u0438\u0442\u0435 \u0443\u0433\u043e\u043b \u0438\u043b\u0438 \u0441\u0442\u043e\u0440\u043e\u043d\u0443 \u043e\u0431\u0445\u043e\u0434\u0430.",
+                                u"Insufficient room for bends between obstacles or near a tray end. Change the angle or bypass side."))
+        previous_exit = last + run
+        shift = _mul(detour_vector, offset)
+        points.extend((_add(start, _mul(direction, first - run)),
+                       _add(_add(start, _mul(direction, first)), shift),
+                       _add(_add(start, _mul(direction, last)), shift),
+                       _add(start, _mul(direction, previous_exit))))
     points.append(tuple(end))
     return _clean_points(points, tolerance)
 

@@ -1,3 +1,3 @@
 title_en: "Tray\nbypass"
-tooltip: Строит обход лотка вокруг инженерных коммуникаций из связанных моделей. Выберите лоток в модели.
-tooltip_en: Select a tray and build a local bypass around engineering communication found in loaded linked models. Architecture and structure links are skipped. The replacement uses the selected tray type.
+tooltip: Выберите прямой горизонтальный лоток в своей модели. Для горизонтальных сетей из связей выберите обход сверху или снизу, для стояков — слева или справа. Задайте угол отводов. Связи АР и КР пропускаются.
+tooltip_en: Select a straight horizontal tray in your model. Pass above or below horizontal services in links, or left or right of risers. Specify the bend angle. Architectural and structural links marked AR or KR are skipped.
