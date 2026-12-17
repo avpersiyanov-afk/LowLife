@@ -1,6 +1,26 @@
 # -*- coding: utf-8 -*-
 import pytest
-from lowlife.scs_rack_core import block_count, selected_ports, check_config
+from lowlife.scs_rack_core import (block_count, selected_ports, check_config,
+                                  cabinet_choices, access_rows)
+
+
+def test_outline_only_when_type_missing():
+    sizes = [[12, 600, 730, 800], [42, 800, 2055, 1000]]
+    loaded = [(42, 800.0, 2055.0, 1000.0, 'a'), (42, 800, 2055, 1000, 'b')]
+    assert cabinet_choices(loaded, sizes) == loaded + [(12, 600, 730, 800, None)]
+    assert len(cabinet_choices([], sizes * 2)) == 2
+    assert cabinet_choices(loaded, []) == loaded
+
+
+@pytest.mark.parametrize('panel,switch,n,expected', [
+    (48, 48, 49, ['patch', 'access', 'patch', 'access']),
+    (24, 48, 48, ['patch', 'access', 'patch']),
+    (48, 24, 48, ['patch', 'access', 'access']),
+    (24, 48, 49, ['patch', 'access', 'patch', 'access', 'patch']),
+])
+def test_independent_port_capacity(panel, switch, n, expected):
+    p = dict(ports=panel, switch_ports=switch, block=['guide', 'patch', 'guide', 'access'])
+    assert access_rows(p, n, 42) == [item for role in expected for item in ('guide', role)]
 
 
 @pytest.mark.parametrize('n, blocks', [(1, 1), (29, 1), (48, 1), (49, 2), (96, 2),

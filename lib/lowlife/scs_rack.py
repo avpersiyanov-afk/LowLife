@@ -6,13 +6,13 @@ from lowlife import dwg_transfer, equipment_tags, slab_marks
 from lowlife.circuit_builtins import circuit_panel_name
 from lowlife.element_ids import id_value
 from lowlife.family_section import mm_to_ft
-from lowlife.tray_section import feet_to_mm
+from lowlife.tray_section import feet_to_mm, _draw_outline
 from lowlife.i18n import tr
 from lowlife.params import get_string_param, set_string_param, get_double_param, set_element_id_param
 from lowlife.scs import safe_element_name
 from lowlife.scs_settings import list_symbols_by_categories
 from lowlife.settings_core import JsonStore
-from lowlife.scs_rack_core import block_count, selected_ports, check_config, layout
+from lowlife.scs_rack_core import cabinet_choices, selected_ports, check_config, layout
 
 STORE = JsonStore('LowLifeRack_settings.json', share=False)
 MARK = DB.BuiltInParameter.ALL_MODEL_MARK
@@ -56,7 +56,7 @@ def catalog(doc, cfg):
         if units and units.AsInteger() > 0 and all(dims):
             width, height, depth = [round(feet_to_mm(x), 2) for x in dims]
             cabinets.append((int(units.AsInteger()), width, height, depth, symbol))
-    return types, cabinets
+    return types, cabinet_choices(cabinets, cfg.get('outline_sizes', []))
 
 
 def plan(cfg, types, cabinet, profile, ports):
@@ -75,8 +75,7 @@ def plan(cfg, types, cabinet, profile, ports):
     for role in sorted(roles - {'reserve'}):
         item = types.get(role)
         if item is None:
-            raise ValueError(tr(u"Не загружен тип {}", u"Missing type {}").format(
-                u" / ".join(cfg['catalog'][role])))
+            continue
         required = get_double_param(item, [cfg['fields']['depth']])
         if required and feet_to_mm(required) > depth + 0.1:
             raise ValueError(tr(u"Глубина {} мм, требуется {} мм ({})",
@@ -95,11 +94,14 @@ def build(doc, cfg, profile, name, ports, cabinet, types):
     name = name.strip()
     racks = DB.FilteredElementCollector(doc).OfClass(DB.FamilyInstance).OfCategory(
         DB.BuiltInCategory.OST_DetailComponents)
-    if not name or any(e.Symbol.FamilyName == cfg['rack_family'] and
+    title = u'СКС - ' + name
+    duplicate = any(v.Name.lower() == dwg_transfer.clean_name(title).lower()
+                    for v in DB.FilteredElementCollector(doc).OfClass(DB.ViewDrafting))
+    if not name or duplicate or any(e.Symbol.FamilyName == cfg['rack_family'] and
                        (get_string_param(e, fields['rack']) or '').strip().lower() == name.lower()
                        for e in racks):
         raise ValueError(tr(u"Укажите уникальную марку шкафа.", u"Enter a unique rack mark."))
-    view = dwg_transfer.create_drafting_view(doc, u'СКС - ' + name, 10)
+    view = dwg_transfer.create_drafting_view(doc, title, 10)
     pitch = 44.45
     base = (height - units * pitch) / 2.0
     front = (width - 445) / 2.0
@@ -109,18 +111,38 @@ def build(doc, cfg, profile, name, ports, cabinet, types):
     children = []
     tags = []
     counters = {}
+    labels = cfg.get('labels', {})
+    warnings = set()
+    note = dwg_transfer.find_text_type(doc, cfg.get('text_type')) or dwg_transfer.default_text_type(doc)
+    options = DB.TextNoteOptions(note.Id)
+    options.HorizontalAlignment = DB.HorizontalTextAlignment.Center
+    options.VerticalAlignment = DB.VerticalTextAlignment.Middle
 
     def point(x, y):
         return DB.XYZ(mm_to_ft(x), mm_to_ft(y), 0.0)
 
+    def caption(x, y, text):
+        DB.TextNote.Create(doc, view.Id, point(x, y), text, options)
+
+    def placeholder(role, x, y, size):
+        # A small inset prevents duplicate edges between adjacent 1U positions.
+        _draw_outline(doc, view, point(x, y + 2), mm_to_ft(445), mm_to_ft(size * pitch - 4))
+        label = labels.get(role, role)
+        if role in ('patch', 'access'):
+            capacity = profile.get('switch_ports', profile['ports']) if role == 'access' else profile['ports']
+            label = u"{} × {}".format(label, capacity)
+        caption(x + 222.5, y + size * pitch / 2.0, u"{} · {}".format(positions[role], label))
+        warnings.add(tr(u"Контур вместо семейства", u"Outline in place of family"))
+
     def put(e, field, value):
         if not set_string_param(e, fields[field], value):
-            raise ValueError(tr(u"Не удалось записать {}", u"Cannot set {}").format(fields[field]))
+            warnings.add(tr(u"Не заполнено поле {}", u"Field not set: {}").format(fields[field]))
 
     def region(key, x, y, w, h, position, description):
         style = slab_marks.region_type(doc, cfg[key])
         if not style or safe_element_name(style) != cfg[key]:
-            raise ValueError(tr(u"Не найден тип заливки {}", u"Missing fill type {}").format(cfg[key]))
+            warnings.add(tr(u"Нет заливки {}", u"Missing fill {}").format(cfg[key]))
+            return None
         polygon = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
         loops = List[DB.CurveLoop](slab_marks._curve_loops([polygon], 0.0))
         area = DB.FilledRegion.Create(doc, style.Id, view.Id, loops)
@@ -161,41 +183,59 @@ def build(doc, cfg, profile, name, ports, cabinet, types):
             if target is None:
                 # Non-shared nested choices exist only in the parent family.
                 param = e.LookupParameter(key)
-                if param:
+                if param and param.StorageType == DB.StorageType.ElementId:
                     candidates = symbol.Family.GetFamilyTypeParameterValues(param.Id)
                     target = next((doc.GetElement(i) for i in candidates if
                                    [doc.GetElement(i).FamilyName, safe_element_name(doc.GetElement(i))]
                                    == cfg['catalog'][choice]), None)
             if not target or not set_element_id_param(e, key, target.Id):
-                raise ValueError(u"{} / {}".format(key, choice))
+                warnings.add(tr(u"Проверить вложенный компонент {}", u"Check nested item {}").format(key))
         if options:
             children.append(e)
         return e
 
-    frame = place('rack', 0, 0)
-    for field, value in [('rear', 1), ('side', 0), ('bottom', 0), ('gap', mm_to_ft(100))]:
-        p = frame.LookupParameter(fields[field])
-        if not p or not p.Set(value):
-            raise ValueError(fields[field])
-    tags.append((frame, -132, height - 35, True))
-    if cfg.get('header_type'):
+    if rack:
+        frame = place('rack', 0, 0)
+        for field, value in [('rear', 1), ('side', 0), ('bottom', 0), ('gap', mm_to_ft(100))]:
+            p = frame.LookupParameter(fields[field])
+            if not p or not p.Set(value):
+                raise ValueError(fields[field])
+        tags.append((frame, -132, height - 35, True))
+    else:
+        for offset in (0, rear):
+            _draw_outline(doc, view, point(offset, 0), mm_to_ft(width), mm_to_ft(height))
+            caption(offset + width / 2.0, height - base / 2.0,
+                    tr(u"Условный шкаф {}U", u"Rack outline {}U").format(units))
+        warnings.add(tr(u"Нет семейства шкафа", u"Rack family missing"))
+    if rack and cfg.get('header_type'):
         header = region('header_type', 0, height - base, width, base, profile['prefix'],
                         u"Шкаф {} в составе:".format(name))
-        put(header, 'unit', u'компл.')
-        put(header, 'grouping', u'Оборудование')
+        if header:
+            put(header, 'unit', u'компл.')
+            put(header, 'grouping', u'Оборудование')
     for role, slot, back, size in rows:
         x = front + (rear if back else 0)
         y = base + slot * pitch
-        if role == 'earth':
-            y += 12.1
         if role == 'reserve':
             e = region('reserve_type', x - 20, y, 485, size * pitch,
                        positions[role], profile['reserve_label'])
+        elif types.get(role):
+            e = place(role, x, y + (12.1 if role == 'earth' else 0))
         else:
-            e = place(role, x, y)
+            e = None
         cy = y + size * pitch / 2.0
+        if e is None:
+            placeholder(role, x, y, size)
+            if role == 'din':
+                caption(x + 222.5, cy - pitch, labels.get('outlet', 'outlet'))
+            if role in ('access', 'dist'):
+                caption(width + 50, cy, u"{}×SFP".format(4 if role == 'dist' else 2))
+            continue
         tags.append((e, rear + width + 132 if back else -132, cy, True))
-        if role == 'din':
+        if role == 'din' and not types.get('outlet'):
+            caption(x + 138, cy, labels.get('outlet', 'outlet'))
+            warnings.add(labels.get('outlet', 'outlet'))
+        elif role == 'din':
             tags.append((place('outlet', x + 98, y + 1.5 * pitch), rear + width + 132, cy - 44, True))
         if role in ('server1', 'server2', 'nvr'):
             label = (u'NVR ' + str(counters[role]) if role == 'nvr'
@@ -203,18 +243,27 @@ def build(doc, cfg, profile, name, ports, cabinet, types):
             put(e, 'address', label)
             tags.append((e, x + 222.5, cy, False))
         if role in ('access', 'dist'):
+            if not types.get('sfp'):
+                caption(width + 50, cy, u"{}×SFP".format(4 if role == 'dist' else 2))
+                warnings.add(u'SFP')
+                continue
             mark = e.get_Parameter(MARK).AsString()
             for n in range(4 if role == 'dist' else 2):
                 module = place('sfp', x + 378 + 15 * (n % 2), cy - 12 * (n // 2),
                                mark, 'sfp')
                 if n == 0:
                     tags.append((module, width - 58 if width >= 800 else width + 25, cy, True))
-    if 'vertical' in roles:
+    if 'vertical' in roles and types.get('vertical'):
         right = place('vertical', front + 465, base)
         left = place('vertical', front - 20, base)
         plane = DB.Plane.CreateByNormalAndOrigin(DB.XYZ.BasisX, left.Location.Point)
         DB.ElementTransformUtils.MirrorElements(doc, List[DB.ElementId]([left.Id]), plane, False)
         tags.append((right, width + 25, base + 3 * pitch, True))
+    elif 'vertical' in roles:
+        for x in (front - 110, front + 465):
+            _draw_outline(doc, view, point(x, base), mm_to_ft(90), mm_to_ft(units * pitch))
+            caption(x + 45, height / 2.0, positions['vertical'])
+        warnings.add(labels.get('vertical', 'vertical'))
     doc.Regenerate()
     nested = {id_value(s.Id): positions[k] for k, s in types.items() if s and k in positions}
     for parent in children:
@@ -225,16 +274,23 @@ def build(doc, cfg, profile, name, ports, cabinet, types):
                 put(child, 'position', value)
     for e, x, y, leader in tags:
         sym = types['tag' if leader else 'address_tag']
+        if not sym:
+            field = 'position' if leader else 'address'
+            caption(x, y, get_string_param(e, fields[field]) or u'?')
+            warnings.add(tr(u"Текст вместо марки", u"Labels instead of tags"))
+            continue
         tag = equipment_tags._create_tag(doc, view, e, sym.Id, point(x, y))
         if leader:
             tag.HasLeader = True
             tag.TagHeadPosition = point(x, y)
-    note = dwg_transfer.find_text_type(doc, cfg.get('text_type')) or dwg_transfer.default_text_type(doc)
-    options = DB.TextNoteOptions(note.Id)
-    options.HorizontalAlignment = DB.HorizontalTextAlignment.Center
-    for offset, caption in [(0, u'Вид спереди'), (rear, u'Вид сзади')]:
-        DB.TextNote.Create(doc, view.Id, point(offset + width / 2.0, height + 82),
-                           u"Шкаф {} ({})".format(name, caption), options)
+    for offset, side in [(0, u'Вид спереди'), (rear, u'Вид сзади')]:
+        caption(offset + width / 2.0, height + 82, u"Шкаф {} ({})".format(name, side))
+    if warnings:
+        caption((rear + width) / 2.0, -160, tr(
+            u"Проверить перед выпуском · условные позиции не входят в спецификацию",
+            u"Review before issue · placeholders are excluded from schedules"))
+        for i, warning in enumerate(sorted(warnings)):
+            caption((rear + width) / 2.0, -215 - i * 50, warning)
     doc.Regenerate()
     return view
 
@@ -296,6 +352,12 @@ def run(uidoc, forms, configure=False):
         manage_profiles(forms, cfg)
         return
     check_config(cfg)
+    profiles = {p['name']: p for p in cfg['profiles']}
+    names = [p['name'] for p in cfg['profiles']]
+    title = tr(u"Шаблон компоновки шкафа", u"Rack layout template")
+    key = SelectFromList.show(names, width=520, title=title)
+    if not key:
+        return
     types, cabinets = catalog(doc, cfg)
     if not cabinets:
         raise ValueError(tr(
@@ -350,12 +412,7 @@ def run(uidoc, forms, configure=False):
                 return
             ports = used if mode == only else ports
     # Compare each loaded type against this port count.
-    profiles = {p['name']: p for p in cfg['profiles']}
     while True:
-        key = SelectFromList.show(sorted(profiles), width=520, title=tr(
-            u"Компоновка шкафа", u"Rack layout"))
-        if not key:
-            return
         profile = profiles[key]
         options = {}
         labels = []
@@ -366,8 +423,9 @@ def run(uidoc, forms, configure=False):
                 status = tr(u"свободно {}U спереди", u"{}U free at front").format(free)
             except ValueError as ex:
                 status = u"× {}".format(ex)
+            kind = safe_element_name(symbol) if symbol else tr(u"Условный контур", u"Outline only")
             label = u"{}U  |  {} × {} × {}  |  {}  |  {}".format(
-                units, int(width), int(depth), int(height), status, safe_element_name(symbol))
+                units, int(width), int(depth), int(height), status, kind)
             labels.append(label)
             options[label] = cab
         back = tr(u"← Изменить компоновку", u"← Change layout")
@@ -377,6 +435,9 @@ def run(uidoc, forms, configure=False):
         if not selected:
             return
         if selected == back:
+            key = SelectFromList.show(names, width=520, title=title)
+            if not key:
+                return
             continue
         cabinet = options[selected]
         try:
@@ -384,19 +445,27 @@ def run(uidoc, forms, configure=False):
             break
         except ValueError as ex:
             forms.alert(u"{}".format(ex))
-    size = profile['ports']
-    count = block_count(ports, size, cabinet[0])
+    patches = sum(1 for row in rows if row[0] == 'patch')
+    switches = sum(1 for row in rows if row[0] == 'access')
     name = forms.ask_for_string(default=name, prompt=tr(
         u"Марка шкафа для нового фасада", u"Rack mark for the new elevation"))
     if not name or not name.strip():
         return
     name = name.strip()
-    prompt = tr(u"Создать чертёжный вид для {}?\n{}\n{} · {}U\nПорты {} из {}. Блоков {}. "
-                u"Свободно спереди {}U.\nПроверьте позиции и питание перед выпуском.",
-                u"Create a drafting view for {}?\n{}\n{} · {}U\n{} of {} ports. {} blocks. "
-                u"{}U free at front.\nReview positions and power before issue.")
-    detail = u"{}\n{}\n{}".format(choice, cabinet[4].FamilyName, safe_element_name(cabinet[4]))
-    if not forms.alert(prompt.format(name, detail, key, cabinet[0], ports, count * size, count, free),
+    prompt = tr(u"Создать чертёжный вид для {}?\n{}\n{} · {}U\nПортов {}. Патч-панелей {}. "
+                u"Коммутаторов доступа {}. Свободно спереди {}U.",
+                u"Create a drafting view for {}?\n{}\n{} · {}U\n{} ports. {} patch panels. "
+                u"{} access switches. {}U free at front.")
+    detail = u"{}\n{}".format(choice, selected)
+    if cabinet[4]:
+        detail += u"\n" + cabinet[4].FamilyName
+    missing = [cfg.get('labels', {}).get(k, k) for k in sorted(roles - {'reserve'}) if not types.get(k)]
+    if missing or not cabinet[4]:
+        if not cabinet[4]:
+            missing.insert(0, tr(u"Шкаф", u"Rack"))
+        detail += tr(u"\nУсловно, без элементов спецификации — {}",
+                     u"\nPlaceholders, excluded from schedules — {}").format(u', '.join(missing))
+    if not forms.alert(prompt.format(name, detail, key, cabinet[0], ports, patches, switches, free),
                        yes=True, no=True, ok=False):
         return
     tx = DB.Transaction(doc, tr(u"Компоновка шкафа", u"Rack layout"))

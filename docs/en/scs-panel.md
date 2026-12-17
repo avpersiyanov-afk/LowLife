@@ -3,8 +3,9 @@
 # SCS.panel — requirements for families and parameters
 
 **Rack layout** creates a drafting view from loaded families and a portable layout.
-Shift+click saves variants and imports or exports a local JSON file. Choose a panel,
-preselected outlets or a manual count, then select a layout, cabinet size and unique mark.
+Shift+click saves variants and imports or exports a local JSON file. Select a layout,
+port source, cabinet size and unique mark. Missing equipment gets labelled outlines
+that reserve the required space and are excluded from schedules.
 Check power, item numbers and schedules before placing the view on a sheet.
 
 > The manual circuit button «SCS circuits» physically lives on a separate panel `CircuitsSCS.panel` («Electrical circuits» → SCS) and doesn't use the SCS settings at all (the «Wire» parameter is a built-in Revit parameter with no project-specific name) — see the «SCS circuits» section at the end of this file.
