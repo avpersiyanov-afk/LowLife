@@ -1,0 +1,8 @@
+title: "Проверить\nизменения АР"
+title_en: "Check AR\nchanges"
+tooltip: >-
+  Сравнивает связь АР с последним снимком, предлагает создать планы изменений и сохраняет новый снимок.
+  Shift+клик открывает общие настройки папки и категорий снимков АР.
+tooltip_en: >-
+  Compares the linked model with its latest snapshot, offers to create change plans and saves a new snapshot.
+  Shift+click sets the snapshot folder and categories for both AR commands.

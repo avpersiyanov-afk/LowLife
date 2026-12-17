@@ -91,7 +91,7 @@ def test_category_selection_persisted_and_cancelled(tmp_path):
             x.state = not x.state
         return options
     picker = NS(show=lambda *a, **k: None)
-    configure = adapter('configure', SETTINGS=NS(store=store), os=__import__('os'),
+    configure = adapter('configure', STORE=store, _settings=store.read, os=__import__('os'),
                         CATEGORIES=['Walls', 'Doors'], SelectFromList=picker,
                         forms=NS(alert=lambda *a, **k: False,
                                  TemplateListItem=lambda name, checked: NS(name=name, state=checked)),
@@ -101,6 +101,20 @@ def test_category_selection_persisted_and_cancelled(tmp_path):
     picker.show = select
     assert configure() == (str(tmp_path), ['Doors'])
     assert data['ar_categories'] == ['Doors']
+
+
+def test_snapshot_settings_use_legacy_options_until_saved(tmp_path):
+    from lowlife.settings_core import JsonStore
+    store = JsonStore(str(tmp_path / 'new.json'), share=False)
+    legacy = JsonStore(str(tmp_path / 'old.json'), share=False)
+    options = dict(ar_folder='АР', ar_categories=['Walls'])
+    assert legacy.write(dict(options, custom_rules=['rule']))
+    settings = adapter('_settings', STORE=store, os=__import__('os'),
+                       JsonStore=lambda *a, **kw: legacy)
+    assert settings() == options
+    assert store.write(dict(options, ar_folder='new'))
+    assert settings()['ar_folder'] == 'new'
+    assert legacy.read()['ar_folder'] == 'АР'
 
 
 def test_plan_failure_rolls_back():

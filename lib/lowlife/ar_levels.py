@@ -17,10 +17,10 @@ from lowlife.level_views_core import clean_view_name
 from lowlife.linked_elements import loaded_links
 from lowlife.loi_fill import _transform_bbox
 from lowlife.select_list import SelectFromList
-from lowlife.settings_core import _read_file, _write_file_atomically
-from lowlife.documentation_check_settings import SETTINGS
+from lowlife.settings_core import JsonStore, _read_file, _write_file_atomically
 from lowlife.geometry import get_element_level
 
+STORE = JsonStore("LowLifeARLevels_settings.json", share=False)
 CATEGORIES = ('OST_Walls', 'OST_Doors', 'OST_Windows', 'OST_Ceilings',
               'OST_Floors', 'OST_Rooms', 'OST_Columns', 'OST_StructuralColumns',
               'OST_Roofs', 'OST_Stairs', 'OST_GenericModel', 'OST_Furniture')
@@ -137,8 +137,16 @@ def _plans(doc, link, levels, changes, stamp):
     return views
 
 
+def _settings():
+    if os.path.exists(STORE.path()):
+        return STORE.read(strict=True)
+    # Older releases kept both options with the documentation checks.
+    legacy = JsonStore("LowLifeDocumentationCheck_settings.json", share=False).read()
+    return {key: legacy[key] for key in ('ar_folder', 'ar_categories') if key in legacy}
+
+
 def configure():
-    saved = SETTINGS.store.read(strict=True)
+    saved = _settings()
     folder = saved.get('ar_folder')
     if not folder or not os.path.isdir(folder) or forms.alert(
             tr(u"Папка снимков АР\n{}\n\nВыбрать другую?", u"AR snapshot folder\n{}\n\nChange folder?").format(folder),
@@ -164,7 +172,7 @@ def configure():
     if not categories:
         forms.alert(tr(u"Отметьте хотя бы одну категорию.", u"Select at least one category."))
         return
-    if SETTINGS.store.update(dict(ar_folder=folder, ar_categories=categories)):
+    if STORE.update(dict(ar_folder=folder, ar_categories=categories)):
         return folder, categories
 
 
@@ -212,8 +220,24 @@ def _report(before, current, changes, views):
             tr(u"Было", u"Before"), tr(u"Стало", u"After")])
 
 
+def run_command(doc, uidoc, compare, config_mode):
+    title = (tr(u"Проверить изменения АР", u"Check AR changes") if compare
+             else tr(u"Снимок уровней АР", u"AR level snapshot"))
+    if doc is None or doc.IsFamilyDocument:
+        forms.alert(tr(u"Откройте проект Revit.", u"Open a Revit project."), title=title)
+        return
+    try:
+        if config_mode:
+            configure()
+        else:
+            run(doc, uidoc, compare)
+    except Exception as exc:
+        script.get_logger().error("AR snapshot failed", exc_info=True)
+        forms.alert(tr(u"Не удалось обработать снимок АР.\n{}", u"Unable to process AR snapshot.\n{}").format(exc), title=title)
+
+
 def run(doc, uidoc, compare):
-    saved = SETTINGS.store.read(strict=True)
+    saved = _settings()
     config = (saved.get('ar_folder'), saved.get('ar_categories'))
     if not all(config) or not os.path.isdir(config[0]):
         config = configure()
