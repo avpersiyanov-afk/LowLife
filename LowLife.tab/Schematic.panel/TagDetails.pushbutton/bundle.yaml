@@ -1,4 +1,4 @@
 title: "Марки\nэлементов узлов"
 title_en: "Detail item\ntags"
-tooltip: "Выберите элементы узлов рамкой или кликами. Марка без выноски ставится по центру над УГО. Отступ между краями по умолчанию 2 мм на листе. Shift+клик — настройки."
-tooltip_en: "Select detail items by window or clicks. Center a leaderless tag above each symbol. The default edge gap is 2 mm on paper. Shift+click for settings."
+tooltip: "Выберите тип марки в окне поиска, затем укажите элементы узлов. Марка без выноски ставится по центру над УГО. Shift+клик меняет отступ между краями (по умолчанию 2 мм на листе)."
+tooltip_en: "Choose a tag type in the search dialog, then select detail items. Tags are centered above symbols without leaders. Shift+click to change the gap (default 2 mm on paper)."
