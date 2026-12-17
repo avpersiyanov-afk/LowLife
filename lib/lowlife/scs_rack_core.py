@@ -27,10 +27,43 @@ def selected_ports(families, cfg):
     return active, reserve, skipped
 
 
+def cabinet_choices(loaded, sizes):
+    """Keep actual Revit types. Only add an outline when that size is absent."""
+    result = list(loaded)
+    seen = set(row[:4] for row in result)
+    for dims in sizes:
+        key = tuple(dims)
+        if key not in seen:
+            result.append(key + (None,))
+            seen.add(key)
+    return result
+
+
+def access_rows(profile, ports, units):
+    """Repeat the panel and switch groups independently, retaining their organizers."""
+    count = block_count(ports, profile['ports'], units)
+    block = profile['block']
+    if 'access' not in block:
+        return block * count
+    switches = block_count(ports, profile.get('switch_ports', profile['ports']), units)
+    if count == switches:
+        return block * count
+    result = []
+    for i in range(max(count, switches)):
+        for index, role in enumerate(block):
+            owner = role
+            if role in ('guide', None):
+                owner = next((k for k in block[index + 1:] if k in ('patch', 'access')), None)
+            if (owner == 'patch' and i >= count) or (owner == 'access' and i >= switches):
+                continue
+            result.append(role)
+    return result
+
+
 def layout(cfg, profile, units, ports):
     """Return (role, zero-based U, rear, height) rows and front clearance."""
     sizes = cfg['sizes']
-    count = block_count(ports, profile['ports'], units)
+    block_rows = access_rows(profile, ports, units)
     rows = []
 
     def stack(roles, start, down=False, rear=False):
@@ -44,7 +77,7 @@ def layout(cfg, profile, units, ports):
                 start += height
         return start
 
-    top = stack(profile['top'] + profile['block'] * count, units, down=True)
+    top = stack(profile['top'] + block_rows, units, down=True)
     bottom = stack(profile['bottom'], 0)
     rear = stack(profile['rear'], 0, rear=True)
     required = max(units - top + bottom, rear)
@@ -74,6 +107,9 @@ def check_config(cfg):
             raise ValueError(tr(u"В каталоге нужны пары «семейство, тип».",
                                 u"Catalog entries must be family/type pairs."))
     names = set()
+    for dims in cfg.get('outline_sizes', []):
+        if len(dims) != 4 or any(type(n) is not int or n <= 0 for n in dims):
+            raise ValueError(tr(u"Проверьте размеры условного шкафа.", u"Check outline rack sizes."))
     for profile in cfg['profiles']:
         name = profile['name']
         if (not name or name in names or not profile.get('prefix')
@@ -81,6 +117,7 @@ def check_config(cfg):
             raise ValueError(tr(u"Проверьте имя и блок компоновки {}", u"Check layout name and block {}").format(name))
         names.add(name)
         block_count(1, profile['ports'], 1)
+        block_count(1, profile.get('switch_ports', profile['ports']), 1)
         for part in ('top', 'bottom', 'block', 'rear'):
             for role in profile[part]:
                 if role is None:
