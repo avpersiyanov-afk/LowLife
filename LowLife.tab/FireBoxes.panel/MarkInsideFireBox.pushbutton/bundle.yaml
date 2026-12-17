@@ -1,4 +1,4 @@
 title: "Отметить в\nОКК"
 title_en: "Mark inside\nenclosure"
-tooltip: Если параметр отметки ещё не задан, введите часть его имени в поле поиска, выберите параметр и нажмите OK. Затем выберите короб или явно укажите лотки и соединительные детали. При выборе короба отмечаются элементы, полностью находящиеся внутри него. Shift+клик открывает настройки ОКК.
-tooltip_en: If the marking parameter is missing, enter part of its name in the search field, select it and click OK. Then select an enclosure or explicitly select cable trays and fittings. Selecting an enclosure marks elements fully contained within it. Shift+click opens the enclosure settings.
+tooltip: Проверяет все лотки и соединительные детали текущей модели. Устанавливает отметку при любом объёмном пересечении с ОКК и снимает её снаружи. Shift+клик открывает настройки ОКК.
+tooltip_en: Checks every cable tray and fitting in the active model. Sets the flag for any volume overlap with a fire enclosure and clears it outside. Shift+click opens enclosure settings.
