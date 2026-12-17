@@ -1,0 +1,122 @@
+<!-- lowlife:i18n -->
+<Page xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="@Background@" Foreground="@Foreground@" FontFamily="Segoe UI" FontSize="13">
+  <Page.Resources>
+    <Style x:Key="Command" TargetType="Button">
+      <Setter Property="Foreground" Value="@Foreground@"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="row" Background="@Surface@" Padding="10,5" CornerRadius="5"
+                    BorderThickness="3,0,0,0" BorderBrush="Transparent">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="row" Property="Background" Value="@Selected@"/>
+                <Setter TargetName="row" Property="BorderBrush" Value="@Accent@"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="row" Property="BorderBrush" Value="@Accent@"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="row" Property="Background" Value="@Border@"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Section" TargetType="Expander">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Expander">
+            <Border Background="@Surface@" CornerRadius="7" Margin="0,0,0,5"
+                    BorderThickness="1" BorderBrush="@Border@">
+              <StackPanel>
+                <ToggleButton x:Name="toggle" Content="{TemplateBinding Header}"
+                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                  <ToggleButton.Template>
+                    <ControlTemplate TargetType="ToggleButton">
+                      <Border x:Name="bar" Background="Transparent" Padding="11,8" CornerRadius="6">
+                        <DockPanel>
+                          <Path x:Name="arrow" Data="M0,0 L4,4 0,8" Stroke="@Muted@" StrokeThickness="1.6"
+                                VerticalAlignment="Center" Margin="0,0,10,0" RenderTransformOrigin=".5,.5"/>
+                          <Border DockPanel.Dock="Right" Background="@Selected@" Padding="7,1" CornerRadius="9"
+                                  VerticalAlignment="Center" Margin="5,0,0,0">
+                            <TextBlock Text="{Binding}" Foreground="@Muted@" FontSize="11"/>
+                          </Border>
+                          <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap" Foreground="@Foreground@"
+                                     FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="bar" Property="Background" Value="@Selected@"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                          <Setter TargetName="arrow" Property="Stroke" Value="@Accent@"/>
+                          <Setter TargetName="arrow" Property="RenderTransform">
+                            <Setter.Value><RotateTransform Angle="90"/></Setter.Value>
+                          </Setter>
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter x:Name="items" Visibility="Collapsed" Margin="3,0,3,4"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsExpanded" Value="True">
+                <Setter TargetName="items" Property="Visibility" Value="Visible"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Page.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#191A1D" Padding="12,10">
+      <DockPanel>
+        <TextBlock x:Name="count" DockPanel.Dock="Right" Foreground="#F08C28"
+                   VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12"/>
+        <Image x:Name="brand" Height="22" MaxWidth="98" HorizontalAlignment="Left"/>
+      </DockPanel>
+    </Border>
+    <StackPanel DockPanel.Dock="Top" Margin="9,10,9,9">
+      <Border CornerRadius="7" Background="@Surface@" BorderThickness="1">
+        <Border.Style>
+          <Style TargetType="Border">
+            <Setter Property="BorderBrush" Value="@Border@"/>
+            <Style.Triggers>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter Property="BorderBrush" Value="@Accent@"/>
+              </Trigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+        <DockPanel Margin="10,4,5,4">
+          <Path Data="M11,6 A5,5 0 1 1 1,6 A5,5 0 1 1 11,6 M10,10 L15,15"
+                StrokeThickness="1.6" Stroke="@Muted@" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <Button x:Name="clear" DockPanel.Dock="Right" Width="26" FontSize="16"
+                  Foreground="@Muted@" Background="Transparent" BorderThickness="0" Content="×"/>
+          <Grid>
+            <TextBox x:Name="search" Background="Transparent" Foreground="@Foreground@"
+                     CaretBrush="@Foreground@" Padding="3,4" BorderThickness="0"/>
+            <TextBlock x:Name="label" Foreground="@Muted@" IsHitTestVisible="False"
+                       Margin="5,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          </Grid>
+        </DockPanel>
+      </Border>
+      <CheckBox x:Name="only_theme" Foreground="@Foreground@" Margin="3,9,0,0" FontSize="12">
+        <TextBlock TextWrapping="Wrap"/>
+      </CheckBox>
+    </StackPanel>
+    <ScrollViewer x:Name="scroll" VerticalScrollBarVisibility="Auto" Padding="9,0,9,5">
+      <StackPanel x:Name="groups"/>
+    </ScrollViewer>
+  </DockPanel>
+</Page>

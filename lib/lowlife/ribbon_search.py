@@ -205,13 +205,15 @@ def _record_usage(uiapp, entry):
         pass
 
 
-def run_button(uiapp, entry, from_pane=False):
+def run_button(uiapp, entry, highlight=True, from_pane=False):
     """Run inside the pane's ExternalEvent or post after modal search closes."""
     from Autodesk.Revit.UI import RevitCommandId
     panel, chain = _find_ribbon_item(entry)
     if not chain:
         return tr(u"Кнопка «{}» не найдена на ленте — перезагрузите pyRevit.").format(ribbon_catalog.localized(entry, u"title"))
-    if from_pane:
+    # Revit keeps the original pane provider alive across pyRevit reloads.
+    # Prior to #464 its ExternalEvent passed highlight=False.
+    if from_pane or not highlight:
         if not execute_button(uiapp, chain[-1].get_rvtapi_object()):
             return tr(u"Команда «{}» сейчас недоступна.", u"Command “{}” is currently unavailable.").format(
                 ribbon_catalog.localized(entry, u"title"))
