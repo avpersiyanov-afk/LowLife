@@ -148,7 +148,7 @@ def _suppression(doc, index, devices, speech, issue, counts, notes):
                   safe_name(room.el), expected=u"речево", actual=0)
 
 
-def _clashes(element, links, cache, notes, exclusions=()):
+def _clashes(element, links, cache, notes, exclusions=(), category_filter=None):
     from lowlife.loi_fill import get_element_solids
     from lowlife.opening_tasks_neighbors import overlaps_volume
     from lowlife.tray_boxes import _box_points, _outline
@@ -163,6 +163,8 @@ def _clashes(element, links, cache, notes, exclusions=()):
                 bounds = _outline(_box_points(local.GetBoundingBox()))
                 candidates = (FilteredElementCollector(document).WhereElementIsNotElementType()
                               .WherePasses(BoundingBoxIntersectsFilter(bounds)))
+                if category_filter is not None:
+                    candidates = candidates.WherePasses(category_filter)
                 for other in candidates:
                     if other.ViewSpecific or other.Category is None:
                         continue

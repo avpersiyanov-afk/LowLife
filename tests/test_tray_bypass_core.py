@@ -1,4 +1,45 @@
-from lowlife.tray_bypass_core import plan_bypass
+import pytest
+
+from lowlife.tray_bypass_core import plan_bypass, route_crossing
+from lowlife.tray_connection_core import slope_angle_deg
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_horizontal_pipe_hits_tray_edge_and_gets_two_ramps(sign):
+    hit = route_crossing((5, -2, .14), (5, 2, .14), (.2, 0, .2),
+                         10, .4, .1, 3)
+    assert hit["mode"] == "vertical"
+    route = plan_bypass((0, 0, 3), (10, 0, 3), (0, 1, 0), [hit], .2, .05,
+                        tray_half_height=.05, vertical_side=sign, angle_deg=30)
+    assert len(route) == 6
+    assert (route[2][2] - 3) * sign > 0
+    assert route[2][2] == route[3][2]
+    for i in (1, 3):
+        assert slope_angle_deg(route[i], route[i+1]) == pytest.approx(30)
+    assert route_crossing((5, -2, .16), (5, 2, .16), (.2, 0, .2),
+                          10, .4, .1, 3) is None
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_risers_group_on_rotated_tray(sign):
+    hits = [route_crossing((x, 0, -5), (x, 0, 5), (.2, .2, 0),
+                           10, .4, .1, 3) for x in (4, 4.4)]
+    assert all(hit["mode"] == "side" for hit in hits)
+    route = plan_bypass((0, 0, 3), (0, 10, 3), (-1, 0, 0), hits, .2, .05,
+                        horizontal_side=sign, angle_deg=45)
+    assert len(route) == 6
+    assert route[2][0] == pytest.approx(-sign * .35)
+    assert all(p[2] == 3 for p in route)
+    assert all(a[1] < b[1] for a, b in zip(route, route[1:]))
+
+
+def test_reject_short_end_and_overlapping_mixed_ramps():
+    riser = dict(start=4, end=5, perp_min=-.2, perp_max=.2)
+    pipe = dict(start=5.1, end=6, mode="vertical", vertical_min=-.2, vertical_max=.2)
+    for hits in ([dict(riser, start=.15)], [riser, pipe]):
+        with pytest.raises(ValueError):
+            plan_bypass((0, 0, 0), (10, 0, 0), (0, 1, 0), hits, .2, .05,
+                        tray_half_height=.05, angle_deg=45)
 
 
 def test_plan_bypass_uses_free_side_and_preserves_endpoints():

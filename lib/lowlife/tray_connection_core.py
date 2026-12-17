@@ -23,6 +23,15 @@ def horizontal_distance(a, b):
                       _number(b[1]) - _number(a[1]))
 
 
+def offset_run(offset, angle_deg):
+    """Length along the original axis needed for an angled offset."""
+    angle = _number(angle_deg)
+    if not MIN_ANGLE_DEG <= angle <= MAX_ANGLE_DEG:
+        raise ValueError("angle must be between {} and {} degrees".format(
+            MIN_ANGLE_DEG, MAX_ANGLE_DEG))
+    return abs(offset) / math.tan(math.radians(angle))
+
+
 def plan_points(start, end, angle_deg, direction=None, tolerance=GEOMETRY_TOLERANCE):
     """Return the points for a fixed-angle connection path.
 
@@ -37,16 +46,11 @@ def plan_points(start, end, angle_deg, direction=None, tolerance=GEOMETRY_TOLERA
     """
     a = tuple(_number(v) for v in start)
     b = tuple(_number(v) for v in end)
-    angle = _number(angle_deg)
-    if not MIN_ANGLE_DEG <= angle <= MAX_ANGLE_DEG:
-        raise ValueError("angle must be between {} and {} degrees".format(
-            MIN_ANGLE_DEG, MAX_ANGLE_DEG))
-
     dz = b[2] - a[2]
+    run = offset_run(dz, angle_deg)
     if abs(dz) <= tolerance:
         raise ValueError("the ends must have different elevations")
 
-    run = abs(dz) / math.tan(math.radians(angle))
     distance = horizontal_distance(a, b)
     if distance <= tolerance:
         if direction is None:
