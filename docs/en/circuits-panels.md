@@ -6,6 +6,28 @@ Buttons of the CircuitsSKUD, CircuitsGeneric and CircuitsDelete panels. SCS circ
 
 All these buttons are gathered on the ribbon under the «Electrical circuits» theme (the «Theme» list on the LowLife panel). Changes are undone with **Ctrl+Z**.
 
+## Circuit manager
+
+Choose **LowLife → Electrical circuits → Circuits (general) → Circuit manager**.
+Keep working in Revit while the window is open. Pick a panel on the left,
+then select circuits in the center with Ctrl or Shift. The right pane lists
+their devices once each. Drag the dividers to resize the panes.
+
+| Task | Steps |
+|---|---|
+| Find circuits | Select devices, panels or circuits in Revit and click **From Revit selection**. This replaces the filters. Use **Reset** to return to all circuits. |
+| Search | Press **Ctrl+F**. Enter parts of the number, ID, panel, load, cable, family, type, mark, level or workset in any order. |
+| Check the project | Filter by system type and look for missing panels, load names or devices. |
+| Locate members | Double-click a circuit or device to show its members or the device in Revit. **Select circuits** selects the systems themselves. |
+| Create circuits | Select only devices in Revit. Click **Create one circuit** or **One circuit per device**. Choose a shared free connector type if prompted. Pick a panel in the model or from the list. Process different systems in separate batches. |
+| Edit membership | Select one circuit. Select devices in Revit to add them, or select rows on the right to remove them from the circuit. Devices stay in the model. At least one must remain connected. |
+| Move circuits | Select circuits, click **Change panel** and pick the new panel in the model or by name. |
+| Batch edit | Enter a load name or a pattern such as `Group {2}`. Use `{1}` for the previous name and `{2}` for the circuit number. Choose a cable from the key schedule or edit a writable instance parameter common to all selected circuits. Use project units. |
+
+Review the preview before applying. A failed operation rolls back the batch.
+Undo a successful batch with Ctrl+Z in Revit. Press **F5** after external edits
+or undo. To work with another project, open the manager in that project.
+
 ## ACS circuits
 
 Builds ACS circuits by hand: a separate circuit from the controller to each device («home run», no intermediate nodes).

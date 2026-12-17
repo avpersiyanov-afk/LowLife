@@ -73,8 +73,8 @@ class CommandSwitchWindow(forms.CommandSwitchWindow):
             button.Visibility = Visibility.Visible if visible else Visibility.Collapsed
 
 
-def show_dropdown(options, title):
-    """Одиночный выбор из выпадающего списка с текстовым фильтром."""
+def show_dropdown(options, title, prompt=None, default=u""):
+    """Выбор с поиском или ввод текста (options=None) на обоих движках pyRevit."""
     from System.Windows import (
         HorizontalAlignment, SizeToContent, Thickness, Window, WindowStartupLocation
     )
@@ -96,7 +96,7 @@ def show_dropdown(options, title):
     search = TextBox()
     search.MinHeight = 26
     search_label = Label()
-    search_label.Content = tr(u"Поиск")
+    search_label.Content = prompt or tr(u"Поиск")
     search_label.Target = search
     body.Children.Add(search_label)
     body.Children.Add(search)
@@ -104,7 +104,8 @@ def show_dropdown(options, title):
     choices.Margin = Thickness(0, 8, 0, 12)
     choices.MinHeight = 26
     choices.MaxDropDownHeight = 320
-    body.Children.Add(choices)
+    if options is not None:
+        body.Children.Add(choices)
 
     ok = Button()
     ok.Content = u"OK"
@@ -142,13 +143,20 @@ def show_dropdown(options, title):
     def accept(*args):
         window.DialogResult = True
 
-    search.TextChanged += refresh
-    choices.SelectionChanged += selection_changed
+    if options is None:
+        search.Text = default
+        search.SelectAll()
+        ok.IsEnabled = True
+    else:
+        search.TextChanged += refresh
+        choices.SelectionChanged += selection_changed
+        refresh()
     ok.Click += accept
     window.Loaded += lambda sender, args: search.Focus()
-    refresh()
     ui_theme.apply(window)
-    return choices.SelectedItem if window.ShowDialog() else None
+    if not window.ShowDialog():
+        return None
+    return search.Text if options is None else choices.SelectedItem
 
 
 def select_views(title=N_(u"Выбор видов"), button_name=N_(u"Выбрать"), multiple=True, filterfunc=None, doc=None):

@@ -106,6 +106,16 @@ def _apply_conductor(doc, circuit, conductor_id):
         set_circuit_wire_type(doc, circuit, conductor_id)
 
 
+def create_groups(doc, panel_el, device_els, configured_type, mode):
+    """Yield (devices, circuit, error) inside the caller's transaction."""
+    groups = [device_els] if mode == "single" else ([dev] for dev in device_els)
+    for group in groups:
+        system_type = (_resolve_system_type(group[0], configured_type) if group
+                       else configured_type or FALLBACK_SYSTEM_TYPE)
+        circuit, error = create_circuit(doc, panel_el, group, system_type)
+        yield group, circuit, error
+
+
 def build_generic_circuits(doc, panel_el, device_els, conductor_id, settings):
     """
     Создаёт цепи «панель → устройства» по настройкам «Параметры цепей (общее)».
@@ -123,42 +133,19 @@ def build_generic_circuits(doc, panel_el, device_els, conductor_id, settings):
 
     with revit.Transaction(u"Построение цепей (общее)"):
 
-        if mode == "single":
-            if device_els:
-                system_type = _resolve_system_type(device_els[0], configured_type)
-            else:
-                system_type = configured_type or FALLBACK_SYSTEM_TYPE
-
-            circuit, error = create_circuit(doc, panel_el, device_els, system_type)
-
-            if circuit is None:
-                errors.append(tr(u"Общая цепь: {}").format(error))
-            else:
-                created += 1
-                if error:
+        for group, circuit, error in create_groups(doc, panel_el, device_els, configured_type, mode):
+            if error or circuit is None:
+                if mode == "single":
                     errors.append(tr(u"Общая цепь: {}").format(error))
-                _apply_conductor(doc, circuit, conductor_id)
-
-        else:
-            for dev in device_els:
-                system_type = _resolve_system_type(dev, configured_type)
-
-                circuit, error = create_circuit(doc, panel_el, [dev], system_type)
-
-                if circuit is None:
-                    errors.append(tr(u"Устройство ID {}: {}").format(id_value(dev.Id), error))
-                    continue
-
-                created += 1
-
-                if error:
-                    errors.append(tr(u"Устройство ID {}: {}").format(id_value(dev.Id), error))
-
-                _apply_conductor(doc, circuit, conductor_id)
-
-                if source_params:
-                    load_name = build_load_name(doc, dev, source_params, separator)
-                    if load_name:
-                        set_circuit_load_name(circuit, load_name)
+                else:
+                    errors.append(tr(u"Устройство ID {}: {}").format(id_value(group[0].Id), error))
+            if circuit is None:
+                continue
+            created += 1
+            _apply_conductor(doc, circuit, conductor_id)
+            if mode != "single" and source_params:
+                load_name = build_load_name(doc, group[0], source_params, separator)
+                if load_name:
+                    set_circuit_load_name(circuit, load_name)
 
     return created, errors

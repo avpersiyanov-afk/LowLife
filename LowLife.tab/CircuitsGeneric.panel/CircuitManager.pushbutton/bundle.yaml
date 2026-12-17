@@ -1,0 +1,11 @@
+title: "Менеджер\nцепей"
+title_en: "Circuit\nmanager"
+tooltip: >-
+  Найти цепи по панели, устройству или выделению в модели.
+  Показать состав на виде и изменить выбранные цепи, не закрывая окно.
+tooltip_en: >-
+  Find circuits by panel, device or Revit selection.
+  Locate members in the model and edit selected circuits while keeping the window open.
+context: doc-project
+engine:
+  persistent: true

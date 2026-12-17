@@ -4,14 +4,10 @@
 import os
 from collections import Counter
 
-import clr
 from pyrevit import forms
 
-clr.AddReference("System.Data")
-
-from System import Array, Object, String
+from System import String
 from System.Collections.Generic import List
-from System.Data import DataTable
 from System.Windows import Visibility
 from System.Windows.Controls import DataGridRow
 from Autodesk.Revit.UI import ExternalEvent, ExternalEventRequest
@@ -31,15 +27,6 @@ _XAML = os.path.join(os.path.dirname(__file__), "xaml", "documentation_check_res
 _FINDING_COLUMNS = report_data.Row._fields + ("RowIndex",)
 _WINDOW = None
 _MATCH_COLUMNS = ("Kit", "Value", "Sheet", "View", "NodeId", "DeviceIds")
-
-
-def _set_rows(grid, columns, rows):
-    table = DataTable()
-    for column in columns:
-        table.Columns.Add(column, String)
-    for row in rows:
-        table.Rows.Add(Array[Object](row))
-    grid.ItemsSource = table.DefaultView
 
 
 class _ResultsWindow(forms.WPFWindow):
@@ -66,7 +53,7 @@ class _ResultsWindow(forms.WPFWindow):
             self.summary.Text += tr(u" Пропущено или проверено частично: {}.",
                                     u" Skipped or partially checked: {}.").format(len(status))
         self.topics.ItemsSource = List[String](list(self._topics))
-        _set_rows(self.matches, _MATCH_COLUMNS, (
+        ui_theme.set_rows(self.matches, _MATCH_COLUMNS, (
             (match.kit, match.value, safe_name(match.sheet), safe_name(match.view),
              u"{}".format(id_int(match.node.Id)),
              u", ".join(u"{}".format(id_int(device.Id)) for device in match.devices))
@@ -142,7 +129,7 @@ class _ResultsWindow(forms.WPFWindow):
         check = self._selected_check()
         key = check.key if check else None
         indices = [i for i in self._indices if key is None or self._rows[i].key == key]
-        _set_rows(self.findings, _FINDING_COLUMNS,
+        ui_theme.set_rows(self.findings, _FINDING_COLUMNS,
                   (tuple(self._rows[i]) + (u"{}".format(i),) for i in indices))
         self.shown.Text = tr(u"Показано {} из {} · Двойной щелчок открывает объект",
                              u"Showing {} of {} · Double-click to locate an object").format(len(indices), len(self._rows))

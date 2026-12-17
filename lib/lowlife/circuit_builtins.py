@@ -29,7 +29,7 @@ except NameError:  # Python 3
 from Autodesk.Revit.DB import BuiltInParameter, ElementId, Element
 
 from lowlife.params import param_to_text, set_element_id_param
-from lowlife.wire_catalog import DEFAULT_KEY_PARAM_NAME
+from lowlife.wire_catalog import DEFAULT_KEY_PARAM_NAME, schedule_key_name
 
 
 def _builtin(el, bip):
@@ -87,7 +87,7 @@ def wire_type_param_name(doc, row_id):
     try:
         row = doc.GetElement(row_id)
         schedule = doc.GetElement(row.OwnerViewId) if row is not None else None
-        name = schedule.Definition.KeyScheduleParameterName if schedule is not None else None
+        name = schedule_key_name(schedule)
         if name:
             return name
     except Exception:

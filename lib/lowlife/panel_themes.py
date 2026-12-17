@@ -200,6 +200,7 @@ THEMES = {
         (u"CircuitsSPS", u"BuildIsolatorCircuitsSPS"),
         (u"CircuitsSPA", u"BuildLoopCircuitsSPA"),
         (u"SOUE", u"BuildLoopCircuits"),
+        (u"CircuitsGeneric", u"CircuitManager"),
         (u"CircuitsGeneric", u"BuildGenericCircuits"),
         (u"CircuitsGeneric", u"WriteLoadName"),
         (u"CircuitsGeneric", u"WritePanelName"),

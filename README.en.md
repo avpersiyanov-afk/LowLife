@@ -155,6 +155,7 @@ The first ribbon panel is **LowLife**: the «Search» button finds any LowLife b
 <details>
 <summary><b>Electrical circuits</b> — SCS / ACS / fire alarm / fire automation / general / delete</summary>
 
+- **Circuit manager** — find circuits from a selection, locate devices, create circuits, change panels and edit members, names, cables and parameters. [Instructions →](docs/en/circuits-panels.md#circuit-manager)
 - **SCS circuits** — builds SCS circuits between a panel and devices (a circuit per connector, home run). [Instructions →](docs/en/scs-panel.md)
 - **ACS circuits** — manual panel (controller) → device circuits, one circuit per device. [Instructions →](docs/en/circuits-panels.md)
 - **Fire alarm loop circuits** — creates a circuit per fire alarm loop and connects it to the panel. [Instructions →](docs/en/fire-alarm-panels.md)

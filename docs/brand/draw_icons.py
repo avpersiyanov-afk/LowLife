@@ -873,7 +873,18 @@ def service_mark(c):
         c.line([(x, 77), (x, 65 if x % 20 == 11 else 71)], BLUE, 3)
 
 
+def circuit_manager(c):
+    c.rect((12, 12, 84, 84), BLUE, WHITE, 5, 8)
+    c.line([(16, 29), (80, 29)], BLUE, 4)
+    c.line([(29, 42), (29, 70), (40, 70)], BLUE, 4)
+    c.line([(29, 43), (40, 43)], BLUE, 4)
+    for y, color in ((43, BLUE), (70, ORANGE)):
+        c.circle((43, y), 6, color, color, 3)
+        c.line([(57, y), (71, y)], color, 5)
+
+
 ICONS = [
+    ("CircuitsGeneric.panel/CircuitManager.pushbutton", circuit_manager),
     ("Tools.panel/ServiceCircuitGraph.pushbutton", service_graph),
     ("Tools.panel/ServiceCircuitCalculateAndMark.pushbutton", service_mark),
     ("Tools.panel/ARTaskAnnotations.pushbutton", ar_task_annotations),
