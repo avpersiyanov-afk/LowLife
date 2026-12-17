@@ -20,6 +20,16 @@ def _write(root, rel, text):
         f.write(text)
 
 
+def test_main_status():
+    response = {"object": {"type": "commit", "sha": SHA}}
+    assert u"актуальна" in about.main_status((None, SHA), response)
+    assert u"отличается от main @ 1b96ac0" in about.main_status(
+        ("main", SHA[:-1] + "2"), response)
+    assert u"неизвестен" in about.main_status(None, response)
+    for data in (None, {}, {"object": {"type": "commit", "sha": "short"}}):
+        assert u"Не удалось" in about.main_status(("main", SHA), data)
+
+
 def test_no_git_dir(tmpdir):
     assert about.git_revision(str(tmpdir)) is None
     assert about.version_text(str(tmpdir)) == u"неизвестна"

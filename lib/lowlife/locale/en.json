@@ -1,4 +1,9 @@
 {
+ "Версия актуальна · совпадает с main": "Up to date · matches main",
+ "Версия отличается от main @ {}": "Version differs from main @ {}",
+ "Локальный коммит неизвестен": "Local commit unknown",
+ "Не удалось проверить main на GitHub": "Could not check main on GitHub",
+ "Проверяем main на GitHub…": "Checking main on GitHub…",
  "Все цепи панели": "All panel circuits",
  "Выберите панель или цепи. Слева выберите строку для просмотра оборудования. ≈ оценка по P/U.": "Select a panel or circuits. Select a row on the left to inspect equipment. ≈ estimated from P/U.",
  "Допустимый ток {} А · Запас {} А · ΔU {} В": "Ampacity {} A · Reserve {} A · ΔU {} V",
