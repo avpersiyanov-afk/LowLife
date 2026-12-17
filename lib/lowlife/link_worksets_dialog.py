@@ -6,7 +6,8 @@ clr.AddReference('PresentationFramework')
 from System.Windows import Window, Thickness, WindowStartupLocation, TextWrapping, Visibility
 from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
                                      TextBlock, TextBox, Button, CheckBox,
-                                     ScrollViewer, ScrollBarVisibility, GroupBox)
+                                     ScrollViewer, ScrollBarVisibility, GroupBox,
+                                     TreeView, TreeViewItem)
 from lowlife import text_search
 from lowlife.i18n import tr
 
@@ -16,8 +17,8 @@ def show(rows):
     states = []
     win = Window()
     win.Title = tr(u'Рабочие наборы связей', u'Linked worksets')
-    win.Width, win.Height = 850, 680
-    win.MinWidth, win.MinHeight = 620, 400
+    win.Width, win.Height = 850, 780
+    win.MinWidth, win.MinHeight = 620, 580
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
     outer = DockPanel()
     outer.Margin = Thickness(16)
@@ -33,12 +34,23 @@ def show(rows):
     header.Margin = Thickness(0, 0, 0, 12)
     DockPanel.SetDock(header, Dock.Top)
     outer.Children.Add(header)
+    tree = TreeView()
+    tree.Height = 180
+    tree.Margin = Thickness(0, 0, 0, 10)
+    root = TreeViewItem()
+    root.Header = tr(u'Все связи ({})', u'All links ({})').format(len(rows))
+    root.IsExpanded = True
+    tree.Items.Add(root)
+    DockPanel.SetDock(tree, Dock.Top)
+    outer.Children.Add(tree)
+
     search_label = TextBlock()
-    search_label.Text = tr(u'Поиск по модели или рабочему набору', u'Search models or worksets')
+    search_label.Text = tr(u'Поиск по моделям и рабочим наборам во всех связях',
+                           u'Search models and worksets across all links')
     DockPanel.SetDock(search_label, Dock.Top)
     outer.Children.Add(search_label)
     search = TextBox()
-    search.ToolTip = tr(u'Поиск по модели или рабочему набору', u'Search models or worksets')
+    search.ToolTip = search_label.Text
     search.Margin = Thickness(0, 0, 0, 10)
     DockPanel.SetDock(search, Dock.Top)
     outer.Children.Add(search)
@@ -48,6 +60,9 @@ def show(rows):
     DockPanel.SetDock(footer, Dock.Bottom)
     outer.Children.Add(footer)
     content = StackPanel()
+    empty = TextBlock()
+    empty.Text = tr(u'Ничего не найдено', u'No matches found')
+    content.Children.Add(empty)
     scroll = ScrollViewer()
     scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     scroll.Content = content
@@ -64,6 +79,11 @@ def show(rows):
         group = GroupBox()
         model_label = TextBlock()
         model_label.Text = u'{} ({})'.format(row['name'], row['instances'])
+        item = TreeViewItem()
+        item.Header = TextBlock()
+        item.Header.Text = model_label.Text
+        item.ToolTip = row['reason'] or row['name']
+        root.Items.Add(item)
         group.Header = model_label
         group.Margin = Thickness(0, 0, 0, 10)
         panel = StackPanel()
@@ -71,7 +91,7 @@ def show(rows):
         group.Content = panel
         content.Children.Add(group)
         checks = []
-        state = dict(row=row, group=group, checks=checks)
+        state = dict(row=row, item=item, group=group, checks=checks)
         states.append(state)
         if row['reason']:
             note = TextBlock()
@@ -103,21 +123,35 @@ def show(rows):
             checks.append((check, workset))
 
     def filter_rows(sender, args):
+        query = search.Text.strip()
+        found = False
         for state in states:
-            any_match = False
+            group = state['group']
+            if not query and not (root.IsSelected or state['item'].IsSelected):
+                group.Visibility = Visibility.Collapsed
+                continue
+            model = state['row']['name']
+            whole_model = not query or text_search.matches(model, query)
+            any_match = whole_model
             for check, workset in state['checks']:
-                visible = text_search.matches(u'{} {}'.format(state['row']['name'], workset['name']), search.Text)
+                visible = whole_model or text_search.matches(
+                    u'{} {}'.format(model, workset['name']), query)
                 check.Visibility = Visibility.Visible if visible else Visibility.Collapsed
                 any_match = any_match or visible
-            visible = any_match or text_search.matches(state['row']['name'], search.Text)
-            state['group'].Visibility = Visibility.Visible if visible else Visibility.Collapsed
+            group.Visibility = Visibility.Visible if any_match else Visibility.Collapsed
+            found = found or any_match
+        empty.Visibility = Visibility.Collapsed if found else Visibility.Visible
+        scroll.ScrollToTop()
 
     def accept(sender, args):
         result['choices'] = [(s['row'], [w['id'] for check, w in s['checks'] if check.IsChecked])
                              for s in states if not s['row']['reason']]
         win.Close()
 
+    tree.SelectedItemChanged += filter_rows
     search.TextChanged += filter_rows
+    if states:
+        states[0]['item'].IsSelected = True
     for caption, handler in ((tr(u'Применить', u'Apply'), accept),
                              (tr(u'Отмена', u'Cancel'), lambda sender, args: win.Close())):
         button = Button()
