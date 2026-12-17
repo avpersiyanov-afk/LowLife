@@ -139,6 +139,7 @@ The first ribbon panel is **LowLife**: the «Search» button finds any LowLife b
 <summary><b>Diagrams</b> — draft diagrams</summary>
 
 - **Riser diagram draft** — builds a draft riser diagram by rooms (not by devices): in one window you write, for each floor, how a room should be shown on the diagram (the same label — a shared box); typical floors fill in by themselves, labels are remembered. [Instructions →](docs/en/room-schematic.md)
+- **Detail item tags** — choose a tag type and gap, then select items by window or clicks. Preselection also works. Each leaderless tag is centered above its symbol with a default edge gap of 2 mm on paper. Running again aligns a single unpinned, leaderless tag of the same type.
 </details>
 
 <details>

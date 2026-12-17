@@ -1,4 +1,13 @@
 {
+ "Марки элементов узлов": "Detail item tags",
+ "марок элементов узлов": "detail item tags",
+ "Тип марки элемента узла": "Detail item tag type",
+ "Отступ от верхнего края УГО, мм на листе": "Gap above the symbol, mm on paper",
+ "Марка без выноски центрируется над УГО. Отступ измеряется до нижнего края марки.": "The tag is centered above the symbol without a leader. The gap ends at the lower edge of the tag.",
+ "Загрузите в проект семейство марок элементов узлов.": "Load a detail item tag family into the project.",
+ "Выберите элементы узлов рамкой или кликами.": "Select detail items by window or clicks.",
+ "В выборе нет элементов узлов текущего вида.": "The selection contains no detail items from the current view.",
+ "Пропущено элементов узлов: {}. Проверьте существующие марки и видимость УГО.": "Skipped detail items: {}. Check existing tags and symbol visibility.",
  "Версия актуальна · совпадает с main": "Up to date · matches main",
  "Версия отличается от main @ {}": "Version differs from main @ {}",
  "Локальный коммит неизвестен": "Local commit unknown",

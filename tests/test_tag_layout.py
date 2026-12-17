@@ -3,7 +3,13 @@
 пересечений (кнопка «Марки оборудования», Tools.panel/TagEquipment)."""
 
 from lowlife.tag_layout import (TagItem, layout, count_conflicts, rect_overlap_area, exit_point,
-                                extrapolate_rect)
+                                extrapolate_rect, shift_above)
+
+
+def test_shift_above_uses_edges_and_centers_even_with_offset_tag_origin():
+    assert shift_above((-3, -5, 7, 8), (6, -2, 10, 4), 2) == (-6, 12)
+    assert shift_above((-3, -5, 7, 8), (-2, 8, 6, 12), 0) == (0, 0)
+    assert shift_above((0, 0, 3, 1), (-2, 3, 4, 4), 0.5) == (0.5, -1.5)
 
 
 def _box(key, x, y, s=1.0, tw=4.0, th=1.2):
