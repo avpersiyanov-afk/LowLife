@@ -10,7 +10,7 @@ import json
 from Autodesk.Revit import DB
 from Autodesk.Revit.DB.Electrical import CableTray
 from Autodesk.Revit.DB.ExtensibleStorage import (
-    AccessLevel, Entity, ExtensibleStorageFilter, Schema, SchemaBuilder)
+    AccessLevel, DataStorage, Entity, ExtensibleStorageFilter, Schema, SchemaBuilder)
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System import Guid, String
 from System.Collections.Generic import List
@@ -55,7 +55,7 @@ def _members(doc, cls):
 
 
 def _settings(doc, schema):
-    for el in _members(doc, DB.DataStorage):
+    for el in _members(doc, DataStorage):
         values = _read(el, schema)
         if values.get("type") == "control":
             return el, values
@@ -310,7 +310,7 @@ def run(doc, uidoc, app):
     try:
         if mode in (entire, off):
             control, config = _settings(doc, schema)
-            control = control if control is not None else DB.DataStorage.Create(doc)
+            control = control if control is not None else DataStorage.Create(doc)
             _write(control, schema, dict(type="control", auto=mode == entire, side=face))
         if mode != off:
             result = reconcile(doc, schema, list(_all_sources(doc)) if mode == entire else elements,
