@@ -46,6 +46,11 @@ class Handler(IExternalEventHandler):
                 w.loadHint.Visibility = Visibility.Visible
             w.pending = None
             w.window.IsEnabled = True
+            if w.editor and w.editor.edit_key:
+                try:
+                    w.editor.begin_edit()
+                except Exception as exc:
+                    w.feedback.Text = u"{}".format(exc)
 
 
 class Manager(object):
@@ -67,7 +72,10 @@ class Manager(object):
             from System.Windows.Interop import WindowInteropHelper
             self.window = XamlReader.Parse(source)
             WindowInteropHelper(self.window).Owner = uidoc.Application.MainWindowHandle
+        self.editor = None
+        self.hint = self.feedback.Text
         if self.load_view:
+            self.editSchedule.Visibility = Visibility.Collapsed
             self.window.Title = self.windowHeading.Text = tr(u"Нагрузка электрических цепей")
             self.memberPane.Visibility = self.editActions.Visibility = Visibility.Collapsed
             self.createActions.Visibility = Visibility.Collapsed
@@ -84,11 +92,15 @@ class Manager(object):
             self.loadHint.Visibility = Visibility.Visible
             self.loadMode.SelectionChanged += self._refresh_loads
             self.loads.SelectionChanged += self._load_details
+        else:
+            from lowlife.circuit_panel_ui import PanelEditor
+            self.editor = PanelEditor(self)
         self.document = uidoc.Document
         self.window.Title += u"   \u00b7   " + self.document.Title
         self.ready = self.closed = False
         self.pending = self.scope = None
         self.actions = {
+            self.editSchedule: "sheet", self.reviewSheet: "review", self.applySheet: "apply",
             self.reload: "reload", self.bySelection: "selection", self.showDevices: "devices",
             self.showPanel: "source", self.selectCircuits: "select", self.showMember: "member",
             self.editName: "name", self.editWire: "wire", self.editParam: "param",
@@ -140,6 +152,9 @@ class Manager(object):
         else:
             self.ready = True
             self._filter()
+        self._select_rows(select)
+
+    def _select_rows(self, select):
         if select:
             self.ready = False
             for item in self.circuits.Items:
@@ -217,6 +232,7 @@ class Manager(object):
             self.showDevices.IsEnabled = any(r.members for r in rows)
             self._refresh_loads()
             return
+        self.editSchedule.IsEnabled = bool(core.panel_key(rows, self._panel_key()))
         members = {}
         for row in rows:
             for m in row.members:
@@ -290,6 +306,12 @@ class Manager(object):
                                        0 < n < self.members.Items.Count)
 
     def _key(self, sender, args):
+        if self.editor and self.editor.data:
+            if args.Key == Key.F and Keyboard.Modifiers == ModifierKeys.Control:
+                self.columnSearch.Focus()
+                self.columnSearch.SelectAll()
+                args.Handled = True
+            return
         if args.Key == Key.F and Keyboard.Modifiers == ModifierKeys.Control:
             self.searchBox.Focus()
             self.searchBox.SelectAll()
@@ -300,13 +322,26 @@ class Manager(object):
 
     def _double_click(self, grid, args):
         if isinstance(grid.ContainerFromElement(args.OriginalSource), DataGridRow):
+            if grid == self.circuits and self.editor:
+                if self.editor.data:
+                    if not self.editor.approval and grid.CurrentColumn in (grid.Columns[0], grid.Columns[1]):
+                        self.editor.edit_key = "Target"
+                        self.editor.begin_edit()
+                        args.Handled = True
+                    return
+                if self.editSchedule.IsEnabled and grid.CurrentColumn in (grid.Columns[0], grid.Columns[1]):
+                    key = "Target" if grid.CurrentColumn == grid.Columns[0] else "Load"
+                    self._request(self.editSchedule, edit_key=key)
+                    args.Handled = True
+                    return
             self._request(self.showMember if grid == self.members else self.showDevices)
 
-    def _request(self, button, *args):
+    def _request(self, button, *args, **kwargs):
         if self.pending or not button.IsEnabled:
             return
         self.pending = (self.actions[button], self._selected(),
-                        [item["Uid"] for item in self.members.SelectedItems], button.Content)
+                        [item["Uid"] for item in self.members.SelectedItems], button.Content,
+                        kwargs.get("edit_key"))
         self.feedback.Text = u""
         if self.load_view:
             self.loadHint.Visibility = Visibility.Collapsed
@@ -318,7 +353,18 @@ class Manager(object):
             self.pending = None
             self.feedback.Text = u"{}".format(exc)
 
-    def perform(self, uidoc, action, rows, members, title):
+    def perform(self, uidoc, action, rows, members, title, edit_key=None):
+        if self.editor and self.editor.data:
+            if action not in ("review", "apply", "devices", "source", "member", "select"):
+                return
+        if action == "sheet":
+            key = core.panel_key(rows, self._panel_key())
+            if self.editor and key:
+                self.editor.start(self.document, key, rows[0].uid if rows else None, edit_key)
+            return
+        if action == "review":
+            self.editor.review(self.document)
+            return
         if action == "reload":
             self._load({r.uid for r in rows})
             return
@@ -336,12 +382,16 @@ class Manager(object):
                        "member": members, "select": [r.uid for r in rows]}
             api.locate(uidoc, targets[action], action != "select")
             return
-        change = api.Change(self.document, action, [] if action in ("single", "per_device") else rows)
-        change.prepare(uidoc, members)
-        if not change.lines or not confirm_lines(title, change.lines, tr(u"Отмена"), self.window):
-            return
-        selected = change.apply(title)
-        message = tr(u"Готово. Цепей: {}. Отмена в Revit — Ctrl+Z.").format(len(selected))
+        if action == "apply":
+            selected = self.editor.apply(self.document) or {r.uid for r in rows}
+            message = tr(u"Схема щита обновлена. Отмена в Revit — Ctrl+Z.")
+        else:
+            change = api.Change(self.document, action, [] if action in ("single", "per_device") else rows)
+            change.prepare(uidoc, members)
+            if not change.lines or not confirm_lines(title, change.lines, tr(u"Отмена"), self.window):
+                return
+            selected = change.apply(title)
+            message = tr(u"Готово. Цепей: {}. Отмена в Revit — Ctrl+Z.").format(len(selected))
         try:
             self._load(selected, reset=action in ("single", "per_device", "panel"))
         except Exception as exc:

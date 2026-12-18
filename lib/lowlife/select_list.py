@@ -73,6 +73,19 @@ class CommandSwitchWindow(forms.CommandSwitchWindow):
             button.Visibility = Visibility.Visible if visible else Visibility.Collapsed
 
 
+def filter_dropdown(choices, options, query):
+    """Use the same ranked choices in an embedded picker and a separate dialog."""
+    selected = choices.SelectedItem
+    matches = text_search.rank(options, query) if query.strip() else options
+    choices.Items.Clear()
+    for option in matches:
+        choices.Items.Add(option)
+    if selected in matches:
+        choices.SelectedItem = selected
+    elif len(matches) == 1:
+        choices.SelectedIndex = 0
+
+
 def show_dropdown(options, title, prompt=None, default=u""):
     """Выбор с поиском или ввод текста (options=None) на обоих движках pyRevit."""
     from System.Windows import (
@@ -127,15 +140,7 @@ def show_dropdown(options, title, prompt=None, default=u""):
     body.Children.Add(buttons)
 
     def refresh(*args):
-        selected = choices.SelectedItem
-        matches = text_search.rank(options, search.Text) if search.Text.strip() else options
-        choices.Items.Clear()
-        for option in matches:
-            choices.Items.Add(option)
-        if selected in matches:
-            choices.SelectedItem = selected
-        elif len(matches) == 1:
-            choices.SelectedIndex = 0
+        filter_dropdown(choices, options, search.Text)
 
     def selection_changed(*args):
         ok.IsEnabled = choices.SelectedIndex >= 0

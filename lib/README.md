@@ -515,6 +515,18 @@ no=True)`, а не `forms.CommandSwitchWindow`/`TemplateListItem` — оба п�
 
 ## circuit_manager_core.py / circuit_manager.py / circuit_manager_ui.py
 
+`circuit_panel_ui.PanelEditor` меняет столбцы основной таблицы менеджера на время
+правки и восстанавливает их при выходе. Вне ExternalEvent используются только
+данные `PanelData`. `check_current` проверяет снимок как перед предпросмотром,
+так и перед записью. `slot_moves` планирует обмены с учётом перемещения соседей.
+`circuit_panel.PanelChange` вызывает `PanelScheduleView.MoveSlotTo` и сверяет
+фактические номера с результатами пробной транзакции. При необходимости
+временная схема создаётся и убирается внутри этой операции.
+
+Используются `snapshot`, `_parameters`, `Change.apply`, `param_to_text` и
+`set_param_text`. Общие операции с таблицами и поиском вынесены в
+`ui_theme.commit_grid`, `wire_catalog_ui.add_text_column` и `select_list.filter_dropdown`.
+
 Кнопка «Нагрузка цепей» вызывает то же окно через `show(uidoc, load_settings=...)`.
 В этом режиме `snapshot` добавляет к строкам расчёт из `circuit_load.circuit_record`.
 Слева выбирают панель, в центре — одну или несколько её цепей. Справа видны

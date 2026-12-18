@@ -14,10 +14,18 @@
     <Style TargetType="DataGridCell">
       <Setter Property="BorderThickness" Value="0"/>
       <Style.Triggers>
+        <Trigger Property="IsReadOnly" Value="False">
+          <Setter Property="Background" Value="#FFF6E5"/>
+        </Trigger>
         <Trigger Property="IsSelected" Value="True">
           <Setter Property="Background" Value="#CFE4F9"/>
           <Setter Property="Foreground" Value="#123153"/>
           <Setter Property="FontWeight" Value="SemiBold"/>
+        </Trigger>
+        <Trigger Property="IsEditing" Value="True">
+          <Setter Property="Background" Value="White"/>
+          <Setter Property="BorderThickness" Value="1"/>
+          <Setter Property="BorderBrush" Value="#F08C28"/>
         </Trigger>
       </Style.Triggers>
     </Style>
@@ -63,18 +71,27 @@
       <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,14">
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="browseTools">
+        <Button x:Name="editSchedule" Content="Править щит" Margin="0,0,6,0"
+                Background="#F8A74E" BorderBrush="#E58B2B" FontWeight="SemiBold"
+                ToolTip="Выберите щит или его цепь. В таблице откроются все цепи этого щита."/>
         <Button x:Name="bySelection" Content="По выделению Revit" Margin="0,0,6,0" Background="#26394E" Foreground="White"
                 ToolTip="Найти цепи выделенных устройств, панелей или самих цепей"/>
         <Button x:Name="reload" Content="Обновить" ToolTip="Перечитать модель (F5)"/>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <Border Background="#F08C28" Width="4" Margin="0,1,10,1" CornerRadius="2"/>
-        <TextBlock x:Name="windowHeading" Text="Электрические цепи" FontSize="20" FontWeight="SemiBold"/>
-        <TextBlock x:Name="summary" Margin="16,0,0,0" VerticalAlignment="Center"/>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="sheetActions" Visibility="Collapsed">
+        <Button x:Name="cancelSheet" Content="Отменить правки" Margin="0,0,6,0"/>
+        <Button x:Name="reviewSheet" Content="Проверить изменения" Background="#F8A74E" FontWeight="SemiBold"/>
+        <Button x:Name="backSheet" Visibility="Collapsed" Content="Вернуться к правке" Margin="0,0,6,0"/>
+        <Button x:Name="applySheet" Visibility="Collapsed" Content="Применить к проекту" Background="#F8A74E" FontWeight="SemiBold"/>
       </StackPanel>
+      <DockPanel VerticalAlignment="Center">
+        <Border Background="#F08C28" Width="4" Margin="0,1,10,1" CornerRadius="2"/>
+        <TextBlock x:Name="summary" DockPanel.Dock="Right" Margin="12,0,16,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="windowHeading" Text="Электрические цепи" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
     </DockPanel>
-    <Grid Grid.Row="1" Margin="0,0,0,14">
+    <Grid x:Name="browseFilters" Grid.Row="1" Margin="0,0,0,14">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/>
         <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
@@ -93,6 +110,15 @@
       </StackPanel>
       <Button x:Name="resetFilters" Grid.Column="3" Content="Сбросить" VerticalAlignment="Bottom" Height="32"/>
     </Grid>
+    <DockPanel x:Name="sheetTools" Grid.Row="1" Margin="0,0,0,12" Visibility="Collapsed">
+      <Button x:Name="up" Content="↑ Выше" Margin="0,0,6,0"/>
+      <Button x:Name="down" Content="↓ Ниже" Margin="0,0,6,0"/>
+      <Button x:Name="resetOrder" Content="Сбросить позиции" Margin="0,0,18,0"/>
+      <TextBlock Text="Параметр цепей" VerticalAlignment="Center" Margin="0,0,8,0"/>
+      <TextBox x:Name="columnSearch" Width="140" Height="32" Padding="6,4" ToolTip="Поиск параметра"/>
+      <Button x:Name="addField" DockPanel.Dock="Right" Content="+ Столбец"/>
+      <ComboBox x:Name="fieldChoice" Height="32" Margin="6,0,6,0" VerticalContentAlignment="Center"/>
+    </DockPanel>
     <Grid x:Name="workspaceGrid" Grid.Row="2">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="200" MinWidth="135"/><ColumnDefinition Width="10"/>
@@ -140,6 +166,11 @@
           </DataGrid.Columns>
         </DataGrid>
       </Grid>
+      <DockPanel x:Name="sheetFields" Visibility="Collapsed">
+        <TextBlock DockPanel.Dock="Top" Text="Параметры щита" Style="{StaticResource Label}"/>
+        <TextBox DockPanel.Dock="Top" x:Name="fieldSearch" MinHeight="30" Padding="6,4" Margin="0,0,0,6" ToolTip="Поиск параметра"/>
+        <DataGrid x:Name="properties" IsReadOnly="False" SelectionMode="Single" CanUserSortColumns="False"/>
+      </DockPanel>
       <DockPanel x:Name="panelPane">
         <TextBlock x:Name="panelsHeading" DockPanel.Dock="Top" Text="Панели" Style="{StaticResource Label}"/>
         <DataGrid x:Name="panels" SelectionMode="Single" CanUserSortColumns="False">
@@ -191,6 +222,8 @@
       </DockPanel>
     </Grid>
     <StackPanel Grid.Row="3" Margin="0,10,0,0">
+      <TextBox x:Name="sheetPreview" Visibility="Collapsed" MinHeight="65" MaxHeight="144"
+               Padding="8,5" Margin="0,0,0,8" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
       <WrapPanel>
         <Button x:Name="selectCircuits" Content="Выделить цепи" Margin="0,0,6,6"/>
         <Button x:Name="showDevices" Content="Показать состав" Margin="0,0,6,6"/>
@@ -212,7 +245,7 @@
     <TextBlock Grid.Row="4" x:Name="loadHint" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed"
                Text="Слева выберите панель, в центре — цепи. Справа выберите строку нагрузки, чтобы увидеть оборудование. ≈ оценка по P/U."/>
     <TextBlock Grid.Row="4" x:Name="feedback" Margin="0,10,0,0" TextWrapping="Wrap"
-               Text="Двойной щелчок — показать на виде. Ctrl и Shift — выбрать несколько строк."/>
+               Text="Двойной щелчок по номеру или имени — правка щита, по остальным ячейкам — показать на виде."/>
   </Grid>
   </Border>
 </Window>

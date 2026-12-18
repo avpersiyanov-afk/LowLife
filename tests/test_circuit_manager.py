@@ -64,3 +64,63 @@ def test_load_name_mask_accepts_a_constant_and_preserves_values():
     assert core.load_name(u"Свет", u"", u"") == u"Свет"
     with pytest.raises(ValueError):
         core.load_name(u"{2}", u"Текст", u"")
+
+
+def test_sheet_requires_one_source():
+    a, b, c = rows()
+    assert core.panel_key([], "p") == core.panel_key([a], "*") == "p"
+    assert not core.panel_key([], "*")
+    assert not core.panel_key([a, b], "*")
+    assert not core.panel_key([c], "p")
+
+
+def test_modeless_review_uses_identity_and_checks_written_values():
+    a, b, _ = rows()
+    initial = core.PanelData([a, b], {"a": 1, "b": 2}, {"x": {"a": "1"}}, {"y": "2"})
+    after = core.PanelData([b, a], {"a": 1, "b": 2}, {"x": {"a": "1"}}, {"y": "3"})
+    initial.check_current(after, {"a": {"x": "5"}}, {})
+    with pytest.raises(ValueError):
+        initial.check_current(after, {}, {"y": "4"})
+    after.fields.clear()
+    with pytest.raises(ValueError):
+        initial.check_current(after, {"a": {"x": "5"}}, {})
+    after.original["a"] = 3
+    with pytest.raises(ValueError):
+        initial.check_current(after, {}, {})
+
+
+def test_modeless_edit_rejects_replaced_circuit_and_changed_load():
+    initial = core.PanelData(rows(), {}, {}, {})
+    data = rows()
+    data[0].name = u"Изменили на плане"
+    with pytest.raises(ValueError):
+        initial.check_current(core.PanelData(data, {}, {}, {}), {}, {})
+    with pytest.raises(ValueError):
+        initial.check_current(core.PanelData(data[1:], {}, {}, {}), {}, {})
+
+
+def test_slot_exchange_records_both_numbers_and_keeps_source_unchanged():
+    old = {"a": 1, "b": 2, "c": 4}
+    moves, expected = core.slot_moves(old, {"b": u" 01 ", "a": u""})
+    assert moves == [("b", 2, 1, "a")]
+    assert expected == {"a": 2, "b": 1, "c": 4}
+    assert old["a"] == 1
+    assert core.slot_moves(old, {"a": u"3"})[0] == [("a", 1, 3, None)]
+    assert core.slot_moves(old, {"c": u"4"}) == ([], old)
+
+
+def test_three_way_swap_tracks_moved_sources():
+    moves, expected = core.slot_moves({"a": 1, "b": 2, "c": 3},
+                                      {"a": u"2", "b": u"3", "c": u"1"})
+    assert expected == {"a": 2, "b": 3, "c": 1}
+    assert len(moves) == 2
+    assert moves[1][1] == 3
+
+
+@pytest.mark.parametrize("requests", [{"a": u"0"}, {"b": u"-1"}, {"a": u"1.2"},
+                                      {"a": u"4", "b": u"04"}, {"a": u"Щ-5"}])
+def test_invalid_or_duplicate_destinations(requests):
+    with pytest.raises(ValueError):
+        core.slot_moves({"a": 1, "b": 2}, requests)
+    with pytest.raises(ValueError):
+        core.slot_moves({"a": 1, "b": 1}, {})

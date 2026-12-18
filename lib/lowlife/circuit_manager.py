@@ -34,7 +34,7 @@ def _member(el, name=None):
                        get_workset_name(el) or u"")
 
 
-def snapshot(doc, load_settings=None):
+def snapshot(doc, load_settings=None, panel_uid=None):
     load_cache = {}
     panels, devices, systems = {}, {}, {}
     keys = [ks.key_param_name for ks in wire_catalog.find_wire_catalogs(doc)
@@ -42,6 +42,8 @@ def snapshot(doc, load_settings=None):
     rows = []
     for c in FilteredElementCollector(doc).OfClass(ElectricalSystem):
         base = c.BaseEquipment
+        if panel_uid and (base is None or base.UniqueId != panel_uid):
+            continue
         panel = None
         if base is not None:
             if base.UniqueId not in panels:
@@ -118,7 +120,8 @@ def _parameters(circuits):
         params = {id_value(p.Id): p for p in c.Parameters
                   if not p.IsReadOnly and p.StorageType in
                   (StorageType.String, StorageType.Integer, StorageType.Double)
-                  and id_value(p.Id) != int(BuiltInParameter.RBS_ELEC_CIRCUIT_NAME)}
+                  and id_value(p.Id) not in (int(BuiltInParameter.RBS_ELEC_CIRCUIT_NAME),
+                                             int(BuiltInParameter.RBS_ELEC_CIRCUIT_NUMBER))}
         if common is None:
             common = {key: [p] for key, p in params.items()}
         else:
@@ -137,7 +140,7 @@ class Change(object):
         self.doc, self.action, self.rows = doc, action, rows
         if action in ("add", "remove") and len(rows) != 1:
             raise ValueError(tr(u"Выберите одну цепь.", u"Select one circuit."))
-        if action not in ("single", "per_device", "add", "remove", "panel", "wire", "name", "param"):
+        if action not in ("single", "per_device", "add", "remove", "panel", "wire", "name", "param", "sheet"):
             raise ValueError(action)
         self.circuits = resolve_all(doc, [row.uid for row in rows])
         self.lines = []
@@ -275,13 +278,16 @@ class Change(object):
                     or (action == "name" and builtins.circuit_load_name(c) != self.values[i])):
                 raise ValueError(tr(u"Revit не подтвердил изменения цепи ID {}.").format(id_value(c.Id)))
 
-    def apply(self, title):
-        if not self.lines:
+    def apply(self, title, preview=False):
+        if not self.lines and not preview:
             raise ValueError(tr(u"Изменений нет."))
         transaction = Transaction(self.doc, title)
         transaction.Start()
         try:
             self._write()
+            if preview:
+                transaction.RollBack()
+                return
             if transaction.Commit() != TransactionStatus.Committed:
                 raise ValueError(tr(u"Revit не подтвердил транзакцию."))
         except Exception:
