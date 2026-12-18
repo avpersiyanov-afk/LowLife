@@ -10,6 +10,7 @@ from Autodesk.Revit.DB import (
 )
 
 from lowlife import documentation_check_core as core
+from lowlife import documentation_mapping as mapping
 from lowlife import documentation_registry_core as registry
 from lowlife.fop_catalog import split_names
 from lowlife.i18n import tr
@@ -386,24 +387,35 @@ def _unmarked_rooms(doc, view, tag_token, links):
     return missing, unavailable
 
 
-def _modeled_device_index(doc, kit_param, match_param):
-    devices = defaultdict(list)
+def _model_keys(doc, kit_param, match_param, designation_param=None, include_incomplete=False):
     for element in FilteredElementCollector(doc).OfClass(FamilyInstance).WhereElementIsNotElementType():
         if element.ViewSpecific:
             continue
         _, kit = read_param(doc, element, kit_param)
-        if not (kit or u"").strip():
+        if not include_incomplete and not (kit or u"").strip():
             continue
         _, value = read_param(doc, element, match_param)
-        key = core.device_match_key(kit, value)
+        designation = None
+        if designation_param and (include_incomplete or (value or u"").strip()):
+            designation = read_param(doc, element, designation_param)[1] or u""
+        key = core.device_match_key(kit, value, designation)
         if key is not None:
-            devices[key].append(element)
+            yield element, key
+        elif include_incomplete and designation:
+            yield element, ((kit or u"").strip(), (value or u"").strip(), designation.strip())
+
+
+def _modeled_device_index(doc, kit_param, match_param, designation_param=None):
+    devices = defaultdict(list)
+    for element, key in _model_keys(doc, kit_param, match_param, designation_param):
+        devices[key].append(element)
     return devices
 
 
 def _nodes(doc, view, settings):
     match_param = settings["audit_device_match_param"].strip()
     kit_param = settings["sheet_kit_param"]
+    designation_param = (settings.get("designation_param") or u"").strip()
     mask = settings.get("audit_node_family_token", u"").strip()
     result = []
     for node in (FilteredElementCollector(doc).OwnedByView(view.Id).OfClass(FamilyInstance)
@@ -417,8 +429,13 @@ def _nodes(doc, view, settings):
         found, value = read_param(doc, node, match_param)
         if not mask and not found:
             continue
-        _, kit = read_param(doc, node, kit_param)
-        result.append((node, kit, value))
+        kit_found, kit = read_param(doc, node, kit_param)
+        designation = None
+        if designation_param:
+            present, raw = read_param(doc, node, designation_param)
+            if present:
+                designation = (raw or u"").strip()
+        result.append((node, (kit or u"") if kit_found else None, (value or u"") if found else None, designation))
     return result
 
 
@@ -429,34 +446,68 @@ def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token=N
     view_name = safe_name(view)
     checked = 0
     findings = []
-    for node, kit, value in (_nodes(doc, view, settings) if nodes is None else nodes):
+    designation_param = (settings.get("designation_param") or u"").strip()
+    available = defaultdict(list)
+    if designation_param:
+        for device_key in devices:
+            available[device_key[:2]].append(device_key[2] or tr(u"пусто", u"blank"))
+    for node, kit, value, designation in (_nodes(doc, view, settings) if nodes is None else nodes):
         if kit_token and kit and not core.contains(kit, kit_token):
             continue
         checked += 1
-        key = core.device_match_key(kit, value)
-        if key is None:
-            missing = [name for name, text in ((kit_param, kit), (match_param, value))
-                       if not (text or u"").strip()]
-            findings.append(_finding(
-                row, tr(u"У узла неполные данные сопоставления", u"Incomplete node matching data"),
-                u"{} · {}".format(view_name, u", ".join(missing)), node, field=tuple(missing)))
+        key = core.device_match_key(kit, value, designation)
+        if key is None or (designation_param and not designation):
+            reason, action, expected, actual, missing = core.node_match_problem(
+                kit_param, kit, match_param, value, row.kit, designation_param, designation)
+            findings.append(_finding(row, reason, action, node, view=view, field=missing,
+                                     expected=expected, actual=actual))
             continue
         candidates = devices.get(key, ())
+        label = key[1]
+        if designation_param:
+            label += u" · {} = {}".format(designation_param, designation)
+        if not candidates and available.get(key[:2]):
+            variants = u", ".join(sorted(available[key[:2]]))
+            findings.append(_finding(
+                row, tr(u"Адрес найден, обозначение не совпадает", u"Address found, designation differs"),
+                tr(u"{} = {} · {} у узла «{}», в модели по этому адресу — {}",
+                   u"{} = {} · node {} “{}”, model designations at this address — {}").format(
+                       match_param, key[1], designation_param, designation, variants),
+                node, view=view, expected=variants, actual=designation, field=designation_param))
+            continue
         if not candidates:
             findings.append(_finding(
                 row, tr(u"Устройство с таким комплектом и значением не найдено",
                         u"No device with this set and parameter value was found"),
-                u"{} · {} · {} = {}".format(view_name, key[0], match_param, key[1]), node))
+                u"{} · {} · {} = {}".format(view_name, key[0], match_param, label), node))
             continue
+        rules = settings.get("_family_rules")
+        if rules and designation:
+            variants = rules.get((designation,) + mapping.describe(node))
+            selected = mapping.candidates(variants, candidates, mapping.describe)
+            if not selected:
+                expected = u" / ".join(u" · ".join(pair).strip(u" ·") for pair in variants)
+                actual = u" / ".join(sorted(set(u" · ".join(mapping.describe(el)) for el in candidates)))
+                findings.append(_finding(
+                    row, tr(u"Семейство или тип не соответствует узлу схемы",
+                            u"Family or type does not match the diagram node"),
+                    u"{} · {} · {}".format(label, expected, actual), node, view=view,
+                    expected=expected, actual=actual))
+                continue
+            candidates = selected
         if matches is not None:
-            matches.append(NodeMatch(row.sheet, view, node, key[0], key[1], candidates))
+            matches.append(NodeMatch(row.sheet, view, node, key[0], label, candidates))
         if len(candidates) > 1:
             findings.append(_finding(
                 row, tr(u"Несколько устройств подходят к узлу схемы", u"Multiple devices match the schematic node"),
-                u"{} · {} · {} = {} · {}".format(view_name, key[0], match_param, key[1], len(candidates)), node))
+                u"{} · {} · {} = {} · {}".format(view_name, key[0], match_param, label,
+                    u", ".join(u"#{}".format(el.Id) for el in candidates)), node, view=view,
+                expected=1, actual=len(candidates)))
             continue
         source = candidates[0]
         for name in keys:
+            if name == designation_param:
+                continue
             model_found, model = read_param(doc, source, name)
             node_found, schematic = read_param(doc, node, name)
             if (model_found and node_found and (model or u"").strip() == (schematic or u"").strip()
@@ -520,6 +571,11 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
         checks = {option.key for option in check_options()} - core.OPT_IN_CHECKS - registry.REGISTRY_IDS
     else:
         checks = set(checks)
+    if checks.intersection(set(registry.SCHEMES) | {"schematic", "SCH-101", "SCH-103"}):
+        settings = dict(settings)
+        if "mapping_rows" not in settings:
+            settings["mapping_rows"] = mapping.load_rows(doc.Title)
+        settings["_family_rules"] = mapping.approved(settings["mapping_rows"])
     masks = split_names(settings["skip_sheet_names"])
     active = [row for row in rows if not core.excluded(row.name, masks)]
     findings = []
@@ -570,6 +626,7 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
     sheet_rules = [rule for rule in chosen_rules if rule.scope == "sheet"]
     view_rules = [rule for rule in chosen_rules if rule.scope == "placed_view"]
     match_param = settings.get("audit_device_match_param", u"").strip()
+    designation_param = (settings.get("designation_param") or u"").strip()
     check_nodes = "schematic" in checks and bool(match_param)
     keys = sorted(set(split_names(settings.get("audit_comparison_params"))) - {match_param})
     check_rooms = "room_tags" in checks
@@ -659,7 +716,7 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
             if check_nodes and view.ViewType == ViewType.DraftingView and view.Id not in visited_schemes:
                 visited_schemes.add(view.Id)
                 if device_index is None:
-                    device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param)
+                    device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param, designation_param)
                 node_findings, checked = _node_findings(
                     doc, row, view, settings, keys, device_index, schematic_matches, nodes=node_cache[view.Id])
                 for finding in node_findings:
@@ -672,7 +729,7 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
                         continue
                     visited_registry.add((key, view.Id))
                     if device_index is None:
-                        device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param)
+                        device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param, designation_param)
                     issues, checked = _node_findings(
                         doc, row, view, settings, [settings["designation_param"]], device_index, None, token, node_cache[view.Id])
                     counts[key] += checked

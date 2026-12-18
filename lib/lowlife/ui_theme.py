@@ -261,15 +261,15 @@ def apply(surface, theme=None):
     return surface
 
 
-def set_rows(grid, columns, rows, numeric=()):
+def set_rows(grid, columns, rows, numeric=(), boolean=()):
     """Bind detached values to a sortable WPF DataGrid on either Python engine."""
     import clr
     clr.AddReference("System.Data")
-    from System import Array, Object, String, Int64
+    from System import Array, Object, String, Int64, Boolean
     from System.Data import DataTable
     table = DataTable()
     for column in columns:
-        table.Columns.Add(column, Int64 if column in numeric else String)
+        table.Columns.Add(column, Boolean if column in boolean else (Int64 if column in numeric else String))
     for row in rows:
         table.Rows.Add(Array[Object](row))
     grid.ItemsSource = table.DefaultView

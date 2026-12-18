@@ -67,11 +67,48 @@ def placement_checks():
     )
 
 
-def device_match_key(kit, value):
+def node_match_problem(kit_param, kit, match_param, value, sheet_kit, designation_param=None, designation=None):
+    """None denotes an absent parameter. Empty strings denote existing blank fields."""
+    reasons, actions, actual, missing = [], [], [], []
+    fields = [(kit_param, kit), (match_param, value)]
+    if designation_param:
+        fields.append((designation_param, designation))
+    for name, text in fields:
+        if (text or u"").strip():
+            actual.append(u"{} = «{}»".format(name, text.strip()))
+            continue
+        missing.append(name)
+        if text is None:
+            reasons.append(tr(u"У узла нет параметра «{}»", u"Node has no parameter “{}”").format(name))
+            actions.append(tr(u"Проверьте имя «{}» в настройках и наличие параметра у экземпляра или типа узла.",
+                              u"Check the name “{}” in settings and the node instance or type binding.").format(name))
+            state = tr(u"отсутствует", u"absent")
+        else:
+            reasons.append(tr(u"У узла не заполнен «{}»", u"Blank node parameter “{}”").format(name))
+            actions.append(tr(u"Заполните «{}» у узла тем же значением, что и у устройства в модели.",
+                              u"Set “{}” on the node to the same value as on the model device.").format(name))
+            state = tr(u"пусто", u"blank")
+        actual.append(u"{} — {}".format(name, state))
+    if kit_param in missing and sheet_kit:
+        actions.append(tr(u"Комплект листа для сверки — «{}».", u"Sheet set for reference — “{}”.").format(sheet_kit))
+    expected = tr(u"«{}» и «{}» заполнены и совпадают с данными устройства",
+                  u"“{}” and “{}” are filled in and match the device").format(kit_param, match_param)
+    if designation_param:
+        expected = tr(u"«{}», «{}» и «{}» заполнены и совпадают с данными устройства",
+                      u"“{}”, “{}” and “{}” are filled in and match the device").format(
+                          kit_param, match_param, designation_param)
+    return (u" · ".join(reasons), u" ".join(actions), expected, u" · ".join(actual), tuple(missing))
+
+
+def device_match_key(kit, value, designation=None):
     """Match only non-empty parameter values within the same full sheet set."""
     kit = (kit or u"").strip()
     value = (value or u"").strip()
-    return (kit, value) if kit and value else None
+    if not kit or not value:
+        return None
+    if designation is None:
+        return kit, value
+    return kit, value, designation.strip()
 
 
 def finding_export_row(finding):

@@ -81,3 +81,32 @@ def test_cable_checks_are_model_wide_and_opt_in():
     assert not needs_sheets(core.CAB_IDS)
     assert needs_sheets(core.CAB_IDS | {"GEN-105"})
     assert core.CAB_IDS <= core.OPT_IN_CHECKS
+
+
+def test_full_sheet_cannot_silently_fall_back_to_view_outlines():
+    import pytest
+    with pytest.raises(ValueError, match="A-42"):
+        atlas.render("Model", [{"name": "A-42", "image": None}], [], {}, [])
+
+
+def test_print_uses_full_sheet_including_sheets_without_viewports():
+    page = dict(name="A-01", uid="uid", image="iVBORw0KGgo=", views=[], box=[-594, -420, 594, 420])
+    html = atlas.render("Model", [page], [], {}, [])
+    assert page["image"] in html
+    assert "window.print()" in html
+    assert "@page{size:" in html
+    assert "svg.clean circle" in html
+
+
+def test_node_problem_distinguishes_blank_from_absent():
+    reason, action, expected, actual, missing = core.node_match_problem("Kit", " ", "Address", "A-12", "K-1")
+    assert missing == ("Kit",)
+    assert "Kit" in reason and "Address" not in reason
+    assert "K-1" in action and "A-12" in actual
+    assert "Kit" in expected and "Address" in expected
+    absent = core.node_match_problem("Kit", None, "Address", "A-12", "K-1")
+    assert absent[0] != reason and absent[1] != action and absent[3] != actual
+    both = core.node_match_problem("Kit", None, "Address", "", "K-1")
+    assert both[4] == ("Kit", "Address")
+    assert "Kit" in both[0] and "Address" in both[0]
+    assert "K-1" not in core.node_match_problem("Kit", "K-2", "Address", "", "K-1")[1]

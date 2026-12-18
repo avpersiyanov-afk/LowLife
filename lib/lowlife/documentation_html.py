@@ -55,7 +55,13 @@ def sheet_image(doc, sheet):
         options.ShadowViewsFileType = ImageFileType.PNG
         options.ZoomType = ZoomFitType.FitToPage
         options.FitDirection = FitDirectionType.Horizontal
-        options.PixelSize = 3600
+        outline = sheet.Outline
+        width = outline.Max.U - outline.Min.U
+        height = outline.Max.V - outline.Min.V
+        options.PixelSize = min(7200, max(2400, int(width * MM_IN_FOOT * 5)))
+        if height > width:
+            options.FitDirection = FitDirectionType.Vertical
+            options.PixelSize = min(9600, max(3600, int(height * MM_IN_FOOT * 5)))
         doc.ExportImage(options)
         for name in os.listdir(folder):
             if name.lower().endswith(".png"):
@@ -66,33 +72,9 @@ def sheet_image(doc, sheet):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def diagram_paths(doc, view, transform):
-    """Schematic fallback for drafting views unsupported by Revit's 2D exporter."""
-    from Autodesk.Revit.DB import CurveElement, FamilyInstance, FilteredElementCollector, XYZ
-    from lowlife.dwg_transfer import _curve_points
-    paths = []
-
-    def path(points):
-        vertices = []
-        for point in points:
-            q = transform.OfPoint(point)
-            vertices.append("{},{}".format(*paper(q.X, q.Y)))
-        if len(vertices) > 1:
-            paths.append("M" + " ".join(vertices))
-
-    for el in FilteredElementCollector(doc, view.Id).OfClass(CurveElement):
-        path(_curve_points(el.GeometryCurve))
-    for el in FilteredElementCollector(doc, view.Id).OfClass(FamilyInstance):
-        box = el.get_BoundingBox(view)
-        if box:
-            a, b = box.Min, box.Max
-            path([a, XYZ(b.X, a.Y, a.Z), b, XYZ(a.X, b.Y, a.Z), a])
-    return "".join(paths)
-
-
-def atlas(doc, active, rows, locations, items, changes, causes, images=False, progress=None):
+def atlas(doc, active, rows, locations, items, changes, causes, images=True, progress=None):
     from lowlife.documentation_check import _placements
-    from lowlife.sheet_graphics import read_placement_graphics, sheet_transform
+    from lowlife.sheet_graphics import sheet_transform
     from lowlife.link_views import safe_name
     pages, issues = [], []
     by_sheet = defaultdict(list)
@@ -109,33 +91,20 @@ def atlas(doc, active, rows, locations, items, changes, causes, images=False, pr
         outline = sheet.Outline
         try:
             image = sheet_image(doc, sheet) if images else None
-        except Exception:
-            image = None
+        except Exception as exc:
+            raise IOError(tr(u"Не удалось выгрузить лист {} · {}", u"Sheet export failed {} · {}").format(
+                sheet.SheetNumber, exc))
         views, placed = [], {}
         for p in _placements(doc, sheet, True):
             box = p.boxes[0]
             if not box:
                 continue
-            graphics = read_placement_graphics(doc, p, [box], drafting=True) if not image else None
-            strokes, fills = [], []
-            for shape in (graphics.shapes if graphics else ()):
-                path = "M" + " ".join("{},{}".format(*paper(*point)) for point in shape.points)
-                if shape.filled:
-                    fills.append(path + "Z")
-                else:
-                    strokes.append(path)
             uid = p.view.UniqueId
-            views.append(dict(uid=uid, name=safe_name(p.view), box=bounds(box), lines="".join(strokes),
-                              fills="".join(fills), partial=not image and (not graphics or bool(graphics.uncertain or not graphics.shapes))))
+            views.append(dict(uid=uid, name=safe_name(p.view), box=bounds(box)))
             try:
                 transform = sheet_transform(p.element, p.view, drafting=True)
             except Exception:
                 transform = None
-            if transform is not None and not image and not strokes:
-                from Autodesk.Revit.DB import ViewType
-                if p.view.ViewType == ViewType.DraftingView:
-                    views[-1]["lines"] = diagram_paths(doc, p.view, transform)
-                    views[-1]["partial"] = True
             placed[uid] = p, transform
         for i in by_sheet[sheet.UniqueId]:
             try:
@@ -148,6 +117,9 @@ def atlas(doc, active, rows, locations, items, changes, causes, images=False, pr
 
 
 def render(title, pages, issues, status, changes):
+    for page in pages:
+        if not page.get("image"):
+            raise ValueError(tr(u"Нет изображения листа · {}", u"Missing sheet image · {}").format(page["name"]))
     labels = [tr(u"Все виды", u"All views"), tr(u"Без листа", u"Unassigned"),
               tr(u"Поиск по замечаниям", u"Search findings"), tr(u"Без точки", u"No point"),
               tr(u"Графика частичная", u"Partial graphics"), tr(u"Лист", u"Sheet"),
@@ -155,7 +127,9 @@ def render(title, pages, issues, status, changes):
               tr(u"Показать целиком", u"Fit"), tr(u"Колесо — масштаб, перетаскивание — сдвиг",
                                                u"Scroll to zoom, drag to pan"),
               tr(u"Все проверки", u"All checks"), tr(u"Нет графики", u"No graphics"),
-              tr(u"Только с точкой", u"With marker")]
+              tr(u"Только с точкой", u"With marker"), tr(u"Замечания", u"Findings"),
+              tr(u"Печать листа", u"Print sheet"),
+              tr(u"Фактически", u"Actual"), tr(u"Ожидается", u"Expected")]
     data = json.dumps([title, pages, issues, status, changes, labels], ensure_ascii=False)
     with io.open(os.path.join(os.path.dirname(__file__), "documentation_atlas.html"), encoding="utf-8") as src:
         return src.read().replace("__DATA__", data.replace("<", r"\u003c"))

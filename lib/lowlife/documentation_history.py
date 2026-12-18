@@ -78,7 +78,10 @@ def track(doc, rows, locations, findings, scopes):
         if not any(target):
             target.extend([row.kit, row.number, row.detail])
         discriminator = getattr(finding, "field", None)
-        base = digest([row.key, target, row.rule, discriminator])
+        # Keep the original identity when a missing-field explanation changes.
+        rule = (tr(u"У узла неполные данные сопоставления", u"Incomplete node matching data")
+                if isinstance(discriminator, tuple) else row.rule)
+        base = digest([row.key, target, rule, discriminator])
         repeats[base] += 1
         uid = base + "-" + str(repeats[base])
         current.append((uid, [row.key, row.kit, row.number, row.element_id, row.rule, row.detail]))

@@ -46,7 +46,7 @@ SETTINGS = TextSettings(
         TextField("explication_source_filter", N_(u"Экспликация"), N_(u"Фрагменты имён источников помещений"),
                   hint=N_(u"Укажите через запятую. Пустое поле включает все доступные источники по плану.")),
         TextField("audit_device_match_param", N_(u"Схема"), N_(u"Параметр сопоставления устройств"),
-                  hint=N_(u"Выберите общий параметр моделируемого устройства и узла схемы. Совпасть должны его значение и значение параметра комплекта.")),
+                  hint=N_(u"У узла и устройства должны совпасть комплект и выбранный параметр. Если задан параметр обозначения оборудования, его значение тоже должно совпасть.")),
         TextField("audit_node_family_token", N_(u"Схема"), N_(u"Фрагмент имени семейства узла"),
                   hint=N_(u"Без маски проверяются видовые семейства с параметром сопоставления. Маска также позволяет заметить отсутствие параметра у нужного семейства.")),
         TextField("audit_comparison_params", N_(u"Схема"), N_(u"Сравниваемые параметры"),
@@ -105,13 +105,17 @@ RULE_EDITOR = RuleEditor(
 )
 
 
-def project_settings(title):
+def project_names(title):
     """Prefer a model-specific profile, then a leading project number."""
     names = [os.path.basename(title)]
     match = re.match(r"^(\d+)(?:[-_ .]|$)", title)
     if match:
         names.append(match.group(1))
-    for name in names:
+    return names
+
+
+def project_settings(title):
+    for name in project_names(title):
         store = JsonStore(u"LowLifeDocumentationCheck_{}.json".format(name), share=False)
         if os.path.isfile(store.path()):
             store.read(strict=True)
