@@ -3530,6 +3530,8 @@ FIREBOX — одно свободное пространство с `firebox_wid
 расширены без отдельной реализации расчёта EI 150.
 `fire_boxes.py` — построение трассы короба, внутренних лотков и деталей, обратная операция `add_boxes` создаёт короб по выбранным лоткам,
 признак Да/Нет, примечание, Extensible Storage и защита от повторной вставки.
+Перед записью `fire_boxes.editable_marks` проверяет только изменяемые элементы через `params.worksharing_conflict(doc, element)`. Эта общая проверка для ОКК и орфографии возвращает `owned`, `updated`, `deleted` или `None`. В отчёте ОКК функция `_mark_summary` группирует пропущенные ID по причине.
+
 `mark_targets(doc, settings, progress=None, list_trays=False)` проверяет всю модель через `overlaps_volume` и возвращает пары (элемент, новое значение) для изменившихся отметок ОКК. При `list_trays=True` возвращает все пересекающие короб лотки без чтения флажков. При сбое булевой операции обе команды ОКК повторяют проверку на одинаково увеличенных в 10 раз временных копиях тел (`retry_scaled=True`). Если и она не удалась, запись не начинается. `select_enclosed_trays(uidoc, hits)` передаёт снимок ID, типов и UniqueId в немодальное окно `fire_box_tray_window.TrayWindow`. Оно использует `ui_theme.settings_window`, `ui_theme.set_rows`, `text_search.matches` и `opening_tasks_window.SelectionHandler` для выделения через ExternalEvent. Повторный запуск заменяет окно и освобождает старое событие.
 `fire_boxes.run` открывает настройки перед моделированием; ОК запускает команду,
 отмена и Shift+клик не запускают моделирование.

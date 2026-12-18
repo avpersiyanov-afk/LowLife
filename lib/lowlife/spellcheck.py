@@ -14,12 +14,11 @@ Revit-часть кнопки «Проверка орфографии» (Tools.p
 
 from Autodesk.Revit.DB import (
     FilteredElementCollector, TextNote, TextRange, ElementId,
-    WorksharingUtils, CheckoutStatus, ModelUpdatesStatus,
     FamilyInstance, ViewSheet, Viewport, BuiltInParameter, BuiltInCategory, StorageType,
     View, ViewSchedule, ScheduleSheetInstance, SectionType
 )
 from lowlife.i18n import tr
-from lowlife.params import param_to_text, set_param_text
+from lowlife.params import param_to_text, set_param_text, worksharing_conflict
 from lowlife.link_views import safe_name
 from lowlife import schedule_excel
 
@@ -259,13 +258,11 @@ def skip_reason(doc, note):
             return tr(u"в группе")
     except Exception:
         pass
-    if not doc.IsWorkshared:
-        return None
     try:
-        if WorksharingUtils.GetCheckoutStatus(doc, note.Id) == CheckoutStatus.OwnedByOtherUser:
+        conflict = worksharing_conflict(doc, note)
+        if conflict == 'owned':
             return tr(u"занята другим пользователем")
-        if WorksharingUtils.GetModelUpdatesStatus(doc, note.Id) in (
-                ModelUpdatesStatus.UpdatedInCentral, ModelUpdatesStatus.DeletedInCentral):
+        if conflict in ('updated', 'deleted'):
             return tr(u"изменена в центральной модели — синхронизируйтесь")
     except Exception:
         pass

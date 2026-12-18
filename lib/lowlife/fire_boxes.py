@@ -6,6 +6,7 @@ Model-specific parameter/type names live only in per-user settings.
 Every route operation is atomic: a failed fitting rolls the entire operation back.
 """
 from lowlife.element_ids import id_value
+from lowlife.params import worksharing_conflict
 try:
     unicode
 except NameError:
@@ -1024,6 +1025,36 @@ def mark_targets(doc, settings, progress=None, list_trays=False):
     return changes
 
 
+def editable_marks(doc, changes):
+    """Check only changed flags, just before starting the transaction."""
+    allowed, skipped = [], {}
+    for element, inside in changes:
+        reason = worksharing_conflict(doc, element)
+        if reason:
+            skipped.setdefault(reason, []).append(int(eid(element.Id)))
+        else:
+            allowed.append((element, inside))
+    return allowed, skipped
+
+
+def _mark_summary(changes, skipped):
+    added = sum(inside for element, inside in changes)
+    message = tr(u'ОКК. Установлено отметок: {}. Снято: {}.',
+                 u'Enclosure flags set: {}. Cleared: {}.').format(added, len(changes) - added)
+    if skipped:
+        reasons = (
+            ('deleted', tr(u'Удалены из хранилища', u'Deleted in central')),
+            ('updated', tr(u'Изменены в хранилище', u'Updated in central')),
+            ('owned', tr(u'Заняты другими пользователями', u'Owned by other users')))
+        for reason, label in reasons:
+            ids = skipped.get(reason)
+            if ids:
+                message += u'\n{} ({}): {}'.format(label, len(ids), u', '.join(map(unicode, sorted(ids))))
+        message += tr(u'\nЗагрузите последние изменения и повторите проверку, когда элементы будут доступны.',
+                      u'\nReload Latest and run the check again when the elements are available.')
+    forms.alert(message)
+
+
 def select_enclosed_trays(uidoc, hits):
     from lowlife.fire_box_tray_window import show
 
@@ -1077,6 +1108,10 @@ def run(doc, uidoc, action):
                 if not changes:
                     forms.alert(tr(u'Отметки ОКК актуальны.', u'Enclosure flags are up to date.'))
                     return
+                changes, skipped = editable_marks(doc, changes)
+                if not changes:
+                    _mark_summary(changes, skipped)
+                    return
             else:
                 selected = pick(uidoc, cable_trays_only=(action == 'box'))
                 if not selected:
@@ -1098,15 +1133,16 @@ def run(doc, uidoc, action):
                     for element, inside in changes:
                         mark(element, settings, inside)
                 if transaction.Commit() != DB.TransactionStatus.Committed:
+                    if action == 'mark':
+                        raise ValueError(tr(u'Запись отметок ОКК отменена. Загрузите последние изменения и проверьте доступ к элементам.',
+                                            u'Enclosure flag changes rolled back. Reload Latest and check element ownership.'))
                     raise ValueError(tr(u'Revit отменил операцию.', u'Revit rolled back the operation.'))
             except Exception:
                 if transaction.GetStatus() == DB.TransactionStatus.Started:
                     transaction.RollBack()
                 raise
         if action == 'mark':
-            added = sum(inside for element, inside in changes)
-            forms.alert(tr(u'ОКК. Установлено отметок: {}. Снято: {}.',
-                           u'Enclosure flags set: {}. Cleared: {}.').format(added, len(changes) - added))
+            _mark_summary(changes, skipped)
             return
         if created:
             uidoc.Selection.SetElementIds(List[DB.ElementId]([e.Id for e in created]))
