@@ -17,7 +17,7 @@
             <Setter Property="Padding" Value="14,5"/>
         </Style>
     </Window.Resources>
-    <DockPanel Margin="16">
+    <DockPanel>
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Style="{StaticResource Header}" Text="1. Подключение к Google Таблице"/>
             <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,8"
@@ -70,10 +70,10 @@
             <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
                        Text="Галочка «В заметку» — значение параметра будет сохраняться с каждой заметкой (например, заказчик или стадия). Выбор действует для всей команды. Типы заметок, разделы и список сотрудников правятся на листе «Настройки» в Google Таблице."/>
             <TextBlock x:Name="txtStatus" Foreground="#B04A00" TextWrapping="Wrap" Margin="0,8,0,0"/>
-            <DockPanel Margin="0,12,0,0" LastChildFill="False">
-                <Button x:Name="btnCancel" DockPanel.Dock="Right" Content="Отмена" Margin="8,0,0,0"/>
-                <Button x:Name="btnSave" DockPanel.Dock="Right" Content="Сохранить для всей команды" FontWeight="SemiBold"/>
-            </DockPanel>
+            <StackPanel x:Name="settingsActions">
+                <Button x:Name="btnCancel" Content="Отмена" Margin="8,0,0,0"/>
+                <Button x:Name="btnSave" Content="Сохранить для всей команды" FontWeight="SemiBold"/>
+            </StackPanel>
         </StackPanel>
 
         <DataGrid x:Name="dg" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"

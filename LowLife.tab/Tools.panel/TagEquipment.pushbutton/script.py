@@ -2,10 +2,10 @@
 
 __title__ = u"Марки\nоборудования"
 __doc__ = (
-    u"Три режима. «Разложить марки» — выберите марки (или оборудование, "
+    u"Четыре режима. «Разложить марки» — выберите марки (или оборудование, "
     u"чьи марки двигать): они раскладываются ровно и без пересечений, "
-    u"новые не создаются. «Поставить марки» — выберите оборудование: в "
-    u"таблице по семействам укажите, что маркировать и каким типом марки "
+    u"новые не создаются. «Поставить марки» — выберите типоразмеры на виде "
+    u"или в выделении и назначьте каждому тип марки "
     u"(выбор запоминается); новые марки сразу раскладываются. Выноска "
     u"идёт к УГО, а не к семейству.\n\n"
     u"«Маркировать оборудование смежной модели» — выбрать связи и поставить "
@@ -213,70 +213,6 @@ def layout_entries(view, picked):
     return [(el, tag, None) for el, tag in pairs]
 
 
-def create_entries(view, picked, elements=None):
-    """Режим «Поставить»: оборудование без марки на виде → таблица по
-    семействам (что маркировать и каким типом) → новые марки."""
-    if elements is None:
-        elements = equipment_tags.resolve_elements(
-            doc, [e for e in picked if equipment_tags.is_equipment(e)])
-    else:
-        return choose_tag_entries(view, elements)
-    if not elements:
-        elements = equipment_tags.resolve_elements(doc, pick(
-            equipment_tags.EquipmentFilter(),
-            tr(u"Выберите оборудование (рамкой и/или кликами), Enter — готово")))
-    if not elements:
-        forms.alert(tr(u"Не выбрано ни одного элемента оборудования."), exitscript=True)
-
-    return choose_tag_entries(view, elements)
-
-
-def choose_tag_entries(view, elements):
-    tagged = equipment_tags.tags_by_element(doc, view)
-    untagged = [el for el in elements if equipment_tags.equipment_key(el) not in tagged]
-    skipped = len(elements) - len(untagged)
-    if not untagged:
-        return []  # Новых нет: уже стоящие марки всё равно участвуют в раскладке.
-
-    by_group = {}
-    for el in untagged:
-        by_group.setdefault(equipment_tags.family_group(el), []).append(el)
-
-    saved = equipment_tags_form.load_saved()
-    options_by_cat = {}
-    groups = []
-    for key in sorted(by_group):
-        els = by_group[key]
-        cat = els[0].Category
-        cat_key = equipment_tags.id_int(cat.Id)
-        if cat_key not in options_by_cat:
-            types = equipment_tags.tag_types_for_category(doc, cat)
-            default_id = equipment_tags.default_tag_type_id(doc, cat)
-            types.sort(key=lambda s: default_id is None or s.Id != default_id)
-            options_by_cat[cat_key] = [(equipment_tags.tag_type_label(s), s.Id) for s in types]
-        options = options_by_cat[cat_key]
-        family = key[1]
-        if family in saved:
-            default = saved[family] or None
-        else:
-            default = options[0][0] if options else None
-        groups.append(equipment_tags_form.TagGroup(
-            key, key[0], family, len(els), options, default))
-
-    chosen = equipment_tags_form.show_groups(groups, skipped)
-    if chosen is None:
-        forms.alert(tr(u"Отменено."), exitscript=True)
-    equipment_tags_form.save_choice(groups, chosen)
-    if not chosen:
-        forms.alert(tr(u"Ничего не выбрано для маркировки."), exitscript=True)
-
-    entries = []
-    for key, type_id in chosen.items():
-        for el in by_group[key]:
-            entries.append((el, None, type_id))
-    return entries
-
-
 try:
     config_mode = bool(EXEC_PARAMS.config_mode)
 except Exception:
@@ -319,11 +255,17 @@ elif mode == MODE_LINK:
         elements.extend(equipment_tags_links.visible_equipment(doc, view, labels[label]))
     if not elements:
         forms.alert(tr(u"В выбранных моделях нет оборудования, видимого на текущем виде."), exitscript=True)
-    entries = create_entries(view, [], elements=elements)
-else:
-    entries = create_entries(view, picked)
+elif mode == MODE_CREATE:
+    elements = equipment_tags.resolve_elements(
+        doc, [e for e in picked if equipment_tags.is_equipment(e)])
+    if not elements:
+        elements = equipment_tags.elements_for_family_group(doc, view)
+    if not elements:
+        forms.alert(tr(u"На этом виде нет оборудования.", u"No equipment in this view."),
+                    exitscript=True)
 
 if mode in (MODE_CREATE, MODE_LINK):
+    entries = equipment_tags_form.choose_tag_entries(doc, view, elements)
     entries = equipment_tags.include_existing_tags(doc, view, entries)
 
 # слежение выноски за УГО (обычно уже зарегистрировано хуком app-init)

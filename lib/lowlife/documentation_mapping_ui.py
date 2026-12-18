@@ -4,7 +4,6 @@
 import os
 from pyrevit import forms
 from Autodesk.Revit.DB import FamilyInstance, FilteredElementCollector
-from System.Windows.Controls import DataGridEditingUnit
 
 from lowlife import documentation_mapping as mapping, ui_theme, xaml_i18n
 from lowlife.i18n import tr
@@ -45,9 +44,7 @@ class MappingWindow(forms.WPFWindow):
         self.feedback.Text = tr(u"Строк в справочнике · {}", u"Mapping rows · {}").format(len(rows))
 
     def _rows(self):
-        for unit in (DataGridEditingUnit.Cell, DataGridEditingUnit.Row):
-            if not self.pairsGrid.CommitEdit(unit, True):
-                raise ValueError(tr(u"Завершите редактирование ячейки.", u"Finish editing the cell."))
+        ui_theme.commit_grid(self.pairsGrid)
         rows = []
         for item in self.pairsGrid.ItemsSource:
             row = dict(self.sources[int(item["source"])])

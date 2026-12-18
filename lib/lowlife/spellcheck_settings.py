@@ -23,7 +23,7 @@ from System.Windows import (
     HorizontalAlignment, TextWrapping, SizeToContent, SystemParameters
 )
 from System.Windows.Controls import (
-    StackPanel, TextBlock, TextBox, Button, Orientation, ScrollViewer, ScrollBarVisibility
+    StackPanel, TextBox, Button, ScrollBarVisibility
 )
 
 from lowlife import ai_settings, settings_core
@@ -67,13 +67,8 @@ def show_settings_form(values, default_prompt):
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
     root = StackPanel()
-    root.Margin = Thickness(16)
 
-    title = TextBlock()
-    title.Text = tr(u"Проверка орфографии")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    root.Children.Add(title)
+    heading = tr(u"Проверка орфографии")
     _hint(root, tr(u"Тексты заметок модели уходят выбранному ИИ; исправления показываются "
                 u"списком и записываются только отмеченные."))
 
@@ -108,9 +103,6 @@ def show_settings_form(values, default_prompt):
     root.Children.Add(reset_btn)
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(0, 18, 0, 0)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -143,12 +135,8 @@ def show_settings_form(values, default_prompt):
     cancel_btn.Click += on_cancel
     buttons.Children.Add(cancel_btn)
     buttons.Children.Add(ok_btn)
-    root.Children.Add(buttons)
 
-    scroller = ScrollViewer()
-    scroller.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroller.Content = root
-    win.Content = scroller
+    ui_theme.settings_window(win, heading, root, buttons)
     ui_theme.apply(win).ShowDialog()
     return result["values"]
 

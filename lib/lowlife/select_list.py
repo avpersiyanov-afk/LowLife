@@ -31,9 +31,22 @@ def _translated(kwargs):
 
 class SelectFromList(forms.SelectFromList):
     def __init__(self, *args, **kwargs):
+        settings = kwargs.pop("settings_window", False)
         self._min_search_chars = kwargs.pop("min_search_chars", 0)
         super(SelectFromList, self).__init__(*args, **kwargs)
         from lowlife import ui_theme
+        if settings:
+            from System.Windows.Controls import StackPanel, Button
+            body = self.Content
+            self.Content = None
+            buttons = StackPanel()
+            cancel = Button()
+            cancel.Content = tr(u"Отмена")
+            cancel.Click += lambda sender, args: self.Close()
+            buttons.Children.Add(cancel)
+            self.select_b.Parent.Children.Remove(self.select_b)
+            buttons.Children.Add(self.select_b)
+            ui_theme.settings_window(self, self.Title, body, buttons, scroll=False)
         ui_theme.apply(self)
 
     @classmethod
@@ -71,6 +84,19 @@ class CommandSwitchWindow(forms.CommandSwitchWindow):
         for button in self.button_list.Children:
             visible = text_search.matches(button.Content, option_filter)
             button.Visibility = Visibility.Visible if visible else Visibility.Collapsed
+
+
+def filter_dropdown(choices, options, query):
+    """Use the same ranked choices in an embedded picker and a separate dialog."""
+    selected = choices.SelectedItem
+    matches = text_search.rank(options, query) if query.strip() else options
+    choices.Items.Clear()
+    for option in matches:
+        choices.Items.Add(option)
+    if selected in matches:
+        choices.SelectedItem = selected
+    elif len(matches) == 1:
+        choices.SelectedIndex = 0
 
 
 def show_dropdown(options, title, prompt=None, default=u""):
@@ -127,15 +153,7 @@ def show_dropdown(options, title, prompt=None, default=u""):
     body.Children.Add(buttons)
 
     def refresh(*args):
-        selected = choices.SelectedItem
-        matches = text_search.rank(options, search.Text) if search.Text.strip() else options
-        choices.Items.Clear()
-        for option in matches:
-            choices.Items.Add(option)
-        if selected in matches:
-            choices.SelectedItem = selected
-        elif len(matches) == 1:
-            choices.SelectedIndex = 0
+        filter_dropdown(choices, options, search.Text)
 
     def selection_changed(*args):
         ok.IsEnabled = choices.SelectedIndex >= 0

@@ -49,7 +49,7 @@ from System.Windows import (
 )
 from System.Windows.Controls import (
     StackPanel, TextBlock, TextBox, Button, CheckBox, RadioButton,
-    Orientation, DockPanel, Dock, ScrollViewer, ScrollBarVisibility, ComboBox
+    Orientation, ScrollBarVisibility, ComboBox
 )
 from System.Windows.Media import Brushes
 
@@ -195,25 +195,11 @@ def show_settings_form(doc, values):
     win.Height = 760
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-    outer = DockPanel()
-    outer.LastChildFill = True
-
     root = StackPanel()
-    root.Margin = Thickness(16)
 
-    title = TextBlock()
-    title.Text = tr(u"В каких моделях искать «Формы» и что из них клонировать")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    title.Margin = Thickness(0, 0, 0, 4)
-    root.Children.Add(title)
+    heading = tr(u"В каких моделях искать «Формы» и что из них клонировать")
 
-    hint = TextBlock()
-    hint.Text = tr(u"Значения сохраняются и подставляются при следующих запусках.")
-    hint.FontSize = 11
-    hint.Foreground = Brushes.Gray
-    hint.Margin = Thickness(0, 0, 0, 10)
-    root.Children.Add(hint)
+    intro = tr(u"Значения сохраняются и подставляются при следующих запусках.")
 
     # --- ① в каких моделях искать формы ---------------------------------
 
@@ -254,7 +240,7 @@ def show_settings_form(doc, values):
         chosen = select_list.SelectFromList.show(
             items,
             title=tr(u"Модели, в которых искать элементы «Форма»"),
-            button_name=tr(u"Сохранить"),
+            settings_window=True, button_name=tr(u"Сохранить"),
             multiselect=True
         )
         if chosen is None:
@@ -287,12 +273,6 @@ def show_settings_form(doc, values):
         section.Margin = Thickness(0, 16, 0, 2)
         root.Children.Add(section)
 
-        label = TextBlock()
-        label.Text = tr(label_text) + (u" *" if required else u"")
-        label.Margin = Thickness(0, 2, 0, 2)
-        label.TextWrapping = TextWrapping.Wrap
-        root.Children.Add(label)
-
         box = TextBox()
         box.Text = values.get(key, "")
         box.Padding = Thickness(4)
@@ -303,16 +283,9 @@ def show_settings_form(doc, values):
             box.Height = 100
             box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
 
-        root.Children.Add(box)
+        ui_theme.settings_field(root, tr(label_text) + (u" *" if required else u""),
+                                box, tr(hint_text))
         boxes[key] = box
-
-        field_hint = TextBlock()
-        field_hint.Text = tr(hint_text)
-        field_hint.FontSize = 11
-        field_hint.Foreground = Brushes.Gray
-        field_hint.TextWrapping = TextWrapping.Wrap
-        field_hint.Margin = Thickness(0, 2, 0, 0)
-        root.Children.Add(field_hint)
 
     # --- ④ разбиение элементов на границе форм --------------------------
 
@@ -348,10 +321,6 @@ def show_settings_form(doc, values):
     # --- нижний ряд кнопок -----------------------------------------------
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(buttons, Dock.Bottom)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -391,14 +360,6 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, u"заполнения LOI", _on_settings_imported
     )
 
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-
-    outer.Children.Add(buttons)
-    outer.Children.Add(scroll)
-
-    win.Content = outer
     # подсказка имён параметров модели в полях имён параметров
     # (список «Параметры для заполнения» — по одному на строке)
     param_autocomplete.attach_by_keys(
@@ -406,6 +367,7 @@ def show_settings_form(doc, values):
         overrides={"param_names_text": (u"\n", None)}
     )
 
+    ui_theme.settings_window(win, heading, root, buttons, intro)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]

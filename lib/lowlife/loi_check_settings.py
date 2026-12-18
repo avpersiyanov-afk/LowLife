@@ -49,11 +49,11 @@ from System.Collections.Generic import List
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness,
-    FontWeights, HorizontalAlignment, VerticalAlignment, TextWrapping
+    FontWeights, VerticalAlignment, TextWrapping
 )
 from System.Windows.Controls import (
-    StackPanel, TextBlock, TextBox, Button, Orientation, DockPanel, Dock,
-    ScrollViewer, ScrollBarVisibility,
+    StackPanel, TextBlock, TextBox, Button, Orientation,
+    ScrollBarVisibility,
     DataGrid, DataGridTextColumn, DataGridLength, DataGridLengthUnitType,
     DataGridHeadersVisibility, DataGridGridLinesVisibility, DataGridSelectionMode
 )
@@ -296,17 +296,9 @@ def show_settings_form(doc, values):
     win.Height = 820
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-    outer = DockPanel()
-    outer.LastChildFill = True
-
     root = StackPanel()
-    root.Margin = Thickness(16)
 
-    title = TextBlock()
-    title.Text = tr(u"Что проверять и какие столбцы выводить в спецификацию")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    root.Children.Add(title)
+    heading = tr(u"Что проверять и какие столбцы выводить в спецификацию")
     root.Children.Add(_hint(tr(u"Значения сохраняются и подставляются при следующих запусках.")))
 
     # --- ① приложение LOI ----------------------------------------------------
@@ -392,7 +384,7 @@ def show_settings_form(doc, values):
         chosen = select_list.SelectFromList.show(
             items,
             title=tr(u"Категории для проверки LOI (в скобках — число элементов)"),
-            button_name=tr(u"Сохранить"),
+            settings_window=True, button_name=tr(u"Сохранить"),
             multiselect=True
         )
         if chosen is None:
@@ -491,10 +483,6 @@ def show_settings_form(doc, values):
 
     # --- кнопки ----------------------------------------------------------------
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(buttons, Dock.Bottom)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -535,14 +523,7 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, u"проверки LOI", _on_settings_imported
     )
 
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-
-    outer.Children.Add(buttons)
-    outer.Children.Add(scroll)
-
-    win.Content = outer
+    ui_theme.settings_window(win, heading, root, buttons)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]

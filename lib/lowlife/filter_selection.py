@@ -104,7 +104,7 @@ def configure(doc, view):
     chosen = select_list.SelectFromList.show(
         items,
         title=tr(u"Категории для фильтра выбора (можно несколько)"),
-        button_name=tr(u"Сохранить"),
+        settings_window=True, button_name=tr(u"Сохранить"),
         multiselect=True
     )
 

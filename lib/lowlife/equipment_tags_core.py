@@ -2,6 +2,31 @@
 """Подготовка общей раскладки новых и существующих марок без Revit API."""
 
 
+try:
+    unicode
+except NameError:
+    unicode = str
+
+from lowlife.cloud_io import dumps_ascii
+
+
+def type_key(symbol):
+    """Имена вместо ElementId: настройка переносится между проектами."""
+    from lowlife.equipment_tags import id_int, _safe_name
+    # Revit 2024+ возвращает System.Int64: IronPython JSON не считает его
+    # обычным числом. Нормализуем и используем общий безопасный ASCII JSON.
+    return 'text:' + dumps_ascii([int(id_int(symbol.Category.Id)),
+                                 unicode(symbol.FamilyName), unicode(_safe_name(symbol))])
+
+
+def group_by_type(elements):
+    """Объединяем одинаковые типы из разных экземпляров связей."""
+    groups = {}
+    for element in elements:
+        groups.setdefault(type_key(element.Symbol), []).append(element)
+    return groups
+
+
 def merge_existing_entries(entries, pairs, id_value):
     """Добавляет существующие марки один раз, сохраняя новые задания.
 

@@ -515,9 +515,22 @@ no=True)`, а не `forms.CommandSwitchWindow`/`TemplateListItem` — оба п�
 
 ## circuit_manager_core.py / circuit_manager.py / circuit_manager_ui.py
 
+`circuit_panel_ui.PanelEditor` меняет столбцы основной таблицы менеджера на время
+правки и восстанавливает их при выходе. Вне ExternalEvent используются только
+данные `PanelData`. `check_current` проверяет снимок как перед предпросмотром,
+так и перед записью. `slot_moves` планирует обмены с учётом перемещения соседей.
+`circuit_panel.PanelChange` вызывает `PanelScheduleView.MoveSlotTo` и сверяет
+фактические номера с результатами пробной транзакции. При необходимости
+временная схема создаётся и убирается внутри этой операции.
+
+Используются `snapshot`, `_parameters`, `Change.apply`, `param_to_text` и
+`set_param_text`. Общие операции с таблицами и поиском вынесены в
+`ui_theme.commit_grid`, `wire_catalog_ui.add_text_column` и `select_list.filter_dropdown`.
+
 Кнопка «Нагрузка цепей» вызывает то же окно через `show(uidoc, load_settings=...)`.
 В этом режиме `snapshot` добавляет к строкам расчёт из `circuit_load.circuit_record`.
-Слева видны все цепи выбранной панели или выделенные справа цепи. Выбор строки
+Слева выбирают панель, в центре — одну или несколько её цепей. Справа видны
+нагрузки выбранных цепей или всей панели, если цепи не выделены. Выбор строки
 нагрузки показывает её кабель и оборудование. `apply_mode` пересчитывает показания
 из снимка, F5 перечитывает модель. Редактирование доступно в обычном менеджере.
 
@@ -3287,9 +3300,10 @@ ID категории приводится к Python `int` перед сериа
   `GetTransform().OfPoint(local)`, при ручной правке марки — перезаписывает
   `local`. `install(app, force)` — регистрация: `hooks/app-init.py`
   (force), запасной путь — `hooks/doc-opened.py` и сама кнопка.
-- `equipment_tags_form.py` — окно режима «Поставить марки»: строка на
-  семейство (`TagGroup`), выпадающий список типов марок категории или
-  «— не маркировать —»; выбор по семействам запоминается в
+- `equipment_tags_form.py` — `choose_tag_entries` предлагает типоразмеры без марки
+  на виде или в выделении, затем таблицу марок для выбранных типов.
+  `equipment_tags_core.group_by_type` использует общий с заданиями АР `type_key`
+  (категория, семейство, тип). Выбор хранится по типам с резервом по семейству в
   `%APPDATA%\pyRevit\LowLifeEquipmentTags_types.json` (`load_saved`/`save_choice`).
 
 ## tray_tags_core.py / tray_tags.py / tray_tags_settings.py
@@ -3900,26 +3914,25 @@ rejection the table reloads the original model values.
 
 ## ui_theme.py / xaml/ui_theme.xaml
 
-Единое оформление всех собственных окон LowLife: Graphite Studio в тёмной
-теме Revit, Precision Pro в светлой. `current_theme()` переиспользует
-`pyrevit.revit.ui.get_current_theme`; без Revit читает AppsUseLightTheme
-Windows (при недоступности — светлая тема). Фирменные иконки и их генератор
-не меняются; акцент элементов окон — фирменный оранжевый.
+Окно команд и формы настроек используют одну разметку через
+`command_page(skin)` и `xaml/command_pane.xaml`. Палитру при открытии выбирает
+`current_theme()` по теме Revit, затем Windows. Шапка с логотипом, поиск,
+кнопки и раскрывающиеся разделы общие. Оформление ограничено содержимым
+окна настроек. Глобальный `apply` отключён из-за риска сбоя Revit при смене
+шаблонов на лету.
 
-`apply(window_or_page, theme=None)` добавляет ресурсы только в это окно;
-не меняет Application/Revit. Ресурсы обновляются при ThemeChanged; подписка
-снимается при Unloaded и восстанавливается при Loaded. Повторный вызов не
-создаёт словари-дубли. Явная `theme` предназначена для контрольных рендеров.
-Значимые цвета статусов и привязки сохраняются, технические Canvas не
-перекрашиваются, прозрачное фирменное приветствие сохраняется.
+`settings_form` собирает поля TextSettings. В специализированных редакторах
+используйте `settings_window(surface, heading, body, buttons, intro=None)`.
+В конце `buttons` идут отмена и сохранение, перед ними импорт, экспорт и сброс.
+Если завершающих действий три, передайте `action_count=3`. Для таблицы
+с собственной прокруткой передайте `scroll=False`. В списках настроек
+используйте `SelectFromList.show(..., settings_window=True)`.
 
-`settings_form(surface, heading, intro, fields, buttons)` компонует уже
-созданные controls TextSettings: в Graphite — вертикальные поля с
-пояснениями, навигация по нескольким разделам; в Precision — строки
-«назначение / параметр» и пояснение поля, получившего фокус. Смена темы
-переставляет существующие controls, не пересоздаёт их и не теряет ввод.
-Полный текст `TextField.help_text()` и данные одинаковы в обеих темах;
-меняются оформление и расположение, но не содержание подсказок.
+`settings_section(parent, caption)` возвращает панель для содержимого раздела.
+`settings_field(parent, caption, control, hint)` добавляет подпись, редактор
+и пояснение. От шести таких полей появляется поиск по разделу, подписи
+и пояснению через `text_search.matches`. Фильтрация сохраняет ввод, очистка
+поиска восстанавливает раскрытые до поиска разделы.
 
 `button_role(caption)` — общий выбор роли действия на русском/английском.
 `apply_tk(surface, theme=None)` применяет те же палитры к отдельному
@@ -3933,16 +3946,9 @@ SINGLE/LIST/MASK и `_hint`. Имена параметров не смешива
 синтаксис масок и пар сохраняется. Хранение и проверка по-прежнему идут
 через TextSettings/JsonStore; обработчики команд не дублируются.
 
-Новые `_recolour` и `settings_form` нужны для нейтральных WPF-цветов и
-двух компоновок; аналогов в библиотеке нет. Форма вынесена из прежнего
-`TextSettings.show_settings_form`, а не скопирована. `panel_themes` управляет
-видимостью ленты и не подходит для оформления WPF/Tk.
-
-Проверки: `tests/test_ui_theme.py` (приоритет Revit, запасной выбор Windows,
-закрытие ключа реестра), настройки/автодополнение/i18n — существующие тесты.
-Нативно в Revit 2024 проверены обе темы на IronPython 2.7.12 и CPython
-3.12.3: обновление ресурсов, сохранение ввода/выбора/IsDefault, одинаковая
-подсказка, переход между двумя компоновками, подписка/отписка ThemeChanged.
+В `tests/test_ui_theme.py` проверяются выбор палитры, общая разметка
+и сохранение параметров экспорта. В Revit проверьте обе темы, раскрытие
+разделов, сохранение ввода при поиске, выбор типов и отмену.
 
 - `lowlife.access_zones` maintains separate DirectShape access volumes for straight tray and three-sided OSK segments; `access_zones_core.zone_profile` builds an extrusion outline without Revit. The add/modify/delete updater is optional and whole-model auto-creation is opt-in.
 

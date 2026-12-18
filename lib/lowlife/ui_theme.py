@@ -13,7 +13,6 @@ import os
 
 RESOURCE_PATH = os.path.join(os.path.dirname(__file__), 'xaml', 'ui_theme.xaml')
 _STATE_KEY = 'LowLife.Theme.State'
-_LAYOUT_KEY = 'LowLife.Theme.Layout'
 PALETTES = {
     'dark': {
         'Background': '#202124', 'Surface': '#27282C', 'Chrome': '#191A1D',
@@ -112,9 +111,9 @@ def _recolour(item, prop, foreground=False, default=None):
     item.SetResourceReference(prop, 'LowLife.' + key)
 
 
-def _decorate(root, resources):
+def _decorate(root, resources, settings=False):
     import clr
-    from System.Windows import LogicalTreeHelper, DependencyObject, FontWeights
+    from System.Windows import LogicalTreeHelper, DependencyObject, FontWeights, Thickness
     from System.Windows.Controls import (
         Button, TextBox, TextBlock, Panel, Border, Control, Canvas,
         ToolTipService, ComboBox, DataGrid, ListBox, TabControl, TabItem, CheckBox,
@@ -133,7 +132,11 @@ def _decorate(root, resources):
                 item.Background = Brushes.White
             TextElement.SetForeground(item, Brushes.Black)
             continue
-        if isinstance(item, Button):
+        if settings and isinstance(item, Button):
+            item.Style = resources['Command']
+            if 0 < item.Height < 30:
+                item.Padding = Thickness(4, 1, 4, 1)
+        elif isinstance(item, Button):
             role = button_role(item.Content if isinstance(item.Content, (str, unicode)) else item.Name)
             item.Style = resources['LowLife.Button.' + role]
             item.ClearValue(Button.BackgroundProperty)
@@ -144,7 +147,7 @@ def _decorate(root, resources):
             _recolour(item, Control.BackgroundProperty, default='Surface')
             _recolour(item, Control.ForegroundProperty, True, 'Foreground')
             _recolour(item, Control.BorderBrushProperty, default='Border')
-            if isinstance(item, (TextBox, ComboBox)):
+            if not settings and isinstance(item, (TextBox, ComboBox)):
                 # Old window-local styles still provide padding/minimum sizes, while
                 # the shared template removes their hardcoded light native surfaces.
                 kind = TextBox if isinstance(item, TextBox) else ComboBox
@@ -157,7 +160,7 @@ def _decorate(root, resources):
         elif isinstance(item, TextBlock):
             _recolour(item, TextBlock.ForegroundProperty, True)
             _recolour(item, TextBlock.BackgroundProperty)
-            if (item.FontWeight == FontWeights.Bold and item.Margin.Top >= 12
+            if (not settings and item.FontWeight == FontWeights.Bold and item.Margin.Top >= 12
                     and item.FontSize < 16):
                 item.Style = resources['LowLife.Section']
         elif isinstance(item, Border):
@@ -197,10 +200,10 @@ def apply(surface, theme=None):
     import clr
     clr.AddReference('PresentationFramework')
     clr.AddReference('PresentationCore')
-    from System.Windows import FrameworkElement, SystemColors, CornerRadius
+    from System.Windows import FrameworkElement, SystemColors
     from System.Windows.Controls import Control
     from System.Windows.Markup import XamlReader
-    from System.Windows.Media import BrushConverter, FontFamily
+    from System.Windows.Media import FontFamily
     if not isinstance(surface, FrameworkElement) or getattr(surface, 'AllowsTransparency', False):
         return surface
     name = theme or current_theme()
@@ -238,10 +241,7 @@ def apply(surface, theme=None):
     if state['name'] == name:
         return surface
     resources = state['resources']
-    converter = BrushConverter()
-    for key, value in colours.items():
-        resources['LowLife.' + key] = converter.ConvertFromString(value)
-    resources['LowLife.CornerRadius'] = CornerRadius(6 if name == 'dark' else 4)
+    _palette(resources, colours, 6 if name == 'dark' else 4)
     for key, role in ((SystemColors.WindowBrushKey, 'Surface'),
                       (SystemColors.WindowTextBrushKey, 'Foreground'),
                       (SystemColors.ControlBrushKey, 'Background'),
@@ -255,10 +255,18 @@ def apply(surface, theme=None):
         surface.SetResourceReference(Control.ForegroundProperty, 'LowLife.Foreground')
         surface.FontFamily = FontFamily('Segoe UI')
     state['name'] = name
-    if surface.Resources.Contains(_LAYOUT_KEY):
-        surface.Resources[_LAYOUT_KEY](name)
     _decorate(surface, resources)
     return surface
+
+
+def commit_grid(grid):
+    """Commit the active WPF cell as well as its containing row."""
+    from System.Windows.Controls import DataGridEditingUnit
+    from lowlife.i18n import tr
+    if not grid.CommitEdit(DataGridEditingUnit.Cell, True):
+        raise ValueError(tr(u'Завершите редактирование ячейки.', u'Finish editing the cell.'))
+    if not grid.CommitEdit(DataGridEditingUnit.Row, True):
+        raise ValueError(tr(u'Завершите редактирование строки.', u'Finish editing the row.'))
 
 
 def set_rows(grid, columns, rows, numeric=(), boolean=()):
@@ -273,203 +281,276 @@ def set_rows(grid, columns, rows, numeric=(), boolean=()):
     for row in rows:
         table.Rows.Add(Array[Object](row))
     grid.ItemsSource = table.DefaultView
+    return table
 
 
-def settings_form(surface, heading, intro, fields, buttons):
-    """Lay out existing controls without duplicating parsing, storage or autocomplete.
+def _palette(resources, colours, radius):
+    from System.Windows import CornerRadius
+    from System.Windows.Media import BrushConverter
+    converter = BrushConverter()
+    for key, value in colours.items():
+        resources['LowLife.' + key] = converter.ConvertFromString(value)
+    resources['LowLife.CornerRadius'] = CornerRadius(radius)
 
-    Theme changes move the same controls in place, preserving unsaved input.
-    """
-    from System.Windows import (Thickness, FontWeights, TextWrapping, Visibility,
-                                GridLength, GridUnitType, HorizontalAlignment)
+
+def command_page(skin):
+    """Build the same local XAML and wordmark for commands and settings."""
+    from System.Windows import Visibility
+    from System.Windows.Markup import XamlReader
+    from lowlife import wordmark_wpf, xaml_i18n
+    source = xaml_i18n.load(os.path.join(os.path.dirname(__file__), 'xaml', 'command_pane.xaml'))
+    for key, value in PALETTES[skin].items():
+        source = source.replace('@' + key + '@', value)
+    page = XamlReader.Parse(source)
+    try:
+        page.FindName('brand').Source = wordmark_wpf.build_image()
+    except Exception:
+        page.FindName('brand').Visibility = Visibility.Collapsed
+    return page
+
+
+def settings_window(surface, heading, body, buttons, intro=None, scroll=True,
+                    action_count=2):
+    """Frame existing WPF controls. Leave grids with their own viewport bounded."""
+    import clr
+    from System.Windows import (Thickness, FontWeights, TextWrapping, CornerRadius,
+                                SystemParameters, VerticalAlignment, HorizontalAlignment)
     from System.Windows.Controls import (
-        Border, DockPanel, Dock, Grid, ColumnDefinition, RowDefinition, StackPanel,
-        TextBlock, Button, ScrollViewer, ScrollBarVisibility,
+        Border, DockPanel, Dock, StackPanel, Orientation, WrapPanel, Button,
+        TextBlock, ScrollViewer, ScrollBarVisibility, Expander, TextBox, ComboBox,
+        ComboBoxItem, CheckBox, RadioButton, DataGrid, TabItem, TabControl,
     )
-    from System.Windows.Media import Brushes
-    from lowlife.i18n import tr
+    from System.Windows.Controls.Primitives import DataGridColumnHeader
+    from System.Windows.Markup import XamlReader
+    from System.Windows.Media import FontFamily
+
+    area = SystemParameters.WorkArea
+    surface.MinWidth = min(area.Width, max(surface.MinWidth, 540))
+    surface.MinHeight = min(area.Height, max(surface.MinHeight, 360))
+    surface.Width = min(area.Width, max(surface.Width, 820))
+    surface.MaxHeight = min(surface.MaxHeight, area.Height)
+    surface.FontFamily = FontFamily('Segoe UI')
+    surface.FontSize = 13
+    surface.UseLayoutRounding = True
+    skin = current_theme()
+    page = command_page(skin)
     outer = DockPanel()
-    outer.SetResourceReference(DockPanel.BackgroundProperty, 'LowLife.Background')
-    header = Border()
-    header.Padding = Thickness(24, 20, 24, 16)
-    header.SetResourceReference(Border.BackgroundProperty, 'LowLife.Chrome')
-    header_stack = StackPanel()
-    title = TextBlock()
-    title.Text, title.FontSize = heading, 22
+    resources = outer.Resources
+    _palette(resources, PALETTES[skin], 7)
+    # Scope styles to this new settings tree before it enters the window.
+    # No host resources, live template replacement or ThemeChanged callbacks.
+    with io.open(RESOURCE_PATH, encoding='utf-8') as stream:
+        styles = XamlReader.Parse(stream.read())
+    for kind in (TextBox, ComboBox, ComboBoxItem, CheckBox, RadioButton,
+                 DataGrid, DataGridColumnHeader, TabItem, TabControl):
+        key = clr.GetClrType(kind)
+        resources[key] = styles[key]
+    resources['Command'] = page.Resources['Command']
+    resources[clr.GetClrType(Button)] = resources['Command']
+    resources[clr.GetClrType(Expander)] = page.Resources['Section']
+    outer.Background = page.Background
+    surface.Background = page.Background
+    surface.Foreground = page.Foreground
+    banner = page.FindName('banner')
+    title = page.FindName('count')
+    title.Text = heading
+    title.FontSize = 14
     title.TextWrapping = TextWrapping.Wrap
-    header_stack.Children.Add(title)
-    subtitle = TextBlock()
-    subtitle.Text, subtitle.FontSize = intro, 12
-    subtitle.TextWrapping = TextWrapping.Wrap
-    subtitle.Margin = Thickness(0, 6, 0, 0)
-    subtitle.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
-    header_stack.Children.Add(subtitle)
-    header.Child = header_stack
-    DockPanel.SetDock(header, Dock.Top)
-    outer.Children.Add(header)
+    title.MaxWidth = surface.MinWidth - 160
+    page.Content.Children.Remove(banner)
+    outer.Children.Add(banner)
 
     footer = Border()
-    footer.Padding = Thickness(24, 12, 24, 16)
+    footer.BorderBrush = resources['LowLife.Border']
+    footer.Background = resources['LowLife.Chrome']
     footer.BorderThickness = Thickness(0, 1, 0, 0)
-    footer.SetResourceReference(Border.BorderBrushProperty, 'LowLife.Border')
-    # Keep utility actions on the left and completion actions on the right.
-    # The settings builders add transfer/reset buttons before Cancel/Save.
-    action_bar = DockPanel()
-    action_bar.LastChildFill = False
-    left_actions = StackPanel()
-    left_actions.Orientation = buttons.Orientation
-    right_actions = StackPanel()
-    right_actions.Orientation = buttons.Orientation
-    children = [buttons.Children[index] for index in range(buttons.Children.Count)]
-    for child in children:
-        buttons.Children.Remove(child)
-    for index, child in enumerate(children):
-        if index >= max(0, len(children) - 2):
-            right_actions.Children.Add(child)
+    footer.Padding = Thickness(16, 8, 16, 8)
+    bar = DockPanel()
+    actions = StackPanel()
+    actions.Orientation = Orientation.Horizontal
+    actions.VerticalAlignment = VerticalAlignment.Center
+    DockPanel.SetDock(actions, Dock.Right)
+    bar.Children.Add(actions)
+    utilities = WrapPanel()
+    utilities.VerticalAlignment = VerticalAlignment.Center
+    bar.Children.Add(utilities)
+    # Transfer buttons are prepended by settings_transfer. Preserve their
+    # handlers and let them wrap independently of the completion actions.
+    children = list(buttons.Children)
+    buttons.Children.Clear()
+    for index, button in enumerate(children):
+        button.HorizontalContentAlignment = HorizontalAlignment.Center
+        button.Margin = Thickness(4)
+        button.Padding = Thickness(8, 5, 8, 5)
+        button.MinHeight = 32
+        if index < len(children) - action_count:
+            utilities.Children.Add(button)
         else:
-            left_actions.Children.Add(child)
-    DockPanel.SetDock(left_actions, Dock.Left)
-    DockPanel.SetDock(right_actions, Dock.Right)
-    action_bar.Children.Add(left_actions)
-    action_bar.Children.Add(right_actions)
-    footer.Child = action_bar
+            button.MinWidth = 92
+            actions.Children.Add(button)
+    children[-action_count].IsCancel = True
+    children[-1].Style = styles['LowLife.Button.primary']
+    children[-1].FontWeight = FontWeights.SemiBold
+    footer.Child = bar
     DockPanel.SetDock(footer, Dock.Bottom)
     outer.Children.Add(footer)
 
-    inspector = Border()
-    inspector.Margin = Thickness(24, 0, 24, 16)
-    inspector.Padding = Thickness(14, 10, 12, 10)
-    inspector.BorderThickness = Thickness(2, 0, 0, 0)
-    inspector.SetResourceReference(Border.BorderBrushProperty, 'LowLife.Accent')
-    inspector.SetResourceReference(Border.BackgroundProperty, 'LowLife.Selected')
-    inspector_stack = StackPanel()
-    inspector_title, inspector_text = TextBlock(), TextBlock()
-    inspector_title.FontWeight = FontWeights.SemiBold
-    inspector_text.FontSize = 12
-    inspector_text.TextWrapping = TextWrapping.Wrap
-    inspector_text.Margin = Thickness(0, 6, 0, 0)
-    inspector_text.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
-    inspector_stack.Children.Add(inspector_title)
-    inspector_stack.Children.Add(inspector_text)
-    inspector_scroll = ScrollViewer()
-    inspector_scroll.MaxHeight = 125
-    inspector_scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    inspector_scroll.Content = inspector_stack
-    inspector.Child = inspector_scroll
-    DockPanel.SetDock(inspector, Dock.Bottom)
-    outer.Children.Add(inspector)
-
-    content = Grid()
-    content.ColumnDefinitions.Add(ColumnDefinition())
-    content.ColumnDefinitions.Add(ColumnDefinition())
-    content.ColumnDefinitions[0].Width = GridLength.Auto
-    sidebar = StackPanel()
-    sidebar.Width, sidebar.Margin = 155, Thickness(16, 20, 12, 12)
-    content.Children.Add(sidebar)
-    root = StackPanel()
-    root.Margin = Thickness(24, 8, 24, 20)
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-    Grid.SetColumn(scroll, 1)
-    content.Children.Add(scroll)
-    outer.Children.Add(content)
-    entries, sections = [], []
-
-    def explain(field):
-        inspector_title.Text = field.title()
-        inspector_text.Text = field.help_text()
-
-    for field, control in fields:
-        if field.section and field.label:
-            section = TextBlock()
-            section.Text = tr(field.section)
-            section.FontSize = 12
-            section.FontWeight = FontWeights.SemiBold
-            section.Margin = Thickness(0, 14, 0, 10)
-            section.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
-            root.Children.Add(section)
-            sections.append((section.Text, section))
-        row = Grid()
-        row.Margin = Thickness(0, 6, 0, 14)
-        for _index in range(2):
-            row.ColumnDefinitions.Add(ColumnDefinition())
-        for _index in range(3):
-            definition = RowDefinition()
-            definition.Height = GridLength.Auto
-            row.RowDefinitions.Add(definition)
-        label = TextBlock()
-        label.Text = field.title() + (u' *' if field.required else u'')
-        label.TextWrapping = TextWrapping.Wrap
-        label.FontWeight = FontWeights.SemiBold
-        label.FontSize = 13
-        row.Children.Add(label)
-        control.ToolTip = field.help_text()
-        control.Padding = Thickness(8, 6, 8, 6)
-        row.Children.Add(control)
-        hint = TextBlock()
-        hint.Text = tr(field.hint) if field.hint else u''
-        hint.FontSize = 12
-        hint.TextWrapping = TextWrapping.Wrap
-        hint.Margin = Thickness(0, 7, 0, 0)
-        hint.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
-        # Revit keeps the host resource dictionary when the isolated theme
-        # application is disabled. Keep the hint readable in that mode too.
-        hint.Foreground = Brushes.Gray
-        Grid.SetRow(hint, 2)
-        Grid.SetColumnSpan(hint, 2)
-        row.Children.Add(hint)
-        control.GotKeyboardFocus += lambda sender, args, field=field: explain(field)
-        entries.append((row, label, control, hint))
-        root.Children.Add(row)
-    for caption, target in sections:
-        nav = Button()
-        display_caption = caption
-        for number, mark in enumerate(u"①②③④⑤⑥⑦⑧⑨⑩", 1):
-            display_caption = display_caption.replace(mark, u"{:02d}".format(number))
-        display_caption = display_caption.replace(u"⓪", u"00")
-        nav_text = TextBlock()
-        nav_text.Text = display_caption
-        nav_text.TextWrapping = TextWrapping.Wrap
-        nav.Content = nav_text
-        nav.HorizontalContentAlignment = HorizontalAlignment.Left
-        nav.Padding = Thickness(8, 5, 8, 5)
-        nav.Margin = Thickness(0, 0, 0, 6)
-        nav.FontSize = 12
-        nav.Foreground = Brushes.DimGray
-        nav.Click += lambda sender, args, target=target: target.BringIntoView()
-        sidebar.Children.Add(nav)
-    if fields:
-        explain(fields[0][0])
-
-    def update(name):
-        dark = name == 'dark'
-        sidebar.Visibility = Visibility.Visible if dark and len(sections) > 1 else Visibility.Collapsed
-        # The field hint is the single source of guidance. The focus inspector
-        # duplicated the same text and made the form harder to scan.
-        inspector.Visibility = Visibility.Collapsed
-        for row, label, control, hint in entries:
-            # Keep the same field rhythm in every appearance.  The explanation
-            # stays directly below its input instead of moving to the inspector
-            # or disappearing in the light layout.
-            row.ColumnDefinitions[0].Width = GridLength(1, GridUnitType.Star)
-            row.ColumnDefinitions[1].Width = GridLength(0, GridUnitType.Star)
-            Grid.SetColumnSpan(label, 2)
-            Grid.SetRow(label, 0)
-            Grid.SetColumn(label, 0)
-            Grid.SetRow(control, 1)
-            Grid.SetColumn(control, 0)
-            Grid.SetColumnSpan(control, 2)
-            Grid.SetRow(hint, 2)
-            Grid.SetColumn(hint, 0)
-            Grid.SetColumnSpan(hint, 2)
-            label.Margin = Thickness(0, 0, 12, 7)
-            hint.Visibility = Visibility.Visible if hint.Text else Visibility.Collapsed
-    surface.Resources[_LAYOUT_KEY] = update
-    # Revit currently keeps the host window resources untouched, so apply the
-    # standard layout immediately as well as on a later theme refresh.
-    update('light')
+    content = DockPanel()
+    content.Margin = Thickness(10)
+    if intro:
+        subtitle = TextBlock()
+        subtitle.Text = intro
+        if body.MinWidth > 0:
+            subtitle.MaxWidth = body.MinWidth
+            subtitle.HorizontalAlignment = HorizontalAlignment.Left
+        subtitle.TextWrapping = TextWrapping.Wrap
+        subtitle.Foreground = resources['LowLife.Muted']
+        subtitle.Margin = Thickness(0, 0, 0, 10)
+        DockPanel.SetDock(subtitle, Dock.Top)
+        content.Children.Add(subtitle)
+    _decorate(body, resources, settings=True)
+    card = Border()
+    card.CornerRadius = CornerRadius(7)
+    card.Background = resources['LowLife.Surface']
+    card.BorderBrush = resources['LowLife.Border']
+    card.BorderThickness = Thickness(1)
+    card.Padding = Thickness(12, 6, 12, 12)
+    card.Child = body
+    content.Children.Add(card)
+    if scroll:
+        viewport = ScrollViewer()
+        viewport.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        if body.MinWidth > 0:
+            viewport.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
+        viewport.Content = content
+        if isinstance(body, StackPanel):
+            _settings_search(page, outer, viewport, body)
+        outer.Children.Add(viewport)
+    else:
+        outer.Children.Add(content)
     surface.Content = outer
+
+
+def _settings_search(page, outer, viewport, body):
+    """Filter labelled rows in place, keeping unsaved values and expansion state."""
+    from System.Windows import Thickness, Visibility
+    from System.Windows.Controls import DockPanel, Dock, Expander, StackPanel, TextBlock
+    from lowlife import text_search
+    from lowlife.i18n import tr
+
+    groups = []
+    rows = []
+    for item in body.Children:
+        group = item if isinstance(item, Expander) else None
+        children = group.Content.Children if group else [item]
+        fields = [child for child in children if isinstance(child, StackPanel)
+                  and isinstance(child.Tag, (str, unicode))]
+        if group:
+            count = len(fields) or sum(not isinstance(child, TextBlock) for child in children)
+            group.DataContext = unicode(count)
+            if fields:
+                groups.append((group, fields))
+        for field in fields:
+            rows.append((field, (group.Header + u' ' if group else u'') + field.Tag))
+    if len(rows) < 6:
+        return
+    bar = page.FindName('searchBar')
+    search = page.FindName('search')
+    label = page.FindName('label')
+    clear = page.FindName('clear')
+    label.Text = tr(u'Поиск настроек', u'Search settings')
+    clear.ToolTip = tr(u'Очистить поиск', u'Clear search')
+    clear.Visibility = Visibility.Collapsed
+    clear.Click += lambda s, e: search.Clear()
+    bar.Parent.Children.Remove(bar)
+    bar.Margin = Thickness(10, 10, 10, 0)
+    DockPanel.SetDock(bar, Dock.Top)
+    outer.Children.Add(bar)
+    empty = TextBlock()
+    empty.Text = tr(u'Ничего не найдено', u'No results')
+    empty.Margin = Thickness(0, 8, 0, 8)
+    empty.Visibility = Visibility.Collapsed
+    body.Children.Insert(0, empty)
+    expanded = {}
+
+    def filter_rows(sender, args):
+        query = search.Text.strip()
+        label.Visibility = Visibility.Collapsed if query else Visibility.Visible
+        clear.Visibility = Visibility.Visible if query else Visibility.Collapsed
+        for row, text in rows:
+            row.Visibility = (Visibility.Visible if text_search.matches(text, query)
+                              else Visibility.Collapsed)
+        for group, fields in groups:
+            if query:
+                expanded.setdefault(group, group.IsExpanded)
+                group.IsExpanded = True
+            elif group in expanded:
+                group.IsExpanded = expanded.pop(group)
+            count = sum(row.Visibility == Visibility.Visible for row in fields)
+            group.DataContext = unicode(count)
+            group.Visibility = Visibility.Visible if count else Visibility.Collapsed
+        empty.Visibility = (Visibility.Collapsed if any(
+            row.Visibility == Visibility.Visible for row, text in rows) else Visibility.Visible)
+        viewport.ScrollToTop()
+
+    search.TextChanged += filter_rows
+
+
+def settings_section(parent, caption):
+    """Use the command pane expander, initially open for editing."""
+    from System.Windows import Thickness
+    from System.Windows.Controls import StackPanel, Expander
+    group = Expander()
+    group.Header = caption
+    group.IsExpanded = True
+    panel = StackPanel()
+    panel.Margin = Thickness(9, 0, 9, 8)
+    group.Content = panel
+    parent.Children.Add(group)
+    return panel
+
+
+def settings_field(parent, caption, control, hint=None):
+    """Use one label, editor and optional explanation for simple and custom forms."""
+    from System.Windows import Thickness, FontWeights, TextWrapping
+    from System.Windows.Controls import TextBlock, TextBox, ComboBox, StackPanel
+
+    row = StackPanel()
+    row.Tag = caption + u' ' + (hint or u'')
+    parent.Children.Add(row)
+    label = TextBlock()
+    label.Text = caption
+    label.TextWrapping = TextWrapping.Wrap
+    label.FontWeight = FontWeights.SemiBold
+    label.Margin = Thickness(0, 10, 0, 5)
+    row.Children.Add(label)
+    if isinstance(control, (TextBox, ComboBox)):
+        control.Padding = Thickness(7, 5, 7, 5)
+        control.MinHeight = 30
+    row.Children.Add(control)
+    if hint:
+        note = TextBlock()
+        note.Text = hint
+        note.FontSize = 12
+        note.TextWrapping = TextWrapping.Wrap
+        note.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
+        note.Margin = Thickness(0, 4, 0, 4)
+        row.Children.Add(note)
+
+
+def settings_form(surface, heading, intro, fields, buttons):
+    """Display TextSettings fields with the same layout as custom editors."""
+    from System.Windows.Controls import StackPanel
+    from lowlife.i18n import tr
+
+    root = StackPanel()
+    panel = root
+    for field, control in fields:
+        if field.section:
+            panel = settings_section(root, tr(field.section)) if field.label else root
+        settings_field(panel, field.title() + (u' *' if field.required else u''),
+                       control, tr(field.hint) if field.hint else None)
+    settings_window(surface, heading, root, buttons, intro)
 
 
 def apply_tk(surface, theme=None):

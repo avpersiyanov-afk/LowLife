@@ -136,16 +136,6 @@ def is_equipment(el):
         return False
 
 
-class EquipmentFilter(ISelectionFilter):
-    """Выбор рамкой в режиме «Поставить марки»: только оборудование."""
-
-    def AllowElement(self, elem):
-        return is_equipment(elem)
-
-    def AllowReference(self, reference, position):
-        return True
-
-
 class TagFilter(ISelectionFilter):
     """Выбор рамкой в режиме «Разложить марки»: только марки."""
 
@@ -242,7 +232,7 @@ def include_existing_tags(doc, view, entries):
 
 
 def family_group(el):
-    """(категория, семейство) — строка таблицы «что и какой маркой»."""
+    """(категория, семейство) — группа шахт для маркировки по примеру."""
     fam = u""
     try:
         fam = el.Symbol.FamilyName
@@ -251,17 +241,11 @@ def family_group(el):
     return (el.Category.Name, fam)
 
 
-def elements_for_family_group(doc, view, group):
-    """Все видимые экземпляры семейства ``group`` на ``view``.
-
-    ``group`` использует ту же пару «категория + имя семейства», что и
-    таблица режима «Поставить марки». Это позволяет режиму маркировки по
-    примеру найти на другом плане те же элементы, не завязываясь на имена
-    конкретного проекта.
-    """
+def elements_for_family_group(doc, view, group=None):
+    """Видимое оборудование на виде, при необходимости только одного семейства."""
     result = []
     for element in FilteredElementCollector(doc, view.Id).OfClass(FamilyInstance):
-        if is_equipment(element) and family_group(element) == group:
+        if is_equipment(element) and (group is None or family_group(element) == group):
             result.append(element)
     return result
 

@@ -10,12 +10,11 @@ import uuid
 from lowlife import datum_filter_panel as dock
 from lowlife import favorites, panel_themes as themes, ribbon_catalog, ribbon_search, ui_theme
 from lowlife.i18n import tr
-from lowlife import favorites_core, wordmark_wpf, xaml_i18n
+from lowlife import favorites_core
 from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEvent,
                               ExternalEventRequest, IExternalEventHandler)
 from System.Windows import Thickness, TextWrapping, VerticalAlignment, Visibility
 from System.Windows.Controls import DockPanel, StackPanel, Button, Expander, TextBlock, Image
-from System.Windows.Markup import XamlReader
 from System.Windows.Input import Key, Keyboard, ModifierKeys
 from pyrevit import forms
 
@@ -62,16 +61,9 @@ class Pane(IDockablePaneProvider):
         self.expanded = set()
         self.filtered = False
         self.skin = ui_theme.current_theme()
-        source = xaml_i18n.load(os.path.join(os.path.dirname(__file__), 'xaml', 'command_pane.xaml'))
-        for key, value in ui_theme.PALETTES[self.skin].items():
-            source = source.replace('@' + key + '@', value)
-        self.page = XamlReader.Parse(source)
+        self.page = ui_theme.command_page(self.skin)
         for name in ('label', 'search', 'only_theme', 'scroll', 'groups', 'count', 'clear'):
             setattr(self, name, self.page.FindName(name))
-        try:
-            self.page.FindName('brand').Source = wordmark_wpf.build_image()
-        except Exception:
-            self.page.FindName('brand').Visibility = Visibility.Collapsed
         self.clear.Click += lambda s, e: self.search.Clear()
         self.search.TextChanged += self.render
         self.search.KeyDown += self.on_key

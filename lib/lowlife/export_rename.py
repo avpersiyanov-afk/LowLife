@@ -389,102 +389,46 @@ def configure():
         return
     cfg = load_config()
 
-    watch_explorer = forms.alert(
-        tr(u"Сам замечать завершение экспорта ModPlus (новое окно Проводника "
-        u"с папкой выгрузки / закрытие модального окна экспорта) и сразу "
-        u"предлагать переименование?\n\n"
-        u"Работает всю сессию Revit (startup.py). Сейчас: {}").format(
-            tr(u"да") if cfg["watch_explorer"] else tr(u"нет")),
-        title=tr(u"Переименование выгрузки — настройки"),
-        yes=True, no=True,
-    )
-
-    enabled = forms.alert(
-        tr(u"«Взводить» переименование по клику на кнопку «Экспорт листов» "
-        u"ModPlus (ловится через ComponentManager.ItemExecuted)? Точнее, "
-        u"чем эвристика выше; без него — только новое окно Проводника / "
-        u"закрытие модального окна.\n\n"
-        u"Сейчас: {}").format(tr(u"да") if cfg["enabled"] else tr(u"нет")),
-        title=tr(u"Переименование выгрузки — настройки"),
-        yes=True, no=True,
-    )
-
-    hint = u""
+    yes_no = [(True, tr(u"да")), (False, tr(u"нет"))]
+    choice = settings_core.ChoiceField
+    text = settings_core.TextField
+    hint = tr(u"Части имени кнопки через запятую. Пустое поле отключает запуск по клику.",
+              u"Comma-separated parts of the button name. Leave blank to disable triggering on click.")
     if cfg.get("last_seen_command"):
-        hint = tr(u"\n\nПоследняя пойманная кнопка:\n{}").format(cfg["last_seen_command"])
-    subs = forms.ask_for_string(
-        default=u", ".join(cfg["trigger_substrings"]),
-        prompt=tr(u"Подстроки для опознания кнопки экспорта по её Id/Text/Cookie "
-               u"(через запятую, регистр не важен). Пусто — «взвод» по клику "
-               u"выключен.{}").format(hint),
-        title=tr(u"Кнопка экспорта ModPlus"),
-    )
-    if subs is None:
+        hint += tr(u"\n\nПоследняя пойманная кнопка:\n{}").format(cfg["last_seen_command"])
+    editor = settings_core.TextSettings(
+        SETTINGS_FILE_NAME, tr(u"Переименование выгрузки", u"Rename exported files"),
+        tr(u"Переименование выгрузки — настройки"), u"ModPlus", [
+            choice("watch_explorer", u"ModPlus", tr(u"Отслеживать завершение экспорта",
+                                                    u"Detect when export finishes"), yes_no,
+                   tr(u"Следить за открытием папки выгрузки и закрытием окна экспорта.",
+                      u"Watch for the export folder opening and the export dialog closing.")),
+            choice("enabled", u"", tr(u"Отслеживать нажатие кнопки экспорта",
+                                      u"Watch for export button clicks"), yes_no),
+            text("trigger_substrings", u"", tr(u"Кнопка экспорта ModPlus"), hint),
+            text("from_token", tr(u"Заменять"), tr(u"Что искать в имени файла:")),
+            text("to_token", u"", tr(u"На что заменять (меняются все вхождения):")),
+            text("extensions", tr(u"Файлы"), tr(u"Расширения файлов через запятую (пусто — любые):")),
+            text("export_root", u"", tr(u"Папка выгрузки"),
+                 tr(u"Корневая папка выгрузки ModPlus (та, ВНУТРИ которой ModPlus "
+                    u"создаёт подпапку с датой-временем). Если задать — авто-режим "
+                    u"сам найдёт свежую подпапку и переименует в ней без вопросов. "
+                    u"Пусто — будет спрашивать папку.")),
+            choice("recursive", u"", tr(u"Включать подпапки", u"Include subfolders"), yes_no),
+            choice("notify_nothing", u"", tr(u"Уведомлять, если нечего переименовать",
+                                             u"Notify when there are no files to rename"), yes_no),
+        ], height=720)
+    values = dict(cfg)
+    for key in ("trigger_substrings", "extensions"):
+        values[key] = u", ".join(cfg[key])
+    edited = editor.show_settings_form(values, allow_transfer=False)
+    if edited is None:
         return
-    trigger_substrings = [s.strip() for s in subs.split(u",") if s.strip()]
-
-    frm = forms.ask_for_string(
-        default=cfg["from_token"],
-        prompt=tr(u"Что искать в имени файла:"),
-        title=tr(u"Заменять"),
-    )
-    if frm is None:
-        return
-    to = forms.ask_for_string(
-        default=cfg["to_token"],
-        prompt=tr(u"На что заменять (меняются все вхождения):"),
-        title=tr(u"Заменять"),
-    )
-    if to is None:
-        return
-
-    exts = forms.ask_for_string(
-        default=u", ".join(cfg["extensions"]),
-        prompt=tr(u"Расширения файлов через запятую (пусто — любые):"),
-        title=tr(u"Файлы"),
-    )
-    if exts is None:
-        return
-    extensions = [_norm_ext(e) for e in exts.split(u",") if _norm_ext(e)]
-
-    root = forms.ask_for_string(
-        default=cfg["export_root"],
-        prompt=tr(u"Корневая папка выгрузки ModPlus (та, ВНУТРИ которой ModPlus "
-               u"создаёт подпапку с датой-временем). Если задать — авто-режим "
-               u"сам найдёт свежую подпапку и переименует в ней без вопросов. "
-               u"Пусто — будет спрашивать папку."),
-        title=tr(u"Папка выгрузки"),
-    )
-    if root is None:
-        return
-    root = root.strip()
-
-    recursive = forms.alert(
-        tr(u"Заходить в подпапки выбранной папки?\n\nСейчас: {}").format(
-            tr(u"да") if cfg["recursive"] else tr(u"нет")),
-        title=tr(u"Подпапки"),
-        yes=True, no=True,
-    )
-
-    notify_nothing = forms.alert(
-        tr(u"Показывать окно, когда в выгрузке нет файлов с «{}» "
-        u"(переименовывать нечего)?\n\nСейчас: {}").format(
-            cfg["from_token"], tr(u"да") if cfg["notify_nothing"] else tr(u"нет")),
-        title=tr(u"Пустая выгрузка"),
-        yes=True, no=True,
-    )
-
-    cfg.update({
-        "watch_explorer": bool(watch_explorer),
-        "enabled": bool(enabled),
-        "trigger_substrings": trigger_substrings,
-        "from_token": frm,
-        "to_token": to,
-        "extensions": extensions,
-        "export_root": root,
-        "recursive": bool(recursive),
-        "notify_nothing": bool(notify_nothing),
-    })
+    edited["trigger_substrings"] = [s.strip() for s in edited["trigger_substrings"].split(u",")
+                                    if s.strip()]
+    edited["extensions"] = [_norm_ext(e) for e in edited["extensions"].split(u",") if _norm_ext(e)]
+    edited["export_root"] = edited["export_root"].strip()
+    cfg.update(edited)
     if save_config(cfg):
         forms.alert(
             tr(u"Сохранено.\n\nАвто-режим: {}\nВзвод по клику: {}\nТриггер: {}\n"
@@ -493,10 +437,10 @@ def configure():
             u"клике по кнопке).").format(
                 tr(u"да") if cfg["watch_explorer"] else tr(u"нет"),
                 tr(u"да") if cfg["enabled"] else tr(u"нет"),
-                u", ".join(trigger_substrings) or u"—",
+                u", ".join(cfg["trigger_substrings"]) or u"—",
                 cfg["from_token"], cfg["to_token"],
-                u", ".join(extensions) or tr(u"любые"),
-                root or tr(u"— (спрашивать)"),
+                u", ".join(cfg["extensions"]) or tr(u"любые"),
+                cfg["export_root"] or tr(u"— (спрашивать)"),
                 tr(u"да") if cfg["recursive"] else tr(u"нет")),
             title=tr(u"Переименование выгрузки — настройки"),
         )

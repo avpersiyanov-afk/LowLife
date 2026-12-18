@@ -633,13 +633,11 @@ class TextSettings(object):
 
         from System.Windows import (
             Window, WindowStartupLocation, Thickness,
-            FontWeights, HorizontalAlignment, TextWrapping
+            FontWeights
         )
         from System.Windows.Controls import (
-            StackPanel, TextBlock, TextBox, Button, Orientation, DockPanel, Dock,
-            ScrollViewer, ScrollBarVisibility, ComboBox, WrapPanel
+            StackPanel, TextBox, Button, ComboBox
         )
-        from System.Windows.Media import Brushes
 
         from pyrevit import forms
 
@@ -681,11 +679,7 @@ class TextSettings(object):
             values=values,
         )
 
-        buttons = WrapPanel()
-        buttons.Orientation = Orientation.Horizontal
-        buttons.HorizontalAlignment = HorizontalAlignment.Right
-        buttons.Margin = Thickness(16, 8, 16, 12)
-        DockPanel.SetDock(buttons, Dock.Bottom)
+        buttons = StackPanel()
 
         cancel_btn = Button()
         cancel_btn.Content = tr(u"Отмена")

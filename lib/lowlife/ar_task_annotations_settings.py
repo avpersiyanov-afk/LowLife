@@ -6,20 +6,11 @@ except NameError:
     unicode = str
 
 from lowlife import settings_core, equipment_tags_settings
-from lowlife.cloud_io import dumps_ascii
+from lowlife.equipment_tags_core import type_key
 from lowlife.i18n import N_, tr
 
 FILE_NAME = 'LowLifeARTaskAnnotations_settings.json'
 STORE = settings_core.JsonStore(FILE_NAME)
-
-
-def type_key(symbol):
-    """Имена вместо ElementId: настройка переносится между проектами."""
-    from lowlife.equipment_tags import id_int, _safe_name
-    # Revit 2024+ возвращает System.Int64: IronPython JSON не считает его
-    # обычным числом. Нормализуем и используем общий безопасный ASCII JSON.
-    return 'text:' + dumps_ascii([int(id_int(symbol.Category.Id)),
-                                 unicode(symbol.FamilyName), unicode(_safe_name(symbol))])
 
 
 def text_for(symbol, settings):

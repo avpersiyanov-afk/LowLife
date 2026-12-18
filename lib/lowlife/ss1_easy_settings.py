@@ -436,8 +436,8 @@ def show_settings_window(doc):
         TextWrapping, SizeToContent
     )
     from System.Windows.Controls import (
-        StackPanel, TextBlock, TextBox, Button, ComboBox, Orientation, ScrollViewer,
-        ScrollBarVisibility, DockPanel, Dock
+        StackPanel, TextBlock, TextBox, Button, ComboBox,
+        DockPanel, Dock
     )
     from System.Windows.Media import Brushes
 
@@ -465,11 +465,6 @@ def show_settings_window(doc):
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
     root = StackPanel()
-    root.Margin = Thickness(16)
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-    win.Content = scroll
 
     def add_text(text, bold=False, size=None, gray=False, top=0, bottom=0):
         block = TextBlock()
@@ -543,7 +538,7 @@ def show_settings_window(doc):
         elif len(items) == 1:
             combo.SelectedIndex = 0
 
-    add_text(tr(u"СС1-8Mile: что и куда ставить"), bold=True, size=16, bottom=4)
+    heading = tr(u"СС1-8Mile: что и куда ставить")
     add_text(tr(u"Списки — семейства, загруженные в проект. При запуске все экземпляры "
              u"выбранных типов кросса и подвода на отмеченных уровнях удаляются и "
              u"ставятся заново."), gray=True, bottom=4)
@@ -620,10 +615,6 @@ def show_settings_window(doc):
     other_btn.Click += on_other
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(0, 16, 0, 0)
-    root.Children.Add(buttons)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -665,5 +656,6 @@ def show_settings_window(doc):
     ok_btn.Click += on_ok
     cancel_btn.Click += on_cancel
 
+    ui_theme.settings_window(win, heading, root, buttons)
     ui_theme.apply(win).ShowDialog()
     return result["saved"]

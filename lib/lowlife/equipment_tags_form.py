@@ -3,13 +3,9 @@
 Таблица «что маркировать и какой маркой» для режима «Поставить марки»
 кнопки «Марки оборудования» (Tools.panel/TagEquipment).
 
-Строка на каждое семейство среди выбранного оборудования без марки на
-виде: категория, семейство, сколько элементов без марки и выпадающий
-список типов марок, подходящих категории («— не маркировать —» первым).
-Выбор запоминается по имени семейства между запусками
-(%APPDATA%\\pyRevit\\LowLifeEquipmentTags_types.json). Сверху —
-«Всем — не маркировать» / «Всем — как в прошлый раз», чтобы быстро
-оставить одну-две строки.
+Сначала выбираются типоразмеры без марки на виде, затем для каждого
+задаётся марка подходящей категории. Прежний выбор по семейству служит
+начальным значением, пока нет настройки для конкретного типа.
 
 Показ — своё окно WPF (а не forms.SelectFromList): нужна таблица с выбором
 значения в каждой строке (тот же приём, что skud_door_rooms_form.py).
@@ -37,50 +33,95 @@ from System.Windows.Controls import (
 )
 from System.Windows.Media import Brushes
 
-from lowlife import settings_core
+from lowlife import settings_core, equipment_tags
+from lowlife.equipment_tags_core import group_by_type
 
 SKIP = N_(u"— не маркировать —")
 
 _STORE = settings_core.JsonStore("LowLifeEquipmentTags_types.json", u"марок оборудования")
 
-_COLUMNS = [(N_(u"Категория"), 190), (N_(u"Семейство"), None), (N_(u"Без марки"), 80),
+_COLUMNS = [(N_(u"Категория"), 190), (N_(u"Семейство"), None), (N_(u"Типоразмер"), None), (N_(u"Без марки"), 80),
             (N_(u"Марка"), 300)]
 
 
 class TagGroup(object):
-    """
-    Строка таблицы. category/family — подписи; count — элементов без
-    марки; options — [(подпись типа марки, ElementId)], первым — тип «по
-    умолчанию» для категории; default — подпись, выбранная изначально
-    (None — «не маркировать»).
-    """
+    """Пункт списка типов и строка таблицы назначения марок."""
 
-    def __init__(self, key, category, family, count, options, default=None):
+    def __init__(self, key, element, count):
         self.key = key
-        self.category = category
-        self.family = family
+        self.category, self.family = equipment_tags.family_group(element)
+        self.type_name = equipment_tags._safe_name(element.Symbol)
         self.count = count
-        self.options = options
-        self.default = default
+        self.name = u"{} | {} | {} ({})".format(
+            self.category, self.family, self.type_name, count)
+        self.options = []
+        self.default = None
 
 
 def load_saved():
-    """{семейство: подпись типа марки или "" («не маркировать»)}."""
-    data = _STORE.read().get("by_family")
-    return data if isinstance(data, dict) else {}
+    data = _STORE.read()
+    return tuple(data[k] if isinstance(data.get(k), dict) else {}
+                 for k in ("by_type", "by_family"))
 
 
 def save_choice(groups, chosen):
-    """chosen — {key: ElementId или None}; запоминает выбор по семействам."""
-    data = load_saved()
+    """Сохраняем только строки, показанные на втором шаге."""
+    data, _families = load_saved()
     for g in groups:
         type_id = chosen.get(g.key)
         label = u""
         for name, tid in g.options:
             if type_id is not None and tid == type_id:
                 label = name
-        data[g.family] = label
-    _STORE.update({"by_family": data})
+        data[g.key] = label
+    _STORE.update({"by_type": data})
+
+
+def choose_tag_entries(doc, view, elements):
+    from pyrevit import forms
+    from lowlife import select_list
+    tagged = equipment_tags.tags_by_element(doc, view)
+    untagged = [el for el in elements if equipment_tags.equipment_key(el) not in tagged]
+    skipped = len(elements) - len(untagged)
+    if not untagged:
+        return []  # Новых нет: уже стоящие марки всё равно участвуют в раскладке.
+
+    by_group = group_by_type(untagged)
+    groups = [TagGroup(key, els[0], len(els)) for key, els in by_group.items()]
+    selected = select_list.SelectFromList.show(
+        sorted(groups, key=lambda group: group.name),
+        title=tr(u"Шаг 1 из 2. Выберите типоразмеры оборудования",
+                 u"Step 1 of 2. Select equipment types"),
+        button_name=tr(u"Далее", u"Next"), multiselect=True, name_attr="name", width=900)
+    if not selected:
+        forms.alert(tr(u"Отменено."), exitscript=True)
+
+    saved, families = load_saved()
+    options_by_cat = {}
+    for group in selected:
+        cat = by_group[group.key][0].Category
+        cat_key = equipment_tags.id_int(cat.Id)
+        if cat_key not in options_by_cat:
+            types = equipment_tags.tag_types_for_category(doc, cat)
+            default_id = equipment_tags.default_tag_type_id(doc, cat)
+            types.sort(key=lambda s: default_id is None or s.Id != default_id)
+            options_by_cat[cat_key] = [(equipment_tags.tag_type_label(s), s.Id) for s in types]
+        group.options = options_by_cat[cat_key]
+        fallback = group.options[0][0] if group.options else None
+        group.default = saved.get(group.key, families.get(group.family, fallback)) or None
+
+    chosen = show_groups(selected, skipped)
+    if chosen is None:
+        forms.alert(tr(u"Отменено."), exitscript=True)
+    save_choice(selected, chosen)
+    if not chosen:
+        forms.alert(tr(u"Ничего не выбрано для маркировки."), exitscript=True)
+
+    entries = []
+    for key, type_id in chosen.items():
+        for el in by_group[key]:
+            entries.append((el, None, type_id))
+    return entries
 
 
 def _make_grid():
@@ -117,8 +158,8 @@ def show_groups(groups, skipped_tagged=0):
     result = {"value": None}
 
     win = Window()
-    win.Title = tr(u"Марки оборудования — что маркировать")
-    win.Width = 960
+    win.Title = tr(u"Шаг 2 из 2. Назначьте марки", u"Step 2 of 2. Assign tags")
+    win.Width = 1150
     win.Height = 560
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
@@ -136,11 +177,12 @@ def show_groups(groups, skipped_tagged=0):
     header.Children.Add(title)
 
     hint = TextBlock()
-    hint.Text = (
-        tr(u"Для каждого семейства выберите тип марки или «не маркировать». "
-        u"Выбор запоминается по семейству. Новые и уже стоящие марки оборудования "
-        u"на текущем виде раскладываются совместно. Закреплённые марки не двигаются.")
-    )
+    hint.Text = tr(
+        u"Для каждого типоразмера выберите марку или «не маркировать». "
+        u"Выбор запоминается. Новые и существующие марки раскладываются вместе. "
+        u"Закреплённые марки остаются на месте.",
+        u"Choose a tag for each equipment type or skip it. Choices are remembered. "
+        u"New and existing tags are arranged together. Pinned tags stay in place.")
     if skipped_tagged:
         hint.Text += tr(u" Уже с маркой на этом виде (без создания дублей): {}.").format(skipped_tagged)
     hint.FontSize = 11
@@ -176,7 +218,7 @@ def show_groups(groups, skipped_tagged=0):
 
     for group in groups:
         row = _make_grid()
-        for index, text in enumerate([group.category, group.family, unicode(group.count)]):
+        for index, text in enumerate([group.category, group.family, group.type_name, unicode(group.count)]):
             cell = TextBlock()
             cell.Text = text or u""
             cell.TextWrapping = TextWrapping.Wrap
@@ -190,7 +232,7 @@ def show_groups(groups, skipped_tagged=0):
         if not group.options:
             combo.IsEnabled = False
             combo.ToolTip = tr(u"Для этой категории не загружено ни одной марки")
-        _place(row, combo, 3)
+        _place(row, combo, 4)
         body.Children.Add(row)
         rows.append((group, combo, names))
 

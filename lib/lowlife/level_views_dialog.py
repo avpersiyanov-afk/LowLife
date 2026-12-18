@@ -136,16 +136,10 @@ def show(doc, templates, levels, settings, level_template, store):
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
     outer = DockPanel()
-    outer.Margin = Thickness(16, 12, 16, 12)
 
     # --- шапка: маска -------------------------------------------------------------
     header = StackPanel()
     DockPanel.SetDock(header, Dock.Top)
-    title = TextBlock()
-    title.Text = tr(TITLE)
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    header.Children.Add(title)
     _hint(header, tr(u"Для каждого отмеченного шаблона вида создаётся план на каждом уровне "
                   u"модели (уровней: {}) с этим шаблоном. Вид с таким же именем на том же "
                   u"уровне не создаётся заново — ему назначается шаблон.").format(len(levels)))
@@ -195,10 +189,6 @@ def show(doc, templates, levels, settings, level_template, store):
                   u"Планы потолков и виды, чей диапазон задаёт шаблон, не меняются."))
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(0, 12, 0, 0)
-    bottom.Children.Add(buttons)
     outer.Children.Add(bottom)
 
     # --- середина: шаблоны ---------------------------------------------------------
@@ -391,7 +381,7 @@ def show(doc, templates, levels, settings, level_template, store):
         buttons, read_for_export, store.write_all, tr(u"видов по уровням"), on_imported)
 
     update_preview()
-    win.Content = outer
+    ui_theme.settings_window(win, win.Title, outer, buttons, scroll=False, action_count=3)
     ui_theme.apply(win).ShowDialog()
     return result["value"]
 
