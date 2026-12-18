@@ -161,6 +161,15 @@ def main():
         from revit_scenario import exercise,verify
         evidence=exercise(project,plan,view,tx,log,export_view)
         path=save_new(project,'LowLife-Lab.rvt')
+        cfg=dict(document=project.ProjectInformation.UniqueId,scope_token=adapter.profile_token(project))
+        if not adapter.matches_document(project,cfg):
+            raise RuntimeError('Profile rejected original')
+        save_new(project,'LowLife-Clone.rvt')
+        if project.ProjectInformation.UniqueId!=cfg['document']:
+            raise RuntimeError('Clone did not preserve project information identifier')
+        if adapter.matches_document(project,cfg):
+            raise RuntimeError('Clone inherited connection')
+        log('SaveAs kept project UID and isolated profile')
     finally:
         guard(project)
         project.Close(False)
@@ -169,6 +178,9 @@ def main():
     created.append(reopened)
     try:
         guard(reopened)
+        if not adapter.matches_document(reopened,cfg):
+            raise RuntimeError('Profile lost on reopen')
+        log('Original profile recognized on reopen')
         verify(reopened,evidence,log)
         views=dict(SKUD=evidence['view'],Plan=evidence['plan'])
         for key,data in evidence['others'].items():

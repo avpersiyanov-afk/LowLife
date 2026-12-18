@@ -16,6 +16,12 @@ STATUS = JsonStore('LowLifeEngineeringStatus.json', share=False)
 
 
 def configure(doc):
+    token=adapter.profile_token(doc)
+    if not token:
+        from pyrevit import forms
+        forms.alert(tr(u"Для привязки откройте сохранённый проект без отсоединения.",
+                       u"Open a saved project without detaching to configure a connection."))
+        return
     group = tr(u"Подключение", u"Connection")
     label = tr(u"Инженерная база", u"Engineering database")
     fields = [TextField('url', group, 'URL', default='http://127.0.0.1:8765'),
@@ -37,7 +43,7 @@ def configure(doc):
     dialog.store=adapter.profile_store(doc)
     values=dialog.get_settings_interactive()
     if values and doc and not doc.IsFamilyDocument:
-        dialog.store.update(dict(document=unicode(doc.ProjectInformation.UniqueId)))
+        dialog.store.update(dict(document=unicode(doc.ProjectInformation.UniqueId),scope_token=token))
     return values
 
 
@@ -61,7 +67,7 @@ def background(cfg, payload=None):
 
 def on_open(doc):
     cfg=adapter.connection(doc)
-    if cfg.get('auto_sync')=='on' and cfg.get('document')==unicode(doc.ProjectInformation.UniqueId):
+    if cfg.get('auto_sync')=='on' and adapter.matches_document(doc,cfg):
         background(cfg)
 
 
@@ -102,7 +108,7 @@ def run(doc, action, settings=False):
         if url.startswith('https://') or url=='http://127.0.0.1:8765':
             webbrowser.open(url)
         return
-    bound=cfg.get('project') and cfg.get('document')==unicode(doc.ProjectInformation.UniqueId)
+    bound=cfg.get('project') and adapter.matches_document(doc,cfg)
     if action=='CheckEngineering':
         action_type=check_action()
         if not action_type:
