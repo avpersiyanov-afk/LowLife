@@ -619,3 +619,59 @@ def test_project_override_guard_and_conflict():
     )
     with pytest.raises(ValueError):
         catalog.overrides("profile", "CheckLOI", {"project": "p"})
+
+def test_audit_solution_release(service):
+    c, _ = service
+    publish(c)
+    edition = rows(c, "solution_versions")[0]
+    template = rows(c, "solution_templates")[0]
+    component = rows(c, "solution_components")[0]
+    url = P + "agent/audit_solution"
+    body = dict(edition=edition["id"], system=template["system"], inventory={})
+    assert c.post(url, json=body).json()["missing"] == 1
+    body["inventory"] = {"one": component["product"], "other": "unknown"}
+    report = c.post(url, json=body).json()
+    assert report["missing"] == 0
+    assert report["unresolved"] == ["other"]
+    assert report["parts"][0]["instances"] == ["one"]
+    assert report["parts"][0]["path"] == [edition["code"]]
+    for override in (dict(system="wrong"), dict(inventory={"bad": []}), dict(edition="bad")):
+        assert c.post(url, json=dict(body, **override)).status_code == 422
+
+
+def test_audit_solution_shared_variants():
+    from lowlife.engineering_core import Catalog
+
+    records = {}
+    def add(uid, entity, **kw):
+        records[uid] = dict(id=uid, entity=entity, active=True, status="approved", **kw)
+
+    add("s", "solution_templates", system="access")
+    add("v", "solution_versions", solution="s")
+    add("sub", "solution_versions", solution="s")
+    add("nested", "solution_components", edition="v", nested="sub", quantity=1, kind="required")
+    for p in "abcd":
+        add(p, "equipment", role="reader")
+    for part, options in [("A", "ab"), ("B", "ac"), ("C", "ac")]:
+        add(part, "solution_components", edition="sub", quantity=1, kind="required", role="reader")
+        for p in options:
+            add(part+p, "solution_variants", component=part, product=p)
+    add("optional", "solution_components", edition="v", quantity=1, kind="optional", product="a")
+    check = Catalog(records).audit_solution
+    facts = dict(system="access")
+    report = check("v", facts, {i:i for i in "abcd"})
+    assert report["unused"] == ["d"] and not report["missing"]
+    assigned = {p["component"]:p["instances"] for p in report["parts"]}
+    assert assigned["A"] == ["b"] and not assigned["optional"]
+    assert sorted(assigned["B"] + assigned["C"]) == ["a", "c"]
+    records["nested"]["quantity"] = 2
+    assert check("v", facts, {"i":"a"})["missing"] == 5
+
+
+@pytest.mark.parametrize("quantity,kind", [(0, "required"), (-1, "optional"), (1, "typo")])
+def test_solution_invalid_components(service, quantity, kind):
+    c, _ = service
+    data = dict(code="invalid", name="Invalid", quantity=quantity, kind=kind,
+                edition=rows(c, "solution_versions")[0]["id"], product=rows(c, "equipment")[0]["id"])
+    response = c.post(P + "changes", json=[dict(entity="solution_components", data=data)])
+    assert response.status_code == 422

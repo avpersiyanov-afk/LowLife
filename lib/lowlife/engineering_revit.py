@@ -92,6 +92,26 @@ class Context(object):
         facts.update(extra)
         return self.catalog.schematic(facts, mode)
 
+    def audit_selection(self, doc, edition, elements):
+        """Keep local IDs for the report. Never send selected model data to the server."""
+        inventory = {}
+        resolved = {}
+        for element in elements:
+            if not element.Document.Equals(doc) or element.ViewSpecific or not getattr(element,'Symbol',None):
+                raise ValueError('select model instances only')
+            symbol = element.Symbol
+            if symbol.UniqueId not in resolved:
+                ids = self.identify(describe_type(symbol))
+                products = []
+                if len(ids) == 1:
+                    facts = dict(self.facts, model_type=ids[0])
+                    products = self.catalog.products(ids[0], facts)
+                resolved[symbol.UniqueId] = products[0] if len(products) == 1 else None
+            inventory[unicode(id_value(element.Id))] = resolved[symbol.UniqueId]
+        if not inventory:
+            raise ValueError('empty selection')
+        return self.catalog.audit_solution(edition, self.facts, inventory)
+
     def loaded(self, doc):
         from lowlife.scs_settings import list_symbols_by_categories
         found = defaultdict(list)

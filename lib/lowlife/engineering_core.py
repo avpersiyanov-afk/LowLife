@@ -162,6 +162,13 @@ def resolve(rows, facts, mode='build'):
                 overridden=sorted(hidden), reason='scope > priority' if mode=='build' else 'all allowed')
 
 
+def validate_component(row):
+    if row['quantity'] < 1:
+        raise ValueError('quantity')
+    if row['kind'] not in ('required', 'optional', 'alternative'):
+        raise ValueError('component kind')
+
+
 class Catalog(object):
     def __init__(self, rows):
         self.rows=rows
@@ -242,6 +249,7 @@ class Catalog(object):
             if row['active']:
                 alternatives[row['component']].append(row['product'])
         result=[]
+        visited_count=0
         stack=[(edition,1,(),False)]
         while stack:
             uid,n,path,optional=stack.pop()
@@ -250,6 +258,10 @@ class Catalog(object):
             if not all(constraints[uid]):
                 raise ValueError('inapplicable edition '+uid)
             for x in groups[uid]:
+                visited_count+=1
+                if visited_count>10000:
+                    raise ValueError('too many components')
+                validate_component(x)
                 quantity=n*x['quantity']
                 extra=optional or x['kind']!='required'
                 if x.get('nested'):
@@ -261,6 +273,82 @@ class Catalog(object):
                 if len(result)+len(stack)>10000:
                     raise ValueError('too many components')
         return result
+
+    def audit_solution(self, edition, facts, inventory):
+        """Allocate each instance at most once, even across nested and overlapping roles."""
+        from collections import deque
+        version = self.rows.get(edition, {})
+        template = self.rows.get(version.get('solution'), {})
+        for row, kind in ((version,'solution_versions'), (template,'solution_templates')):
+            if row.get('entity') != kind or row.get('status') != 'approved' or not row.get('active'):
+                raise ValueError('inactive solution')
+        if not facts.get('system') or template.get('system') != facts['system']:
+            raise ValueError('solution system')
+        parts = self.components(edition, facts)
+        if not parts:
+            raise ValueError('empty solution')
+        stock = defaultdict(list)
+        unresolved = []
+        for uid, product in sorted(inventory.items()):
+            item = self.rows.get(product, {})
+            if item.get('entity') == 'equipment' and item.get('active') and item.get('status') == 'approved':
+                stock[product].append(uid)
+            else:
+                unresolved.append(uid)
+        if len(parts) * len(stock) > 1000000:
+            raise ValueError('too many product combinations')
+        choices = {}
+        allocated = defaultdict(dict)
+        holders = defaultdict(set)
+        for i, part in enumerate(parts):
+            allowed = set(part['variants'])
+            if part['product']:
+                allowed.add(part['product'])
+            choices[i] = sorted(p for p in stock if
+                (not allowed or p in allowed) and
+                (not part['role'] or self.rows[p]['role'] == part['role']))
+
+        # An augmenting path can free a scarce product for a more constrained position.
+        def take(start):
+            pending = deque([start])
+            parent = {start: None}
+            visited = set()
+            while pending:
+                i = pending.popleft()
+                for product in choices[i]:
+                    if product in visited:
+                        continue
+                    visited.add(product)
+                    if stock[product]:
+                        instance = stock[product].pop()
+                        while True:
+                            allocated[i].setdefault(product, []).append(instance)
+                            holders[product].add(i)
+                            if i == start:
+                                return True
+                            prev, product = parent[i]
+                            instance = allocated[i][product].pop()
+                            if not allocated[i][product]:
+                                holders[product].remove(i)
+                            i = prev
+                    for j in sorted(holders[product]):
+                        if j not in parent:
+                            parent[j] = (i, product)
+                            pending.append(j)
+            return False
+
+        order = sorted(choices, key=lambda i: (parts[i]['optional'],len(choices[i]),parts[i]['component']))
+        for i in order:
+            left = parts[i]['quantity']
+            while left > 0 and take(i):
+                left -= 1
+        missing = 0
+        for i, part in enumerate(parts):
+            part['instances'] = sorted(uid for ids in allocated[i].values() for uid in ids)
+            part['missing'] = 0 if part['optional'] else part['quantity'] - len(part['instances'])
+            missing += part['missing']
+        return dict(parts=parts, missing=missing, unresolved=unresolved,
+                    unused=sorted(uid for ids in stock.values() for uid in ids))
 
     def overrides(self,profile_code,tool,facts):
         profiles=set(x['id'] for x in self.by_kind['project_profiles'] if x['active'] and

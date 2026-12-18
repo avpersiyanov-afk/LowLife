@@ -76,10 +76,11 @@ def check_action():
     audit=tr(u"Проверить модель",u"Check model")
     write=tr(u"Передать параметры выбранным узлам",u"Transfer to selected nodes")
     labels=tr(u"Сверить текст выбранных марок",u"Check selected tag labels")
-    action_type=CommandSwitchWindow.show([audit,labels,write],message=tr(
+    kit=tr(u"Проверить комплектность решения",u"Check solution completeness")
+    action_type=CommandSwitchWindow.show([audit,labels,kit,write],message=tr(
         u"Проверка не изменяет модель. Передача требует подтверждения.",
         u"Checking is read-only. Transfer requires confirmation."))
-    return {audit:'audit',labels:'labels',write:'write'}.get(action_type)
+    return {audit:'audit',labels:'labels',kit:'kit',write:'write'}.get(action_type)
 
 
 def select_label_field(doc,cfg,data,tool):
@@ -170,6 +171,9 @@ def run(doc, action, settings=False):
         forms.alert(tr(u"Сначала обновите базу",u"Sync the database first"))
         return
     if action=='CheckEngineering':
+        if action_type=='kit':
+            check_solution(doc,cfg,data)
+            return
         if action_type=='write':
             transfer_selected(doc,cfg,data)
             return
@@ -274,3 +278,49 @@ def transfer_selected(doc,cfg,data):
         forms.alert(tr(u"Передача отменена. {}",u"Transfer cancelled. {}").format(exc))
         return
     forms.alert(tr(u"Записано значений — {}",u"Values written — {}").format(count))
+
+
+
+def check_solution(doc,cfg,data):
+    from pyrevit import forms, revit, script
+    from lowlife.select_list import SelectFromList
+    ctx=adapter.Context(cfg,data,'compare','scan')
+    selected=list(revit.get_selection().elements)
+    if not selected:
+        forms.alert(tr(u"Выберите приборы одного комплекта.",u"Select devices for one solution."))
+        return
+    options={}
+    for version in ctx.catalog.by_kind['solution_versions']:
+        template=ctx.rows[version['solution']]
+        if (version['active'] and template['active'] and template['status']=='approved'
+                and template['system']==ctx.facts['system']):
+            label=u"{} · {} · v{} · {}".format(template['code'],template['name'],
+                                               version['revision'],version['code'])
+            options[label]=version['id']
+    if not options:
+        forms.alert(tr(u"В выпуске нет решений выбранной системы.",u"No solutions for this system in the release."))
+        return
+    choice=SelectFromList.show(sorted(options),multiselect=False,
+                               title=tr(u"Редакция решения",u"Solution revision"))
+    if not choice:
+        return
+    try:
+        report=ctx.audit_selection(doc,options[choice],selected)
+    except ValueError as exc:
+        forms.alert(tr(u"Проверка комплекта не выполнена. {}",u"Solution check failed. {}").format(exc))
+        return
+    rows=[]
+    for part in report['parts']:
+        path=u' / '.join(ctx.rows[x]['code'] for x in part['editions'])
+        rows.append([path,ctx.rows[part['component']]['name'],
+                     tr(u"Доп.",u"Optional") if part['optional'] else part['quantity'],
+                     len(part['instances']),part['missing'],u', '.join(part['instances'])])
+    script.get_output().print_table(table_data=rows,title=choice,columns=[
+        tr(u"Редакции",u"Revisions"),tr(u"Компонент",u"Component"),tr(u"Нужно",u"Required"),
+        tr(u"Найдено",u"Found"),tr(u"Недостаёт",u"Missing"),'ID'])
+    print(tr(u"Выпуск {}. Недостаёт единиц оборудования — {}.",
+             u"Release {}. Missing units — {}.").format(ctx.version,report['missing']))
+    if report['unresolved']:
+        print(tr(u"Не распознаны однозначно — {}",u"Unresolved — {}").format(u', '.join(report['unresolved'])))
+    if report['unused']:
+        print(tr(u"Вне состава — {}",u"Outside the solution — {}").format(u', '.join(report['unused'])))

@@ -174,6 +174,10 @@ def validate(db, key, row):
         and sum(bool(row.get(k)) for k in ("product", "role", "nested")) != 1
     ):
         raise ValueError("product / role / nested")
+    if key == "solution_components":
+        from lowlife.engineering_core import validate_component
+
+        validate_component(row)
     if key == "schematic_parameter_mappings":
         if row["operation"] not in OPERATIONS or row["direction"] not in (
             "forward",
