@@ -1,4 +1,6 @@
 title: "ID лотков\nв ОКК"
 title_en: "Tray IDs in\nenclosures"
-tooltip: Показывает ID и типы лотков, полностью или частично проходящих в ОКК. Найдите лотки по ID, отметьте нужные строки и нажмите «Выбрать в модели». Флажки ОКК не изменяются.
-tooltip_en: Lists IDs and types of cable trays fully or partly inside fire enclosures. Search by ID, check the rows and click Select in model. Enclosure flags stay unchanged.
+tooltip: Найдите лоток по ID или типу и щёлкните по строке для выделения в модели. Окно остаётся открытым. Ctrl и Shift позволяют выбрать несколько лотков. Повторный запуск обновляет список.
+tooltip_en: Search by ID or type and click a row to select the tray in Revit. The window stays open. Use Ctrl and Shift for multiple trays. Run again to refresh the list.
+engine:
+  persistent: true

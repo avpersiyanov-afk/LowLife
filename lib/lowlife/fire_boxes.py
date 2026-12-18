@@ -1014,7 +1014,8 @@ def mark_targets(doc, settings, progress=None, list_trays=False):
         if not solids:
             raise ValueError(tr(u'Нет геометрии элемента {}.', u'Missing element geometry: {}.').format(key))
         try:
-            inside = any(overlaps_volume(s, v) for s in solids for v in nearby.get(key, ()))
+            inside = any(overlaps_volume(s, v, retry_scaled=True)
+                         for s in solids for v in nearby.get(key, ()))
         except Exception:
             raise ValueError(tr(u'Не удалось проверить пересечение элемента {} с ОКК.',
                                 u'Could not check enclosure intersection for element {}.').format(key))
@@ -1024,24 +1025,10 @@ def mark_targets(doc, settings, progress=None, list_trays=False):
 
 
 def select_enclosed_trays(uidoc, hits):
-    from lowlife import select_list
-    from lowlife.route_preview import select_elements
+    from lowlife.fire_box_tray_window import show
 
-    if not hits:
-        forms.alert(tr(u'В ОКК не найдено кабельных лотков.', u'No cable trays found in fire enclosures.'))
-        return
-    labels = []
-    by_label = {}
-    for element, _inside in sorted(hits, key=lambda pair: eid(pair[0].Id)):
-        label = u'ID {}  |  {}'.format(eid(element.Id), type_name(element))
-        labels.append(label)
-        by_label[label] = element
-    chosen = select_list.SelectFromList.show(
-        labels, multiselect=True, checked_only=True,
-        title=tr(u'Лотки в ОКК ({})', u'Trays in fire enclosures ({})').format(len(labels)),
-        button_name=tr(u'Выбрать в модели', u'Select in model'))
-    if chosen:
-        select_elements(uidoc, [by_label[label] for label in chosen])
+    rows = [(int(eid(el.Id)), type_name(el), el.UniqueId) for el, _inside in hits]
+    show(uidoc.Document, sorted(rows))
 
 
 def draw(doc, uidoc, settings):

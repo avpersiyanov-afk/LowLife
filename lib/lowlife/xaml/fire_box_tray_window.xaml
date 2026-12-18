@@ -1,0 +1,20 @@
+<!-- lowlife:i18n -->
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="640" Height="600" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,6,0,10">
+            <TextBlock Text="Поиск" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <TextBlock x:Name="resultCount" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"/>
+            <TextBox x:Name="traySearch" VerticalContentAlignment="Center" MinHeight="30"/>
+        </DockPanel>
+        <DataGrid x:Name="trayGrid" SelectionMode="Extended" SelectionUnit="FullRow"
+                  IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
+                  IsSynchronizedWithCurrentItem="False" HeadersVisibility="Column" RowHeight="30">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="ID" Width="115" Binding="{Binding TrayId}"/>
+                <DataGridTextColumn Header="Тип" Width="*" Binding="{Binding TrayType}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</Window>
