@@ -9,7 +9,12 @@ Places and arranges equipment tags (`IndependentTag`) on the active plan/section
 The button has four modes. It asks which one you need; if several tags are selected beforehand, arranging starts right away. One selected tag can be used as an example for shaft tagging.
 
 - **«Arrange selected tags»** — select tags (or equipment: then all its tags in this view are taken), or pick them with a window after pressing. Only these tags move, no new ones are created, and the other tags in the view are obstacles.
-- **«Tag equipment»** — select equipment (or pick it with a window after pressing). A table opens: a row for every family without a tag in this view, with a tag type from the matching category or «— don't tag —». The choice is remembered per family until the next run. Tags are placed only for the ticked rows and arranged right away; existing single-target equipment tags in the view join the layout.
+- **«Tag equipment»**. Preselect equipment to limit the scope.
+  1. Select the equipment types and click **Next**. The list shows category, family, type and
+     the number of untagged instances in the selection or active view.
+  2. Choose a compatible tag for each selected type or skip it. Click **Place tags**.
+     Each type remembers its own choice and uses the old family setting until then.
+     New tags are arranged with existing single-target equipment tags in the view.
 
 Everything is done in one transaction (Ctrl+Z undoes it all at once).
 
@@ -59,8 +64,7 @@ Revit brings the leader to the middle of the tag's full height. For a tag with o
 ## Equipment in linked discipline models
 
 Choose **Tag equipment in a linked model**, then select one or more loaded link instances.
-The family table includes equipment from the selected instances visible in the active
-view. Choose which families to tag and the tag types loaded in the host model.
+Select visible equipment types from the chosen links, then assign each a tag type loaded in the host model.
 Tags are created in the host; the linked model is unchanged. Existing tags in
 this view join the layout without creating duplicates. Separate instances of the same link are handled separately.
 
