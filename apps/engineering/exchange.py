@@ -206,7 +206,7 @@ def register(app, engine, folder, access):
                 return row
         with engine.connect() as db:
             rows = snapshot(db, number)
-        if operation in ("expand_solution", "select_cable", "applicable_requirements"):
+        if operation in ("expand_solution", "audit_solution", "select_cable", "applicable_requirements"):
             from lowlife.engineering_core import Catalog
             from lowlife.engineering_checks import current_requirement
 
@@ -217,6 +217,26 @@ def register(app, engine, folder, access):
                     for r in catalog.by_kind["requirements"]
                     if current_requirement(catalog, r["id"], params)
                 ]
+            if operation == "audit_solution":
+                inventory = params.get("inventory")
+                edition = params.get("edition")
+                if (not isinstance(edition, str) or not isinstance(inventory, dict)
+                        or len(inventory) > 10000 or any(not isinstance(p, str) for p in inventory.values())):
+                    raise HTTPException(422, "edition / inventory")
+                try:
+                    facts = {k: v for k, v in params.items() if k != "inventory"}
+                    if facts.get("project"):
+                        project = rows.get(facts["project"]) if isinstance(facts["project"], str) else None
+                        if not project or project["entity"] != "projects" or not project["active"]:
+                            raise ValueError("project")
+                        facts["customer"] = project.get("customer")
+                    report = catalog.audit_solution(edition, facts, inventory)
+                    for part in report["parts"]:
+                        part["name"] = rows[part["component"]]["name"]
+                        part["path"] = [rows[uid]["code"] for uid in part["editions"]]
+                    return report
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from exc
             if operation == "expand_solution":
                 uid = params.get("edition")
                 if (

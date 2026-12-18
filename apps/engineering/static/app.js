@@ -562,6 +562,7 @@ async function edit(k, row, draftId = null) {
   }
   if (row.id && k === "solution_versions")
     tabs.append(
+      btn(tr("Проверить комплектность", "Check completeness"), () => auditKit(row)),
       btn(tr("Состав выпуска", "Published components"), async () =>
         show(
           row.name,
@@ -687,6 +688,12 @@ async function edit(k, row, draftId = null) {
           model: tr("Модель", "Model"),
           schematic: tr("Схема", "Diagram"),
           tag: tr("Марка", "Tag"),
+        };
+      if (k === "solution_components" && c === "kind")
+        opts = {
+          required: tr("Обязательный", "Required"),
+          optional: tr("Дополнительный", "Optional"),
+          alternative: tr("Альтернативный", "Alternative"),
         };
       if (k === param && c === "operation")
         opts = {
@@ -1375,6 +1382,70 @@ async function wizard() {
     tr("Оборудование · модель → схема", "Equipment · model → diagram"),
     form,
   );
+}
+
+async function auditKit(row) {
+  const template = await api("record/solution_templates/" + row.solution);
+  const project = await reference("projects", "");
+  const entries = el("div"), result = el("div");
+  let serial = 0;
+  async function addItem() {
+    const product = await reference("equipment", "");
+    const line = el("div"), count = field("1");
+    count.type = "number";
+    count.min = "1";
+    count.max = "10000";
+    count.setAttribute("aria-label", tr("Количество", "Quantity"));
+    line.append(product.searchBox, product, count, btn(tr("Убрать", "Remove"), () => {
+      line.remove();
+      invalidate();
+    }));
+    entries.append(line);
+    invalidate();
+  }
+  function invalidate() {
+    serial++;
+    result.replaceChildren();
+  }
+  project.onchange = invalidate;
+  project.searchBox.addEventListener("input", invalidate);
+  entries.oninput = entries.onchange = invalidate;
+  async function check() {
+    invalidate();
+    const token = serial, inventory = {};
+    let n = 0;
+    for (const line of entries.children) {
+      const id = line.querySelector("select").value;
+      const count = Number(line.querySelector("input[type=number]").value);
+      if (!id || !Number.isInteger(count) || count < 1 || n + count > 10000)
+        throw Error(tr("Выберите изделия и укажите от 1 до 10 000 единиц суммарно.",
+                       "Select products and enter 1 to 10,000 units in total."));
+      for (let i = 0; i < count; i++) inventory[++n] = id;
+    }
+    const report = await api("agent/audit_solution", {
+      edition: row.id, project: project.value || null, system: template.system, inventory,
+    });
+    if (token !== serial) return;
+    result.append(el("h3", tr("Недостаёт", "Missing") + " · " + report.missing));
+    const table = el("table"), header = el("tr");
+    for (const label of [tr("Редакция", "Revision"), tr("Позиция", "Component"),
+        tr("Нужно", "Required"), tr("Найдено", "Found"), tr("Недостаёт", "Missing")])
+      header.append(el("th", label));
+    table.append(header);
+    for (const p of report.parts) {
+      const line = el("tr");
+      for (const value of [p.path.join(" / "), p.name, p.optional ? tr("Доп.", "Optional") : p.quantity,
+                            p.instances.length, p.missing]) line.append(el("td", String(value)));
+      table.append(line);
+    }
+    result.append(table, el("p", tr("Вне состава", "Unused") + " · " + report.unused.length +
+      tr(" · Не распознано", " · Unresolved") + " · " + report.unresolved.length));
+  }
+  show(row.name, el("p", tr("Последний опубликованный выпуск. Проект для условий применения",
+    "Latest published release. Project for applicability conditions")), project.searchBox, project,
+    entries, btn(tr("Добавить изделие", "Add product"), addItem),
+    btn(tr("Сверить состав", "Compare inventory"), check, "primary"), result);
+  await addItem();
 }
 
 async function reference(entity, value, purpose = "") {
