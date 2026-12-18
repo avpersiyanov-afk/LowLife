@@ -49,7 +49,8 @@ def test_load_window_uses_manager_navigation_and_load_controls():
     key = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
     controls = {e.get(key): e for e in layout.iter() if e.get(key)}
     assert controls["loadPane"].get("Visibility") == "Collapsed"
-    assert controls["loadPane"].get("Grid.Column", "0") == "0"
+    assert [controls[name].get("Grid.Column", "0")
+            for name in ("panelPane", "circuitPane", "loadPane")] == ["0", "2", "4"]
     assert controls["circuits"].get("SelectionMode") == "Extended"
     assert {"panels", "searchBox", "loads", "loadMode", "equipment", "loadLimits", "loadCable"} <= set(controls)
 

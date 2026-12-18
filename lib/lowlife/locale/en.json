@@ -14,7 +14,7 @@
  "Не удалось проверить main на GitHub": "Could not check main on GitHub",
  "Проверяем main на GitHub…": "Checking main on GitHub…",
  "Все цепи панели": "All panel circuits",
- "Выберите панель или цепи. Слева выберите строку для просмотра оборудования. ≈ оценка по P/U.": "Select a panel or circuits. Select a row on the left to inspect equipment. ≈ estimated from P/U.",
+ "Слева выберите панель, в центре — цепи. Справа выберите строку нагрузки, чтобы увидеть оборудование. ≈ оценка по P/U.": "Select a panel on the left and circuits in the middle. Select a load on the right to see its equipment. ≈ estimated from P/U.",
  "Допустимый ток {} А · Запас {} А · ΔU {} В": "Ampacity {} A · Reserve {} A · ΔU {} V",
  "Кабель {} · {} мм² · {} м": "Cable {} · {} mm² · {} m",
  "Нагрузка · {}": "Loads · {}",
