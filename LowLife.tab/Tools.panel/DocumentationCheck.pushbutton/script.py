@@ -92,7 +92,7 @@ def _read_register(settings):
         return None
 
 
-def _choose_checks(settings, rules, profile):
+def _choose_checks(settings, rules, profile, allowed=None):
     items = [
         forms.TemplateListItem(option, name_attr="title",
                                checked=(option.key not in registry.REGISTRY_IDS
@@ -101,6 +101,7 @@ def _choose_checks(settings, rules, profile):
                                         and (option.key != "schematic"
                                              or not profile.missing(settings, option.required))))
         for option in audit.check_options(rules)
+        if allowed is None or option.key not in registry.REGISTRY_IDS or option.key in allowed
     ]
     for item in items:
         if item.key in registry.PENDING:
@@ -161,8 +162,10 @@ def main():
     if selection == diagnose:
         forms.alert(audit.readiness(revit.doc, settings, audit.check_options(custom_rules(profile))), title=TITLE)
         return
-    rules = custom_rules(profile) if selection == check else []
-    selected = _choose_checks(settings, rules, profile) if selection == check else []
+    from lowlife import engineering_revit as adapter
+    rules, ctx, available = adapter.check_options(revit.doc, custom_rules(profile))
+    allowed = available if ctx and ctx.mode == 'approved' else None
+    selected = _choose_checks(settings, rules, profile, allowed) if selection == check else []
     if selection == check and not selected:
         return
     checks = {option.key for option in selected}
@@ -213,6 +216,8 @@ def main():
     matches = []
     findings_by_check = {}
     status = {}
+    from datetime import datetime
+    started = datetime.now().isoformat()
     with forms.ProgressBar(title=TITLE + u" · {value}/{max_value}") as progress:
         findings, active, nodes = audit.run(
             revit.doc, rows, settings, progress.update_progress, checks, rules,
@@ -220,6 +225,13 @@ def main():
     if register is not None:
         findings_by_check["register"] = audit.register_findings(active, register)
         findings.extend(findings_by_check["register"])
+    registered = checks.intersection(available)
+    if registered and ctx.mode != 'compare' and ctx.facts.get('model') and forms.alert(
+            tr(u"Сохранить результаты зарегистрированных проверок в локальный JSON для просмотра перед импортом?",
+               u"Save registered results to local JSON for review before import?"), yes=True, no=True):
+        from lowlife.engineering_ui import export_json
+        export_json(adapter.findings_payload(ctx, registered, findings_by_check, started), 'engineering-run.json')
+
     def open_report():
         _report(findings, len(active), nodes, selected, matches, status)
 

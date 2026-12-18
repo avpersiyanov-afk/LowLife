@@ -72,7 +72,13 @@ class Transport(object):
     def get_json(self, url, timeout_ms=5000):
         return json.loads(self._request(url, None, timeout_ms, True))
 
-    def _request(self, url, body, timeout_ms, track):
+    def windows_json(self, url, payload=None, timeout_ms=15000):
+        if not url.startswith(('https://', 'http://127.0.0.1:8765/')):
+            raise ValueError('HTTPS required')
+        body = dumps_ascii(payload) if payload is not None else None
+        return json.loads(self._request(url, body, timeout_ms, False, windows=True))
+
+    def _request(self, url, body, timeout_ms, track, windows=False):
         from System.Net import HttpWebRequest, ServicePointManager, SecurityProtocolType, CredentialCache
         from System.IO import StreamReader
         from System.Text import Encoding
@@ -97,6 +103,12 @@ class Transport(object):
         req.Timeout = timeout_ms
         req.ReadWriteTimeout = timeout_ms
         req.AllowAutoRedirect = True  # Apps Script отвечает редиректом на googleusercontent.com
+        if windows:
+            req.AllowAutoRedirect = False
+            req.UseDefaultCredentials = True
+            req.Headers['X-LowLife'] = '1'
+            if body is not None:
+                req.ContentType = 'application/json'
         if req.Proxy is not None:
             req.Proxy.Credentials = CredentialCache.DefaultNetworkCredentials
         if track:

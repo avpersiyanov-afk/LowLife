@@ -337,6 +337,9 @@ def run(role, config_mode=False, action=None):
             settings_form.get_settings_interactive()
             return
         settings = cfg.for_document(settings_form.get_settings_silent(),revit.doc)
+        if role=='VIS':
+            from lowlife.engineering_revit import profile_settings
+            settings=profile_settings(revit.doc,'OpeningVIS',settings)
         from lowlife import opening_tasks_parts as parts
         settings['opening_object_part']=parts.selection(settings['opening_project'],role,store.model_id(revit.doc))
         required = ['opening_project']

@@ -1014,7 +1014,26 @@ def circuit_load(c):
                (39, 90), (44, 78), (34, 78)], ORANGE)
 
 
+def engineering(c, mode):
+    c.rect((15, 17, 69, 73), r=6)
+    for y in (30, 43, 56):
+        c.line([(23, y), (58, y)], w=3)
+    if mode == 1:
+        c.magnifier()
+    elif mode == 2:
+        c.line([(46, 62), (76, 62), (67, 53)], ORANGE, 5)
+        c.line([(76, 76), (46, 76), (55, 85)], ORANGE, 5)
+    elif mode == 3:
+        c.line([(43, 68), (57, 81), (83, 49)], ORANGE, 7)
+    else:
+        c.circle((65, 65), 14, ORANGE, w=6)
+
+
 ICONS = [
+    ("Tools.panel/Engineering.pushbutton", lambda c: engineering(c, 0)),
+    ("Tools.panel/ScanEngineering.pushbutton", lambda c: engineering(c, 1)),
+    ("Tools.panel/SyncEngineering.pushbutton", lambda c: engineering(c, 2)),
+    ("Tools.panel/CheckEngineering.pushbutton", lambda c: engineering(c, 3)),
     ("CircuitsSPS.panel/BuildIsolatorCircuitsSPS.pushbutton", isolator_circuits),
     ("CircuitsSPA.panel/CalcLoopLengthsSPA.pushbutton", lambda c: cable_length(c, loop=True)),
     ("SOUE.panel/CalcLoopLengths.pushbutton", lambda c: cable_length(c, loop=True)),

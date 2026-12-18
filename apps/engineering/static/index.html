@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>LowLife — Инженерная база</title
+  ><link rel="icon" href="/logo.png" /><link
+    rel="stylesheet"
+    href="/style.css"
+  />
+  <body>
+    <aside>
+      <header>
+        <img src="/logo.png" width="38" height="38" />
+        <div><strong>LowLife</strong><br />Инженерная база</div>
+      </header>
+      <input id="find" placeholder="Найти раздел…" aria-label="Раздел" />
+      <nav></nav>
+      <footer id="identity"></footer>
+    </aside>
+    <main>
+      <header>
+        <button id="menu">☰</button><span id="crumb"></span><i></i
+        ><span id="server"></span><button id="theme" title="Тема">◐</button
+        ><button id="language">EN</button>
+      </header>
+      <section>
+        <div class="line">
+          <h1></h1>
+          <i></i><button id="versions">Версии</button
+          ><button id="publish">Опубликовать</button>
+        </div>
+        <div id="tools" class="line"></div>
+        <div id="grid"></div>
+        <footer id="pages"></footer>
+      </section>
+    </main>
+    <dialog>
+      <header>
+        <strong id="caption"></strong><i></i
+        ><button id="close" aria-label="Закрыть">×</button>
+      </header>
+      <article></article>
+    </dialog>
+    <output hidden></output>
+    <script src="/app.js"></script>
+  </body>
+</html>

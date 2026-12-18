@@ -171,7 +171,8 @@ if config_mode:
 # НАСТРОЙКИ
 # ------------------------------------------------------------
 
-settings = get_settings_silent()
+from lowlife.engineering_revit import parameter_settings
+settings = parameter_settings(doc, 'SPS', get_settings_silent())
 
 fire_alarm_settings.require(settings, [
     "room_param_name", "room_mask", "device_address_param",
@@ -231,7 +232,10 @@ if ANNOTATION_SYMBOL is None and DRAW_TAGS:
         u"Откройте «Параметры СПС» и выберите марку узла, чтобы включить их.")
     )
 
-CATEGORY_SYMBOLS = get_schematic_category_symbols(doc, settings)
+from lowlife.engineering_revit import scheme
+CATEGORY_SYMBOLS, CATEGORY_DEVICE_TYPE_IDS = scheme(
+    doc, 'SPS', get_schematic_category_symbols(doc, settings),
+    get_schematic_category_device_type_ids(settings), settings.get('designation_param'))
 
 if not CATEGORY_SYMBOLS:
     forms.alert(
@@ -242,7 +246,7 @@ if not CATEGORY_SYMBOLS:
         exitscript=True
     )
 
-CATEGORY_DEVICE_TYPE_IDS = get_schematic_category_device_type_ids(settings)
+# Both category indexes are resolved together above.
 
 if not CATEGORY_DEVICE_TYPE_IDS:
     forms.alert(
@@ -640,6 +644,7 @@ with revit.Transaction(u"Sync SPS Schematic"):
     # Всегда (не зависит от DRAW_LOOP_LINES — это про расположение
     # устройств, а не про провода).
 
+    branch_placements = {}
     old_satellite_ids = previous_state.get("satellite_ids", [])
     if satellite_branches_by_isolator:
         isolator_branches_by_uid = OrderedDict(
@@ -649,7 +654,8 @@ with revit.Transaction(u"Sync SPS Schematic"):
             doc, view, old_satellite_ids, isolator_branches_by_uid, new_state,
             CATEGORY_SYMBOLS, category_for_device, ROOM_PARAM_NAME, ADDRESS_PARAM_NAME,
             DEVICE_UID_PARAM_NAME, ANNOTATION_SYMBOL, NODE_LABEL_OFFSET_MM,
-            timing=timing_satellites, same_room_branch_offset_mm=SAME_ROOM_BRANCH_OFFSET_MM
+            timing=timing_satellites, same_room_branch_offset_mm=SAME_ROOM_BRANCH_OFFSET_MM,
+            branch_placements=branch_placements
         )
     else:
         delete_elements(doc, old_satellite_ids)
@@ -730,6 +736,8 @@ with revit.Transaction(u"Sync SPS Schematic"):
     # DRAW_LOOP_LINES, с пустым loops_for_drawing) — иначе линии, оставшиеся
     # от предыдущего запуска с включённым флагом, не удалились бы.
     node_placement = node_placement_from_state(new_state) if DRAW_LOOP_LINES else {}
+    if DRAW_LOOP_LINES:
+        node_placement.update(branch_placements)
     old_loop_line_ids = previous_state.get("loop_line_ids", [])
     new_state["loop_line_ids"] = sync_loop_connections(doc, view, old_loop_line_ids, loops_for_drawing, node_placement)
 

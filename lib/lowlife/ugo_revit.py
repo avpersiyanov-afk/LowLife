@@ -71,7 +71,8 @@ def save(doc, data):
 def catalog(doc, data):
     pairs = [(s.UniqueId, TypeOption(s).name) for s in
              list_symbols_by_categories(doc, [BuiltInCategory.OST_DetailComponents])]
-    return core.merge_catalog(sorted(pairs, key=lambda p: p[1].lower()), data['rows'])
+    from lowlife.engineering_revit import legend_defaults
+    return core.merge_catalog(sorted(pairs, key=lambda p: p[1].lower()), legend_defaults(doc,data['rows']))
 
 
 def legends(doc):
