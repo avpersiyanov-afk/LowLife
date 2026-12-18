@@ -321,6 +321,7 @@ def sync_schematic(doc, view, desired_controllers, previous_state, cfg):
     prev_controllers = previous_state.get("controllers", {})
     _delete(doc, previous_state.get("line_ids", []))
     new_line_ids = []
+    pending_lines = []
 
     elevations = [c["elevation"] for c in desired_controllers]
     fresh_points = layout_points_by_level(XYZ(0.0, 0.0, 0.0), elevations, cfg["layout_gap_ft"])
@@ -343,7 +344,7 @@ def sync_schematic(doc, view, desired_controllers, previous_state, cfg):
         node_ids, insert_pt = _sync_controller_node(
             doc, view, dc, prev_c, fresh_points[idx], cfg
         )
-        controller_anchor = _anchor_of(doc, node_ids, insert_pt)
+        # New detail components report XYZ.Zero until the document regenerates.
 
         prev_pps = prev_c.get("passage_points", {}) if prev_c else {}
         new_pps = {}
@@ -382,10 +383,7 @@ def sync_schematic(doc, view, desired_controllers, previous_state, cfg):
 
             new_pps[key] = new_pp
 
-            pp_anchor = _anchor_of(doc, new_pp["element_ids"], pp_pt)
-            lid = _make_line(doc, view, controller_anchor, pp_anchor)
-            if lid is not None:
-                new_line_ids.append(lid)
+            pending_lines.append((node_ids, insert_pt, new_pp["element_ids"], pp_pt))
 
         for old_key, old_pp in prev_pps.items():
             if old_key not in new_pps:
@@ -405,6 +403,14 @@ def sync_schematic(doc, view, desired_controllers, previous_state, cfg):
         for old_pp in old_c.get("passage_points", {}).values():
             _delete(doc, old_pp.get("element_ids", []))
         report["controllers_removed"] += 1
+
+    if pending_lines:
+        doc.Regenerate()
+        for nodes, origin, members, fallback in pending_lines:
+            lid = _make_line(doc, view, _anchor_of(doc, nodes, origin),
+                             _anchor_of(doc, members, fallback))
+            if lid is not None:
+                new_line_ids.append(lid)
 
     new_state = {
         "schema_version": 2,

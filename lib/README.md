@@ -4044,3 +4044,17 @@ xyz_mm, clean_view_name и unique_name. Рамки — линии детализ
 внутренней геометрии при тех же характеристиках могут быть пропущены.
 `ar_levels_core.py` сопоставляет записи по UniqueId, находит файлы истории
 и рассчитывает рамки. Сравнение не записывает изменения в связь.
+
+## Инженерная база
+
+- engineering_core — Catalog, resolve, condition, transfer и check_graph. Общее ядро сервера и двух движков pyRevit.
+- engineering_client — Cache.read и sync для последнего корректного выпуска и choose для режимов.
+- engineering_revit — scan, migration_preview, Context, documentation_rules, scheme, parameter_settings, tags и legend_defaults. Чтение документа и адаптация к существующим настройкам.
+- engineering_ui — команды ленты, параметры подключения и on_open. Сетевые вызовы выполняются в фоне.
+- cloud_io.Transport.windows_json — Windows-аутентификация для внутреннего HTTPS или локальная демонстрация.
+
+[Запуск и ограничения](../docs/engineering-base/README.md)
+
+engineering_checks.eligible и current_requirement отбирают утверждённые версии проверок и действующие основания. Для параметров используется documentation_check_core.parameter_rule. Catalog.components раскрывает вложенные составы, Catalog.cable выбирает правило для конкретного подключения. profile_settings читает настройки из закреплённого профиля без перезаписи JSON инструмента. Профили подключений хранятся отдельно по документам.
+
+`engineering_revit.transfer_batch` готовит изменения выбранных узлов. `apply_batch` повторно проверяет их и читает результат внутри транзакции вызывающей команды. При исключении обязателен откат.

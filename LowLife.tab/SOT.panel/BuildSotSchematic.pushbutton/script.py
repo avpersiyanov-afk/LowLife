@@ -91,7 +91,8 @@ if config_mode:
 # НАСТРОЙКИ
 # ------------------------------------------------------------
 
-settings = get_settings_silent()
+from lowlife.engineering_revit import parameter_settings
+settings = parameter_settings(doc, 'SOT', get_settings_silent())
 
 sot_settings.require(settings, [
     "room_param_name", "room_mask", "device_address_param",
@@ -133,7 +134,10 @@ if ANNOTATION_SYMBOL is None:
         u"Откройте «Параметры СОТ» и выберите марку узла, чтобы включить их.")
     )
 
-CATEGORY_SYMBOLS = get_schematic_category_symbols(doc, settings)
+from lowlife.engineering_revit import scheme
+CATEGORY_SYMBOLS, CATEGORY_DEVICE_TYPE_IDS = scheme(
+    doc, 'SOT', get_schematic_category_symbols(doc, settings),
+    get_schematic_category_device_type_ids(settings), settings.get('designation_param'))
 
 if not CATEGORY_SYMBOLS:
     forms.alert(
@@ -143,7 +147,7 @@ if not CATEGORY_SYMBOLS:
         exitscript=True
     )
 
-CATEGORY_DEVICE_TYPE_IDS = get_schematic_category_device_type_ids(settings)
+# Both category indexes are resolved together above.
 
 if not CATEGORY_DEVICE_TYPE_IDS:
     forms.alert(

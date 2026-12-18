@@ -304,9 +304,14 @@ def sync_loop_connections(doc, view, old_loop_line_ids, loops, node_placement_by
             return
 
         ix, iy = isolator_pt
-        stub_y = iy + branch_offset_ft
-
-        path = [(ix, iy), (ix, stub_y)] + device_pts
+        first_x, first_y = device_pts[0]
+        # Route towards the actual branch row, without doubling back across the isolator.
+        path = [(ix, iy)]
+        if abs(first_x - ix) > 1e-6 and abs(first_y - iy) > 1e-6:
+            dy = first_y - iy
+            stub_y = iy + min(branch_offset_ft, abs(dy) / 2.0) * (1 if dy > 0 else -1)
+            path.extend([(ix, stub_y), (first_x, stub_y)])
+        path.extend(device_pts)
         for (x1, y1), (x2, y2) in zip(path, path[1:]):
             elem = draw_segment(doc, view, x1, y1, x2, y2)
             if elem is not None:
@@ -381,7 +386,7 @@ def sync_loop_connections(doc, view, old_loop_line_ids, loops, node_placement_by
 
 def _place_inline_branch_devices(doc, view, start_x, y, valid_devices, room_param_name,
                                   address_param_name, device_uid_param_name, annotation_symbol,
-                                  label_offset_mm):
+                                  label_offset_mm, placements, level_key, room_key):
     """
     Устройства ветви БЕЗ рамки/подписи — просто узлы + марки в ряд, тем
     же шагом STEP_MM, что и обычные помещения, начиная с start_x на
@@ -419,6 +424,7 @@ def _place_inline_branch_devices(doc, view, start_x, y, valid_devices, room_para
 
             tag = place_node_annotation(doc, view, node_instance, annotation_symbol, x, y, label_offset_mm)
 
+            placements[device.UniqueId] = (x, y, level_key, room_key)
             new_ids.append(id_value(node_instance.Id))
             if tag is not None:
                 new_ids.append(id_value(tag.Id))
@@ -461,7 +467,8 @@ def _redraw_room_frame(doc, view, room_y, group_left_x, group_right_x, bottom_y)
 def sync_isolator_satellites(doc, view, old_satellite_ids, isolator_branches, new_state,
                               category_symbols, category_for_device, room_param_name,
                               address_param_name, device_uid_param_name, annotation_symbol,
-                              label_offset_mm, timing=None, same_room_branch_offset_mm=None):
+                              label_offset_mm, timing=None, same_room_branch_offset_mm=None,
+                              branch_placements=None):
     """
     Рисует ответвления изоляторов (см. докстринг модуля) — полностью
     перерисовывается каждый запуск (без инкрементальной синхронизации,
@@ -509,6 +516,9 @@ def sync_isolator_satellites(doc, view, old_satellite_ids, isolator_branches, ne
     перестройке этого помещения — дублировать их отслеживание здесь не
     нужно.
     """
+    if branch_placements is None:
+        branch_placements = {}
+    branch_placements.clear()
     delete_elements(doc, old_satellite_ids)
 
     node_placement_by_uid = node_placement_from_state(new_state)
@@ -584,7 +594,8 @@ def sync_isolator_satellites(doc, view, old_satellite_ids, isolator_branches, ne
 
                 ids = _place_inline_branch_devices(
                     doc, view, start_x, inline_y, valid_devices, room_param_name,
-                    address_param_name, device_uid_param_name, annotation_symbol, label_offset_mm
+                    address_param_name, device_uid_param_name, annotation_symbol, label_offset_mm,
+                    branch_placements, level_key, isolator_room_key
                 )
                 new_ids.extend(ids)
 
@@ -657,7 +668,8 @@ def sync_isolator_satellites(doc, view, old_satellite_ids, isolator_branches, ne
             new_ids.extend(room_record.get("line_ids", []))
             if room_record.get("text_id") is not None:
                 new_ids.append(room_record["text_id"])
-            for dev in room_record.get("devices", {}).values():
+            for uid, dev in room_record.get("devices", {}).items():
+                branch_placements[uid] = (dev["x"], satellite_y, level_key, room_label)
                 if dev.get("instance_id") is not None:
                     new_ids.append(dev["instance_id"])
                 if dev.get("tag_id") is not None:

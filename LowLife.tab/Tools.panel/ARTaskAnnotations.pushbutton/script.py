@@ -27,6 +27,8 @@ if 'selected_types' not in settings:
     if settings is None:
         forms.alert(tr(u'Отменено.'), exitscript=True)
 
+from lowlife.engineering_revit import profile_settings
+settings = profile_settings(doc,'ARTaskAnnotations',settings)
 try:
     with revit.Transaction(tr(u'Маркировка задания для АР', u'AR task annotations')):
         stats = ar_task_annotations.run(doc, view, settings)

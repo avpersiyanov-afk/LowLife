@@ -262,3 +262,9 @@ python -m pytest tests -v
 в Revit создайте снимок двух этажей, переместите дверь в АР, удалите окно,
 обновите связь и проверьте рамки на новых планах. Повторный запуск без правок
 должен завершиться без создания видов.
+
+## Инженерная база
+
+Серверные тесты требуют отдельного окружения CPython 3.12 из apps/engineering/requirements.txt. Из корня в PowerShell задайте $env:PYTHONPATH='lib' и выполните .\.venv\Scripts\python -m pytest apps/engineering/test_platform.py. Команда .\.venv\Scripts\python -m apps.engineering.browser_test запускает Edge и создаёт данные в локальном демо на порту 8765. Не запускайте её на рабочей БД. [Отчёт](../docs/engineering-base/verification.md).
+
+Автономная проверка записи в новом RVT описана в [протоколе Revit 2024](../docs/engineering-base/verification.md). Она запускается отдельно от pytest.

@@ -78,7 +78,9 @@ CONTROLLER_MARKING_PARAM = settings["controller_marking_param"]
 CATEGORY_DEVICE_TYPE_IDS = get_schematic_category_device_type_ids(settings)
 CATEGORY_WIRE_TYPE_IDS = get_schematic_category_wire_type_elem_ids(doc, settings)
 
-if not CATEGORY_DEVICE_TYPE_IDS or not CATEGORY_WIRE_TYPE_IDS:
+from lowlife.engineering_revit import cable_selector
+select_cable = cable_selector(doc)
+if select_cable is None and (not CATEGORY_DEVICE_TYPE_IDS or not CATEGORY_WIRE_TYPE_IDS):
     forms.alert(
         tr(u"Не заданы категории устройств с типом проводника.\n\n"
         u"В настройках СКУД, в разделе «Категории устройств схемы», для "
@@ -191,6 +193,8 @@ with revit.Transaction("Assign SKUD Circuits And Cables"):
             device_category = category_by_type_id(dev, CATEGORY_DEVICE_TYPE_IDS)
             wire_type_id = CATEGORY_WIRE_TYPE_IDS.get(device_category) if device_category else None
 
+            if select_cable is not None:
+                wire_type_id = select_cable(dev, wire_type_id, len(normal_devs)==1)
             if wire_type_id is not None:
                 if set_circuit_wire_type(doc, c, wire_type_id):
                     cables_written += 1

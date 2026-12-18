@@ -141,3 +141,9 @@ try:
     _access_zones.install(_access_host.uiapp)
 except Exception:
     pass
+
+try:
+    from lowlife.engineering_ui import on_open
+    on_open(EXEC_PARAMS.event_args.Document)
+except Exception:
+    pass

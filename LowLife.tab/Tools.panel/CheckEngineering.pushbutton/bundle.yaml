@@ -1,0 +1,6 @@
+title: "Проверка\nсопоставлений"
+title_en: "Check\nmappings"
+tooltip: "Проверка или передача параметров выбранным узлам с подтверждением. Shift+клик — подключение и режимы инструментов."
+tooltip_en: "Check mappings or confirm transfer to selected diagram nodes. Shift+click for connection and tool settings."
+engine:
+  persistent: true

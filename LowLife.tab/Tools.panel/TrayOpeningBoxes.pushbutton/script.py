@@ -36,7 +36,8 @@ if config_mode:
     forms.alert(tr(u"Отменено, настройки не изменены.") if edited is None
                 else tr(u"Настройки сохранены."), exitscript=True)
 
-settings = tray_boxes_settings.get_settings_silent()
+from lowlife.engineering_revit import profile_settings
+settings = profile_settings(doc,'TrayOpeningBoxes',tray_boxes_settings.get_settings_silent())
 tray_boxes_settings.require(settings, ["box_host_filter_param"])
 
 

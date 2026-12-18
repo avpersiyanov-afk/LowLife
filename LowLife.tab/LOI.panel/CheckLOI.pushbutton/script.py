@@ -102,7 +102,8 @@ def main():
         )
         return
 
-    settings = loi_check_settings.get_settings_silent()
+    from lowlife.engineering_revit import profile_settings
+    settings = profile_settings(doc,'CheckLOI',loi_check_settings.get_settings_silent())
     stage = loi_check_settings.choose_stage(settings)
     floor_param = loi_check_settings.get_floor_param(settings)
 

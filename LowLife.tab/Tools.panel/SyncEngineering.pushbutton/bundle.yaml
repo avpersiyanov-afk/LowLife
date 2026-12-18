@@ -1,0 +1,6 @@
+title: "Синхронизация\nбазы"
+title_en: "Sync database"
+tooltip: "Shift+клик — подключение и режимы инструментов."
+tooltip_en: "Shift+click for connection and tool settings."
+engine:
+  persistent: true

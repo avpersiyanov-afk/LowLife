@@ -750,7 +750,7 @@ def _obstacle_rects(doc, view, frame, own_ids, others, scaled):
 # ОСНОВНОЙ ПРОХОД
 # ------------------------------------------------------------
 
-def run(doc, view, entries, settings, annotation=None):
+def run(doc, view, entries, settings, annotation=None, engineering_context=None):
     """
     Ставит и раскладывает марки на view. entries — [(элемент, марка или
     None, ElementId типа марки или None)]: марка None — создать новую (тип
@@ -764,6 +764,9 @@ def run(doc, view, entries, settings, annotation=None):
              "overlaps": 0, "crossings": 0, "upper_floor": 0, "no_symbol": 0,
              "following": 0}
 
+    if annotation is None:
+        from lowlife.engineering_revit import tags
+        entries, settings = tags(doc, view, entries, settings, engineering_context)
     scale = float(view.Scale or 1)
     k = MM_TO_FT * scale
     offset = settings["offset_mm"] * k

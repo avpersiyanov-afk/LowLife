@@ -551,6 +551,7 @@ def _parameter_findings(doc, row, element, rules):
                         if rule.parameter else (True, target_name))
         if core.rule_matches(rule, found, value):
             continue
+        observed = value if found else None
         if not found:
             value = tr(u"Параметр отсутствует", u"Parameter absent")
         elif not (value or u"").strip():
@@ -559,8 +560,9 @@ def _parameter_findings(doc, row, element, rules):
         expectation = u"{} {}".format(operation, rule.expected).strip()
         detail = tr(u"{} · {} · ожидается «{}», получено «{}»",
                     u"{} · {} · expected “{}”, got “{}”").format(target_name, label, expectation, value)
-        findings.append((core.custom_check_key(rule.name), _finding(
-            row, rule.name, detail, element, expected=expectation, actual=value)))
+        finding = _finding(row, rule.name, detail, element, expected=expectation, actual=value)
+        finding.observed = observed
+        findings.append((core.custom_check_key(rule.name), finding))
     return findings
 
 
@@ -575,7 +577,8 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
         settings = dict(settings)
         if "mapping_rows" not in settings:
             settings["mapping_rows"] = mapping.load_rows(doc.Title)
-        settings["_family_rules"] = mapping.approved(settings["mapping_rows"])
+        from lowlife.engineering_revit import documentation_rules
+        settings["_family_rules"] = documentation_rules(doc, mapping.approved(settings["mapping_rows"]))
     masks = split_names(settings["skip_sheet_names"])
     active = [row for row in rows if not core.excluded(row.name, masks)]
     findings = []
