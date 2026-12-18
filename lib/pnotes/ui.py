@@ -681,6 +681,10 @@ class AnswerWindow(forms.WPFWindow):
 class SetupWindow(forms.WPFWindow):
     def __init__(self, doc, settings):
         forms.WPFWindow.__init__(self, _xaml('setup.xaml'), literal_string=True)
+        body = self.Content
+        self.Content = None
+        self.dg.MinHeight = 160
+        ui_theme.settings_window(self, self.Title, body, self.settingsActions)
         self.saved = False
         self.doc = doc
         cfg = core.load_config()

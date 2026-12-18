@@ -57,11 +57,11 @@ from lowlife import select_list
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness, FontWeights,
-    HorizontalAlignment, VerticalAlignment, TextWrapping, GridLength, GridUnitType
+    VerticalAlignment, TextWrapping, GridLength, GridUnitType
 )
 from System.Windows.Controls import (
-    StackPanel, TextBlock, TextBox, Button, ComboBox, CheckBox, Orientation, DockPanel, Dock,
-    ScrollViewer, ScrollBarVisibility, Canvas, Grid, ColumnDefinition, Border
+    StackPanel, TextBlock, TextBox, Button, ComboBox, CheckBox, Orientation,
+    Canvas, Grid, ColumnDefinition, Border
 )
 from System.Windows.Media import Brushes, SolidColorBrush, ColorConverter, DoubleCollection
 from System.Windows.Shapes import Rectangle, Ellipse, Line
@@ -409,23 +409,14 @@ def show_settings_form(doc, values):
     win.Height = 900
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-    outer = DockPanel()
-    outer.LastChildFill = True
-
-    # --- шапка: типы точек доступа + мнемосхема (не прокручивается) ---
+    # --- шапка: типы точек доступа + мнемосхема ---
 
     header = StackPanel()
-    header.Margin = Thickness(16, 12, 16, 4)
-    DockPanel.SetDock(header, Dock.Top)
+    header.MinWidth = 1320
 
-    title = TextBlock()
-    title.Text = tr(u"Мнемосхема двери и типы точек доступа")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    header.Children.Add(title)
+    heading = tr(u"Мнемосхема двери и типы точек доступа")
 
-    hint = TextBlock()
-    hint.Text = (
+    intro = (
         tr(u"1) В таблице мест укажите, какие СЕМЕЙСТВА могут стоять на каждом месте и "
         u"где оно относительно двери. «Левый/правый край» — как видит дверь человек, "
         u"стоящий с этой стороны; расстояние — от края проёма в сторону стены. "
@@ -436,11 +427,6 @@ def show_settings_form(doc, values):
         u"«Типоразмер» состав: какой типоразмер стоит на каком месте. Эти типы "
         u"выбираются для помещений при запуске кнопки.")
     )
-    hint.FontSize = 11
-    hint.Foreground = Brushes.Gray
-    hint.TextWrapping = TextWrapping.Wrap
-    hint.Margin = Thickness(0, 2, 0, 8)
-    header.Children.Add(hint)
 
     types_row = StackPanel()
     types_row.Orientation = Orientation.Horizontal
@@ -652,7 +638,6 @@ def show_settings_form(doc, values):
     # --- таблица мест (прокручивается) ---
 
     table = StackPanel()
-    table.Margin = Thickness(16, 4, 16, 8)
 
     column_widths = [190, None, 80, 140, 60, 70, 70, 50, 250, 80]
     column_titles = [tr(u"Место"), tr(u"Семейства (могут стоять)"), u"", tr(u"Привязка"), tr(u"Расст., мм"),
@@ -862,10 +847,6 @@ def show_settings_form(doc, values):
     # --- нижний ряд кнопок ---
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(buttons, Dock.Bottom)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -901,17 +882,11 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, tr(u"точек доступа на двери"), _on_settings_imported
     )
 
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = table
-
-    outer.Children.Add(header)
-    outer.Children.Add(buttons)
-    outer.Children.Add(scroll)
+    header.Children.Add(table)
 
     refresh_types_combo()
 
-    win.Content = outer
+    ui_theme.settings_window(win, heading, header, buttons, intro)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]

@@ -48,3 +48,50 @@ def test_missing_windows_preference_has_safe_light_fallback(monkeypatch):
     registry.OpenKey = missing_key
     monkeypatch.setitem(sys.modules, 'winreg', registry)
     assert ui_theme.current_theme() == 'light'
+
+
+@pytest.mark.parametrize('skin', ['light', 'dark'])
+def test_command_and_settings_share_styles_and_named_controls(skin):
+    import io
+    import os
+    from xml.etree import ElementTree
+    path = os.path.join(os.path.dirname(ui_theme.RESOURCE_PATH), 'command_pane.xaml')
+    with io.open(path, encoding='utf-8') as stream:
+        source = stream.read()
+    for key, colour in ui_theme.PALETTES[skin].items():
+        source = source.replace('@' + key + '@', colour)
+    assert '@' not in source
+    page = ElementTree.fromstring(source)
+    x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
+    names = {node.get(x + 'Name') for node in page.iter()}
+    assert {'banner', 'brand', 'count', 'searchBar', 'search', 'clear', 'label'} <= names
+    assert {'Section', 'Command'} <= {node.get(x + 'Key') for node in page.iter()}
+
+
+@pytest.mark.parametrize('cancel', [True, False])
+def test_export_settings_round_trip(monkeypatch, cancel):
+    from lowlife import export_rename as export
+    from lowlife.settings_core import TextSettings
+
+    saved = []
+    config = dict(export.DEFAULTS, trigger_substrings=[u'Экспорт', u'PDF'],
+                  extensions=['.pdf'], from_token=u' X ', to_token=u'',
+                  last_seen_command=u'last', last_folder=u'folder')
+
+    def edit(editor, values, allow_transfer):
+        assert not allow_transfer
+        if cancel:
+            return None
+        text = {field.key: field.display(values[field.key]) for field in editor.fields}
+        text['extensions'] = 'PDF, dwg, '
+        text['recursive'] = next(f for f in editor.fields if f.key == 'recursive').display(True)
+        parsed, errors = editor.parse_form(text)
+        assert not errors
+        return parsed
+
+    monkeypatch.setattr(export, 'forms', object())
+    monkeypatch.setattr(export, 'load_config', lambda: dict(config))
+    monkeypatch.setattr(export, 'save_config', saved.append)
+    monkeypatch.setattr(TextSettings, 'show_settings_form', edit)
+    export.configure()
+    assert saved == ([] if cancel else [dict(config, recursive=True, extensions=['.pdf', '.dwg'])])

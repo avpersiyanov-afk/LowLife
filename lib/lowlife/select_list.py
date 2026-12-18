@@ -31,9 +31,22 @@ def _translated(kwargs):
 
 class SelectFromList(forms.SelectFromList):
     def __init__(self, *args, **kwargs):
+        settings = kwargs.pop("settings_window", False)
         self._min_search_chars = kwargs.pop("min_search_chars", 0)
         super(SelectFromList, self).__init__(*args, **kwargs)
         from lowlife import ui_theme
+        if settings:
+            from System.Windows.Controls import StackPanel, Button
+            body = self.Content
+            self.Content = None
+            buttons = StackPanel()
+            cancel = Button()
+            cancel.Content = tr(u"Отмена")
+            cancel.Click += lambda sender, args: self.Close()
+            buttons.Children.Add(cancel)
+            self.select_b.Parent.Children.Remove(self.select_b)
+            buttons.Children.Add(self.select_b)
+            ui_theme.settings_window(self, self.Title, body, buttons, scroll=False)
         ui_theme.apply(self)
 
     @classmethod

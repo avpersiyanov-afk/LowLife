@@ -216,8 +216,8 @@ def show_settings_window(doc):
         TextWrapping, SizeToContent
     )
     from System.Windows.Controls import (
-        StackPanel, TextBlock, TextBox, Button, ComboBox, Orientation, ScrollViewer,
-        ScrollBarVisibility, DockPanel, Dock
+        StackPanel, TextBlock, TextBox, Button, ComboBox, Orientation,
+        DockPanel, Dock
     )
     from System.Windows.Media import Brushes
 
@@ -232,18 +232,13 @@ def show_settings_window(doc):
     all_names = [name for name, _, _ in families]
 
     win = Window()
-    win.Title = tr(u"Настройки: {}").format(BUTTON_NAME)
+    win.Title = tr(u"Настройки: {}").format(tr(BUTTON_NAME))
     win.Width = 620
     win.SizeToContent = SizeToContent.Height
     win.MaxHeight = 900
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
     root = StackPanel()
-    root.Margin = Thickness(16)
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-    win.Content = scroll
 
     def add_text(text, bold=False, size=None, gray=False, top=0, bottom=0, parent=None):
         block = TextBlock()
@@ -339,7 +334,7 @@ def show_settings_window(doc):
         root.Children.Add(row)
         return row, box
 
-    add_text(tr(u"СОУЭ: оповещатели"), bold=True, size=16, bottom=4)
+    heading = tr(u"СОУЭ: оповещатели")
     add_text(tr(u"Списки — семейства, загруженные в проект. При запуске все экземпляры "
              u"выбранных типов на отмеченных уровнях удаляются и ставятся заново."),
              gray=True, bottom=4)
@@ -419,10 +414,6 @@ def show_settings_window(doc):
     other_btn.Click += on_other
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(0, 16, 0, 0)
-    root.Children.Add(buttons)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -468,5 +459,6 @@ def show_settings_window(doc):
     ok_btn.Click += on_ok
     cancel_btn.Click += on_cancel
 
+    ui_theme.settings_window(win, heading, root, buttons)
     ui_theme.apply(win).ShowDialog()
     return result["saved"]

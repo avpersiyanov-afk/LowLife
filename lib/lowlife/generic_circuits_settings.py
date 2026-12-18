@@ -51,11 +51,11 @@ from lowlife import i18n, select_list
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness,
-    FontWeights, HorizontalAlignment, VerticalAlignment, TextWrapping
+    FontWeights, VerticalAlignment, TextWrapping
 )
 from System.Windows.Controls import (
-    StackPanel, TextBlock, TextBox, Button, Orientation, DockPanel, Dock,
-    ScrollViewer, ScrollBarVisibility, RadioButton
+    StackPanel, TextBlock, TextBox, Button, Orientation,
+    RadioButton
 )
 from System.Windows.Media import Brushes
 
@@ -247,44 +247,15 @@ def show_settings_form(doc, values):
     win.Height = 600
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-    outer = DockPanel()
-    outer.LastChildFill = True
-
     root = StackPanel()
-    root.Margin = Thickness(16)
 
-    title = TextBlock()
-    title.Text = tr(u"Настройки кнопки «Цепь (общее)»")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    title.Margin = Thickness(0, 0, 0, 4)
-    root.Children.Add(title)
+    heading = tr(u"Настройки кнопки «Цепь (общее)»")
 
-    hint = TextBlock()
-    hint.Text = tr(u"Значения сохраняются и подставляются при следующих запусках.")
-    hint.FontSize = 11
-    hint.Foreground = Brushes.Gray
-    hint.Margin = Thickness(0, 0, 0, 10)
-    root.Children.Add(hint)
+    intro = tr(u"Значения сохраняются и подставляются при следующих запусках.")
 
     boxes = {}
 
     def add_text_field(key, label_text, hint_text, default, required):
-        label = TextBlock()
-        label.Text = tr(label_text) + (u" *" if required else u"")
-        label.TextWrapping = TextWrapping.Wrap
-        label.Margin = Thickness(0, 10, 0, 2)
-        root.Children.Add(label)
-
-        if hint_text:
-            field_hint = TextBlock()
-            field_hint.Text = tr(hint_text)
-            field_hint.FontSize = 11
-            field_hint.Foreground = Brushes.Gray
-            field_hint.TextWrapping = TextWrapping.Wrap
-            field_hint.Margin = Thickness(0, 0, 0, 2)
-            root.Children.Add(field_hint)
-
         row = StackPanel()
         row.Orientation = Orientation.Horizontal
 
@@ -319,7 +290,8 @@ def show_settings_form(doc, values):
             pick_btn.Click += on_pick_type
             row.Children.Add(pick_btn)
 
-        root.Children.Add(row)
+        ui_theme.settings_field(root, tr(label_text) + (u" *" if required else u""),
+                                row, tr(hint_text) if hint_text else None)
 
     for key, label_text, hint_text, default, _is_list, required, _multiline in TEXT_FIELDS:
         add_text_field(key, label_text, hint_text, default, required)
@@ -439,10 +411,6 @@ def show_settings_form(doc, values):
     # --- нижний ряд кнопок ---
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(buttons, Dock.Bottom)
 
     reset_btn = Button()
     reset_btn.Content = tr(u"Сбросить параметры")
@@ -492,19 +460,12 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, N_(u"Общие цепи"), _on_settings_imported
     )
 
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-
-    outer.Children.Add(buttons)
-    outer.Children.Add(scroll)
-
-    win.Content = outer
     # подсказки в полях: имена параметров, виды, семейства, значения…
     param_autocomplete.attach_by_keys(
         boxes, param_autocomplete.NameSource(doc), values=values
     )
 
+    ui_theme.settings_window(win, heading, root, buttons, intro)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]

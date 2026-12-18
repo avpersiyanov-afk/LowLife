@@ -92,8 +92,7 @@ from System.Windows import (
     FontWeights, HorizontalAlignment, VerticalAlignment, TextWrapping
 )
 from System.Windows.Controls import (
-    StackPanel, TextBlock, TextBox, Button, CheckBox, Orientation, DockPanel, Dock,
-    ScrollViewer, ScrollBarVisibility
+    StackPanel, TextBlock, TextBox, Button, CheckBox, Orientation
 )
 from System.Windows.Media import Brushes
 
@@ -384,30 +383,15 @@ def show_settings_form(doc, values):
     win.Height = 640
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-    outer = DockPanel()
-    outer.LastChildFill = True
-
     root = StackPanel()
-    root.Margin = Thickness(16)
 
-    title = TextBlock()
-    title.Text = tr(u"Пары «рядом с чем ставить -> что ставим»")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    title.Margin = Thickness(0, 0, 0, 4)
-    root.Children.Add(title)
+    heading = tr(u"Пары «рядом с чем ставить -> что ставим»")
 
-    hint = TextBlock()
-    hint.Text = (
+    intro = (
         tr(u"Значения сохраняются и подставляются при следующих запусках. "
         u"Каждая пара — правило: рядом с базовым объектом ставится компаньон "
         u"со смещением и с переносом выбранных параметров.")
     )
-    hint.FontSize = 11
-    hint.Foreground = Brushes.Gray
-    hint.TextWrapping = TextWrapping.Wrap
-    hint.Margin = Thickness(0, 0, 0, 10)
-    root.Children.Add(hint)
 
     # --- параметр-признак строки справочника кабелей (общий на все пары) ---
 
@@ -903,10 +887,6 @@ def show_settings_form(doc, values):
     # --- нижний ряд кнопок ---
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(buttons, Dock.Bottom)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -945,14 +925,7 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, N_(u"расстановки компаньонов"), _on_settings_imported
     )
 
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-
-    outer.Children.Add(buttons)
-    outer.Children.Add(scroll)
-
-    win.Content = outer
+    ui_theme.settings_window(win, heading, root, buttons, intro)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]

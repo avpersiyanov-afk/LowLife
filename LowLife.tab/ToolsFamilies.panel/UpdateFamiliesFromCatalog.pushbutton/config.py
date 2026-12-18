@@ -15,20 +15,12 @@ from lowlife import param_autocomplete
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness, FontWeights,
-    HorizontalAlignment, TextWrapping
+    TextWrapping
 )
 from System.Windows.Controls import (
-    StackPanel, TextBlock, TextBox, CheckBox, Button, Orientation, DockPanel, Dock
+    StackPanel, TextBlock, TextBox, CheckBox, Button, Orientation
 )
 from System.Windows.Media import Brushes
-
-
-def _row_label(text, hint=None):
-    lbl = TextBlock()
-    lbl.Text = text
-    lbl.Margin = Thickness(0, 12, 0, 2)
-    lbl.FontWeight = FontWeights.Bold
-    return lbl
 
 
 win = Window()
@@ -37,13 +29,9 @@ win.Width = 640
 win.Height = 440
 win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-outer = DockPanel()
-outer.LastChildFill = True
 root_panel = StackPanel()
-root_panel.Margin = Thickness(16)
 
 # --- папка каталога ---
-root_panel.Children.Add(_row_label(tr(u"Папка-каталог семейств")))
 folder_row = StackPanel()
 folder_row.Orientation = Orientation.Horizontal
 folder_lbl = TextBlock()
@@ -65,54 +53,46 @@ def on_pick(sender, args):
 pick_btn.Click += on_pick
 folder_row.Children.Add(folder_lbl)
 folder_row.Children.Add(pick_btn)
-root_panel.Children.Add(folder_row)
+ui_theme.settings_field(root_panel, tr(u"Папка-каталог семейств"), folder_row)
 
 # --- мониторинг при открытии ---
 monitor_cb = CheckBox()
-monitor_cb.Content = (
+monitor_cb.Content = TextBlock()
+monitor_cb.Content.Text = (
     tr(u"Тихая проверка актуальности при открытии проекта (уведомление, если "
     u"есть устаревшие; каталог не сканируется)")
 )
 monitor_cb.IsChecked = fc.load_monitor_enabled()
 monitor_cb.Margin = Thickness(0, 16, 0, 0)
-monitor_cb.TextWrapping = TextWrapping.Wrap
+monitor_cb.Content.TextWrapping = TextWrapping.Wrap
 root_panel.Children.Add(monitor_cb)
 
 # --- авто-метка при штатной загрузке ---
 autostamp_cb = CheckBox()
-autostamp_cb.Content = (
+autostamp_cb.Content = TextBlock()
+autostamp_cb.Content.Text = (
     tr(u"Ставить метку даты при штатной загрузке семейства из каталога "
     u"(меню Revit «Загрузить семейство»)")
 )
 autostamp_cb.IsChecked = fc.load_autostamp_enabled()
 autostamp_cb.Margin = Thickness(0, 10, 0, 0)
-autostamp_cb.TextWrapping = TextWrapping.Wrap
+autostamp_cb.Content.TextWrapping = TextWrapping.Wrap
 root_panel.Children.Add(autostamp_cb)
 
 # --- видимый параметр для даты ---
-root_panel.Children.Add(_row_label(tr(u"Видимый параметр типа для даты (необязательно)")))
-hint = TextBlock()
-hint.Text = (
+hint = (
     tr(u"Если задать имя текстового параметра типа — дата каталога дублируется "
     u"в него на всех типоразмерах, где он есть (скрытая метка пишется всегда).")
 )
-hint.FontSize = 11
-hint.Foreground = Brushes.Gray
-hint.TextWrapping = TextWrapping.Wrap
-hint.Margin = Thickness(0, 0, 0, 2)
-root_panel.Children.Add(hint)
 param_box = TextBox()
 param_box.Text = fc.load_stamp_param_name()
 param_box.Padding = Thickness(4)
 param_autocomplete.attach(param_box, param_autocomplete.NameSource())
-root_panel.Children.Add(param_box)
+ui_theme.settings_field(root_panel, tr(u"Видимый параметр типа для даты (необязательно)"),
+                        param_box, hint)
 
 # --- кнопки ---
 buttons = StackPanel()
-buttons.Orientation = Orientation.Horizontal
-buttons.HorizontalAlignment = HorizontalAlignment.Right
-buttons.Margin = Thickness(16, 8, 16, 12)
-DockPanel.SetDock(buttons, Dock.Bottom)
 
 cancel_btn = Button()
 cancel_btn.Content = tr(u"Отмена")
@@ -140,9 +120,7 @@ cancel_btn.Click += on_cancel
 buttons.Children.Add(cancel_btn)
 buttons.Children.Add(ok_btn)
 
-outer.Children.Add(buttons)
-outer.Children.Add(root_panel)
-win.Content = outer
+ui_theme.settings_window(win, win.Title, root_panel, buttons)
 ui_theme.apply(win).ShowDialog()
 
 if state["ok"]:

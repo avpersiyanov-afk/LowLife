@@ -45,12 +45,10 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                   <Setter Property="Padding" Value="16,8"/>
                 </Style>
               </Window.Resources>
-              <Grid Margin="18" Background="White" TextElement.FontFamily="Segoe UI" TextElement.FontSize="13" UseLayoutRounding="True">
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="570"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBlock x:Name="heading" Grid.ColumnSpan="2" FontSize="16" FontWeight="Bold" Margin="0,0,0,16"/>
-                <TabControl x:Name="tabs" Grid.Row="1" Margin="0,0,18,0" BorderBrush="#D8DCE0" Background="White"/>
-                <Border Grid.Row="1" Grid.Column="1" BorderBrush="#D8DCE0" BorderThickness="1" CornerRadius="4" Padding="16" Background="#FAFBFC">
+                <TabControl x:Name="tabs" Margin="0,0,18,0" BorderBrush="#D8DCE0" Background="White"/>
+                <Border Grid.Column="1" BorderBrush="#D8DCE0" BorderThickness="1" CornerRadius="4" Padding="16" Background="#FAFBFC">
                 <Grid>
                   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <TextBlock x:Name="summary" FontSize="16" FontWeight="Bold" TextWrapping="Wrap"/>
@@ -58,14 +56,10 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                   <TextBlock x:Name="explanation" Grid.Row="2" FontSize="12" Foreground="#606770" TextWrapping="Wrap"/>
                 </Grid>
                 </Border>
-                <DockPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,16,0,0" LastChildFill="False">
-                  <StackPanel x:Name="transfer" DockPanel.Dock="Left" Orientation="Horizontal"/>
-                  <StackPanel x:Name="footer" DockPanel.Dock="Right" Orientation="Horizontal"/>
-                </DockPanel>
               </Grid>
             </Window>''', literal_string=True)
             self.Title = tr(u'Огнезащитные короба — настройки', u'Fire enclosures — settings')
-            self.heading.Text = self.Title
+            footer = StackPanel()
             self.values = cfg.normalize(values if values is not None else cfg.load())
             self.result = None
             self.loading = True
@@ -193,13 +187,16 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                 ('enclosure_note_param', tr(u'Параметр примечания (пусто — штатные Комментарии)', u'Note parameter (blank — built-in Comments)'))]:
                 self.boxes[key] = self.field(label, self.values[key])
             param_autocomplete.attach_by_keys(self.boxes, param_autocomplete.NameSource(doc))
-            cancel = self.button(self.footer, tr(u'Отмена', u'Cancel'), lambda s, e: self.Close())
+            cancel = self.button(footer, tr(u'Отмена', u'Cancel'), lambda s, e: self.Close())
             cancel.IsCancel = True
-            save = self.button(self.footer, tr(u'Сохранить', u'Save'), self.accept)
+            save = self.button(footer, tr(u'Сохранить', u'Save'), self.accept)
             save.FontWeight = FontWeights.Bold
             save.Margin = Thickness(0)
-            settings_transfer.add_transfer_buttons(self.transfer, cfg.STORE.read, cfg.STORE.write,
+            settings_transfer.add_transfer_buttons(footer, cfg.STORE.read, cfg.STORE.write,
                                                   tr(u'огнезащитных коробов', u'fire enclosures'), self.reload)
+            body = self.Content
+            self.Content = None
+            ui_theme.settings_window(self, self.Title, body, footer, scroll=False)
             self.rebuild_rows(self.values['trays'])
             self.update_ratings(self.values['rating'])
             self.update_wall_controls()

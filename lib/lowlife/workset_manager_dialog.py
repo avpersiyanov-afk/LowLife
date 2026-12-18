@@ -34,8 +34,6 @@ def _window(title):
     win.MinWidth, win.MinHeight = 780, 500
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
     outer = DockPanel()
-    outer.Margin = Thickness(14)
-    win.Content = outer
     return win, outer
 
 
@@ -81,8 +79,6 @@ def edit(rules, names, linked_names):
     outer.Children.Add(columns)
     footer = StackPanel()
     footer.Orientation = Orientation.Horizontal
-    DockPanel.SetDock(footer, Dock.Bottom)
-    outer.Children.Add(footer)
     status = TextBlock()
     status.TextWrapping = TextWrapping.Wrap
     DockPanel.SetDock(status, Dock.Bottom)
@@ -172,8 +168,8 @@ def edit(rules, names, linked_names):
     _button(tools, N_(u'Из текущей модели…'), from_model)
     _button(tools, N_(u'Из связей…'), from_links)
     _button(tools, N_(u'Сохранить правила'), save)
-    _button(footer, N_(u'Предварительный просмотр…'), accept)
     close = _button(footer, N_(u'Отмена'), lambda sender, args: win.Close())
+    _button(footer, N_(u'Предварительный просмотр…'), accept)
     close.IsCancel = True
     # Reuse common JSON import/export. Invalid imported rules never replace settings.
     settings_transfer.add_transfer_buttons(footer, export_rules, import_rules,
@@ -181,6 +177,7 @@ def edit(rules, names, linked_names):
     for rule in rules:
         add(rule)
     search.TextChanged += filter_rows
+    ui_theme.settings_window(win, win.Title, outer, footer, scroll=False)
     ui_theme.apply(win).ShowDialog()
     return result
 
@@ -200,6 +197,8 @@ def confirm(preview):
 def confirm_lines(title, lines, back_caption, owner=None):
     """Scrollable, copyable change preview. Closing the window cancels."""
     win, outer = _window(title)
+    outer.Margin = Thickness(14)
+    win.Content = outer
     if owner is not None:
         win.Owner = owner
         win.WindowStartupLocation = WindowStartupLocation.CenterOwner

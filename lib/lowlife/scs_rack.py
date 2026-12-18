@@ -11,10 +11,11 @@ from lowlife.i18n import tr
 from lowlife.params import get_string_param, set_string_param, get_double_param, set_element_id_param
 from lowlife.scs import safe_element_name
 from lowlife.scs_settings import list_symbols_by_categories
-from lowlife.settings_core import JsonStore
+from lowlife.settings_core import JsonStore, TextField, TextSettings
 from lowlife.scs_rack_core import cabinet_choices, selected_ports, check_config, layout
 
-STORE = JsonStore('LowLifeRack_settings.json', share=False)
+SETTINGS_FILE_NAME = 'LowLifeRack_settings.json'
+STORE = JsonStore(SETTINGS_FILE_NAME, share=False)
 MARK = DB.BuiltInParameter.ALL_MODEL_MARK
 
 
@@ -303,7 +304,8 @@ def manage_profiles(forms, cfg):
     save = tr(u"Экспортировать JSON", u"Export JSON")
     clone = tr(u"Сохранить новую компоновку на основе существующей", u"Save a layout variant")
     title = tr(u"Компоновки шкафов", u"Rack layouts")
-    action = SelectFromList.show([clone, save, load], title=title) if cfg.get('version') == 2 else load
+    action = (SelectFromList.show([clone, save, load], title=title, settings_window=True)
+              if cfg.get('version') == 2 else load)
     if action == save:
         _export(STORE.read, title)
     elif action == load:
@@ -315,28 +317,36 @@ def manage_profiles(forms, cfg):
                 forms.alert(tr(u"Настройки сохранены в {}", u"Settings saved to {}").format(STORE.path()))
     elif action == clone:
         profiles = {p['name']: p for p in check_config(cfg)['profiles']}
-        source = SelectFromList.show(sorted(profiles), title=title)
+        source = SelectFromList.show(sorted(profiles), title=title, settings_window=True)
         if not source:
             return
-        name = forms.ask_for_string(prompt=tr(u"Новое имя компоновки", u"New layout name"))
-        if not name or not name.strip():
-            return
-        variant = dict(profiles[source], name=name.strip())
-        prefix = forms.ask_for_string(default=variant['prefix'], prompt=tr(
-            u"Префикс позиций оборудования", u"Item number prefix"))
-        if not prefix or not prefix.strip():
-            return
-        variant['prefix'] = prefix.strip()
-        for key, title in [('top', tr(u"Сверху вниз", u"Top down")),
+        variant = dict(profiles[source])
+        fields = [
+            TextField('name', u'', tr(u"Новое имя компоновки", u"New layout name"), required=True),
+            TextField('prefix', u'', tr(u"Префикс позиций оборудования", u"Item number prefix"),
+                      required=True),
+        ]
+        values = {'prefix': variant['prefix']}
+        for key, label in [('top', tr(u"Сверху вниз", u"Top down")),
                            ('block', tr(u"Повторяемый блок", u"Repeating block")),
                            ('bottom', tr(u"Снизу вверх", u"Bottom up")),
                            ('rear', tr(u"Сзади снизу вверх", u"Rear bottom up"))]:
-            sequence = u', '.join(role or '-' for role in variant[key])
-            prompt = tr(u"{} · через запятую, дефис = 1U зазор, 0 = пусто",
-                        u"{} · comma-separated, dash = 1U gap, 0 = empty").format(title)
-            raw = forms.ask_for_string(default=sequence or '0', prompt=prompt)
-            if not raw:
+            fields.append(TextField(key, u'', label, required=True))
+            values[key] = u', '.join(role or '-' for role in variant[key]) or '0'
+        editor = TextSettings(SETTINGS_FILE_NAME, title, clone, title, fields,
+                              intro=tr(u"Позиции через запятую. Дефис означает зазор 1U, 0 — пустой раздел.",
+                                       u"Separate items with commas. A dash means a 1U gap, 0 an empty section."))
+        while True:
+            values = editor.show_settings_form(values, allow_transfer=False)
+            if values is None:
                 return
+            missing = editor.missing(values, [field.key for field in fields])
+            if not missing:
+                break
+            forms.alert(tr(u"Заполните:\n\n") + u"\n".join(missing))
+        variant.update(name=values['name'].strip(), prefix=values['prefix'].strip())
+        for key in ('top', 'block', 'bottom', 'rear'):
+            raw = values[key]
             variant[key] = [] if raw.strip() == '0' else [
                 None if part.strip() == '-' else part.strip() for part in raw.split(',')]
         cfg['profiles'].append(variant)

@@ -52,11 +52,11 @@ from lowlife import json_snapshot_rooms
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness,
-    FontWeights, HorizontalAlignment, TextWrapping
+    FontWeights, TextWrapping
 )
 from System.Windows.Controls import (
     StackPanel, TextBlock, TextBox, Button, CheckBox, RadioButton,
-    Orientation, DockPanel, Dock, ScrollViewer, ScrollBarVisibility
+    Orientation, ScrollBarVisibility
 )
 from System.Windows.Media import Brushes
 
@@ -179,14 +179,6 @@ class _NameOption(object):
         return self.name
 
 
-def _section(root, text):
-    tb = TextBlock()
-    tb.Text = text
-    tb.FontWeight = FontWeights.Bold
-    tb.Margin = Thickness(0, 16, 0, 2)
-    root.Children.Add(tb)
-
-
 def _hint(root, text):
     tb = TextBlock()
     tb.Text = text
@@ -233,30 +225,15 @@ def show_settings_form(doc, values):
     win.Height = 820
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-    outer = DockPanel()
-    outer.LastChildFill = True
-
     root = StackPanel()
-    root.Margin = Thickness(16)
 
-    title = TextBlock()
-    title.Text = tr(u"Что выгружать в снимок модели")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    title.Margin = Thickness(0, 0, 0, 4)
-    root.Children.Add(title)
+    heading = tr(u"Что выгружать в снимок модели")
 
-    hint = TextBlock()
-    hint.Text = (tr(u"Значения сохраняются и подставляются при следующих запусках. "
+    intro = (tr(u"Значения сохраняются и подставляются при следующих запусках. "
                  u"Чем уже выгрузка, тем меньше файл и тем легче его разобрать."))
-    hint.FontSize = 11
-    hint.Foreground = Brushes.Gray
-    hint.TextWrapping = TextWrapping.Wrap
-    hint.Margin = Thickness(0, 0, 0, 4)
-    root.Children.Add(hint)
 
     # --- ① область ---------------------------------------------------------
-    _section(root, tr(u"① Какие элементы"))
+    panel = ui_theme.settings_section(root, tr(u"① Какие элементы"))
     scope_buttons = {}
     for key, label in SCOPE_LABELS:
         rb = RadioButton()
@@ -264,17 +241,17 @@ def show_settings_form(doc, values):
         rb.GroupName = "json_snapshot_scope"
         rb.Margin = Thickness(0, 2, 0, 2)
         rb.IsChecked = (values.get(SCOPE_KEY) == key)
-        root.Children.Add(rb)
+        panel.Children.Add(rb)
         scope_buttons[key] = rb
-    _hint(root, tr(u"Активный вид — то, что видно на текущем плане/3D-виде или в "
+    _hint(panel, tr(u"Активный вид — то, что видно на текущем плане/3D-виде или в "
                 u"текущей спецификации. Электрические цепи на виде не видны — "
                 u"их добавляет флажок «Электрические цепи» ниже."))
 
     # --- ② категории -------------------------------------------------------
-    _section(root, tr(u"② Категории (по одной на строке)"))
-    cat_box = _multiline_box(root, values.get(CATEGORIES_KEY, u""))
-    cat_btn = _pick_button(root, tr(u"Выбрать из модели…"))
-    _hint(root, tr(u"Имена категорий как в Revit. Пусто — все категории модели "
+    panel = ui_theme.settings_section(root, tr(u"② Категории (по одной на строке)"))
+    cat_box = _multiline_box(panel, values.get(CATEGORIES_KEY, u""))
+    cat_btn = _pick_button(panel, tr(u"Выбрать из модели…"))
+    _hint(panel, tr(u"Имена категорий как в Revit. Пусто — все категории модели "
                 u"(без аннотаций, осей, уровней и видов)."))
 
     def on_pick_categories(sender, args):
@@ -298,10 +275,10 @@ def show_settings_form(doc, values):
     cat_btn.Click += on_pick_categories
 
     # --- ③ параметры -------------------------------------------------------
-    _section(root, tr(u"③ Параметры (по одному на строке)"))
-    param_box = _multiline_box(root, values.get(PARAMS_KEY, u""))
-    param_btn = _pick_button(root, tr(u"Выбрать из модели…"))
-    _hint(root, tr(u"Имена параметров экземпляра (и типа, если включено ниже). "
+    panel = ui_theme.settings_section(root, tr(u"③ Параметры (по одному на строке)"))
+    param_box = _multiline_box(panel, values.get(PARAMS_KEY, u""))
+    param_btn = _pick_button(panel, tr(u"Выбрать из модели…"))
+    _hint(panel, tr(u"Имена параметров экземпляра (и типа, если включено ниже). "
                 u"Пусто — все параметры. Список «Выбрать из модели» берётся по "
                 u"категориям из пункта ②; «✎» — параметр можно править."))
 
@@ -331,22 +308,22 @@ def show_settings_form(doc, values):
     param_btn.Click += on_pick_params
 
     # --- ④ дополнительно ---------------------------------------------------
-    _section(root, tr(u"④ Дополнительно"))
+    panel = ui_theme.settings_section(root, tr(u"④ Дополнительно"))
     flag_boxes = {}
     for key, label, hint_text, _default in FLAGS:
         cb = CheckBox()
         cb.Content = tr(label)
         cb.IsChecked = bool(values.get(key))
         cb.Margin = Thickness(0, 8, 0, 0)
-        root.Children.Add(cb)
+        panel.Children.Add(cb)
         flag_boxes[key] = cb
-        _hint(root, tr(hint_text))
+        _hint(panel, tr(hint_text))
 
     # --- ⑤ параметры помещений ---------------------------------------------
-    _section(root, tr(u"⑤ Параметры помещений и пространств (по одному на строке)"))
-    room_box = _multiline_box(root, values.get(ROOM_PARAMS_KEY, u""))
-    room_btn = _pick_button(root, tr(u"Выбрать из модели…"))
-    _hint(root, tr(u"Добавляются в раздел \"rooms\", если включён флажок "
+    panel = ui_theme.settings_section(root, tr(u"⑤ Параметры помещений и пространств (по одному на строке)"))
+    room_box = _multiline_box(panel, values.get(ROOM_PARAMS_KEY, u""))
+    room_btn = _pick_button(panel, tr(u"Выбрать из модели…"))
+    _hint(panel, tr(u"Добавляются в раздел \"rooms\", если включён флажок "
                 u"«Помещения и пространства». Номер, имя, уровень, площадь, "
                 u"объём, высота и контур выгружаются всегда. Для воздушного "
                 u"баланса — параметры расходов пространств."))
@@ -378,10 +355,6 @@ def show_settings_form(doc, values):
 
     # --- нижний ряд кнопок -------------------------------------------------
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(buttons, Dock.Bottom)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -425,14 +398,7 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, tr(u"выгрузки JSON"), _on_settings_imported
     )
 
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-
-    outer.Children.Add(buttons)
-    outer.Children.Add(scroll)
-
-    win.Content = outer
+    ui_theme.settings_window(win, heading, root, buttons, intro)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]
