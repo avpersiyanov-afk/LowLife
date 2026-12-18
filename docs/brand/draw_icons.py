@@ -764,6 +764,14 @@ def fire_trays(c):
     c.line([(39, 19), (48, 28), (57, 19)], ORANGE, 4)
 
 
+def fire_tray_list(c):
+    fire_enclosure(c)
+    c.rect((43, 42, 88, 85), BLUE, WHITE, 3, 4)
+    for y in (52, 63, 74):
+        c.circle((52, y), 2, ORANGE, ORANGE, 1)
+        c.line([(60, y), (79, y)], BLUE, 3)
+
+
 def fire_mark(c):
     fire_enclosure(c)
     c.rect((53, 55, 88, 87), BLUE, WHITE, 3, 3)
@@ -1039,6 +1047,7 @@ ICONS = [
     ("FireBoxes.panel/DrawFireBox.pushbutton", draw_fire_enclosure),
     ("FireBoxes.panel/AddInternalTrays.pushbutton", fire_trays),
     ("FireBoxes.panel/MarkInsideFireBox.pushbutton", fire_mark),
+    ("FireBoxes.panel/ListFireBoxTrays.pushbutton", fire_tray_list),
     ("ToolsCables.panel/RouteQuantities.pushbutton", route_quantities),
     ("Tools.panel/HideLinkedElements.pushbutton", hide_linked_elements),
     ("Tools.panel/LinkViews.pushbutton", link_views),
