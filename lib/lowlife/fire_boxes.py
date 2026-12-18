@@ -946,8 +946,8 @@ def geometry_solids(element):
     return result
 
 
-def mark_targets(doc, settings, progress=None):
-    """Return only changed host instances, including stale flags far from any box."""
+def mark_targets(doc, settings, progress=None, list_trays=False):
+    """Return flag changes, or all intersecting trays paired with True in read-only list mode."""
     from lowlife.cable_tray import find_trays_and_fittings
     from lowlife.opening_tasks_neighbors import overlaps_volume
     from lowlife.ss1_easy_settings import is_yes_no_param
@@ -988,7 +988,7 @@ def mark_targets(doc, settings, progress=None):
             nearby.setdefault(eid(element_id), []).extend(volumes)
 
     changes = []
-    name = settings['inside_flag_param'].strip()
+    name = None if list_trays else settings['inside_flag_param'].strip()
     for index, element in enumerate(trays):
         if progress is not None and index % 50 == 0:
             progress.update_progress(index, len(trays))
@@ -997,12 +997,17 @@ def mark_targets(doc, settings, progress=None):
         key = eid(element.Id)
         if key in boxes:
             continue
-        params = element.GetParameters(name)
-        if (len(params) != 1 or params[0].StorageType != DB.StorageType.Integer
-                or not is_yes_no_param(params[0])):
-            raise ValueError(tr(u'Проверьте параметр Да/Нет «{}» у элемента {}.',
-                                u'Check Yes/No parameter "{}" on element {}.').format(name, key))
-        checked = bool(params[0].AsInteger())
+        if list_trays:
+            if not in_categories(element, (CURVE_CATS[1],)):
+                continue
+            checked = False  # Include every hit regardless of the stored flag.
+        else:
+            params = element.GetParameters(name)
+            if (len(params) != 1 or params[0].StorageType != DB.StorageType.Integer
+                    or not is_yes_no_param(params[0])):
+                raise ValueError(tr(u'Проверьте параметр Да/Нет «{}» у элемента {}.',
+                                    u'Check Yes/No parameter "{}" on element {}.').format(name, key))
+            checked = bool(params[0].AsInteger())
         if key not in nearby and not checked:
             continue
         solids = geometry_solids(element)
@@ -1016,6 +1021,27 @@ def mark_targets(doc, settings, progress=None):
         if checked != inside:
             changes.append((element, inside))
     return changes
+
+
+def select_enclosed_trays(uidoc, hits):
+    from lowlife import select_list
+    from lowlife.route_preview import select_elements
+
+    if not hits:
+        forms.alert(tr(u'В ОКК не найдено кабельных лотков.', u'No cable trays found in fire enclosures.'))
+        return
+    labels = []
+    by_label = {}
+    for element, _inside in sorted(hits, key=lambda pair: eid(pair[0].Id)):
+        label = u'ID {}  |  {}'.format(eid(element.Id), type_name(element))
+        labels.append(label)
+        by_label[label] = element
+    chosen = select_list.SelectFromList.show(
+        labels, multiselect=True, checked_only=True,
+        title=tr(u'Лотки в ОКК ({})', u'Trays in fire enclosures ({})').format(len(labels)),
+        button_name=tr(u'Выбрать в модели', u'Select in model'))
+    if chosen:
+        select_elements(uidoc, [by_label[label] for label in chosen])
 
 
 def draw(doc, uidoc, settings):
@@ -1054,10 +1080,13 @@ def run(doc, uidoc, action):
             draw(doc, uidoc, settings)
             return  # The native command begins after this API context returns.
         else:
-            if action == 'mark':
+            if action in ('mark', 'list_trays'):
                 with forms.ProgressBar(title=tr(u'Проверка содержимого короба', u'Checking enclosure contents'),
                                        cancellable=True) as progress:
-                    changes = mark_targets(doc, settings, progress)
+                    changes = mark_targets(doc, settings, progress, list_trays=(action == 'list_trays'))
+                if action == 'list_trays':
+                    select_enclosed_trays(uidoc, changes)
+                    return
                 if not changes:
                     forms.alert(tr(u'Отметки ОКК актуальны.', u'Enclosure flags are up to date.'))
                     return

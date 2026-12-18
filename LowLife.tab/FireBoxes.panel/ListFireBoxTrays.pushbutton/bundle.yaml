@@ -1,0 +1,4 @@
+title: "ID лотков\nв ОКК"
+title_en: "Tray IDs in\nenclosures"
+tooltip: Показывает ID и типы лотков, полностью или частично проходящих в ОКК. Найдите лотки по ID, отметьте нужные строки и нажмите «Выбрать в модели». Флажки ОКК не изменяются.
+tooltip_en: Lists IDs and types of cable trays fully or partly inside fire enclosures. Search by ID, check the rows and click Select in model. Enclosure flags stay unchanged.

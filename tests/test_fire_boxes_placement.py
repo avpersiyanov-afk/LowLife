@@ -288,7 +288,7 @@ def test_enclosure_commands_request_only_missing_parameter(action, config_mode, 
     scope = dict(EXEC_PARAMS=NS(config_mode=config_mode),
                  cfg=NS(load=lambda: saved, STORE=NS(update=update)),
                  _choose_inside_flag=choose_flag, fire_boxes_ui=NS(show=show), pick=pick_elements,
-                 mark_targets=lambda doc, settings, progress: calls.append('scan'),
+                 mark_targets=lambda doc, settings, progress, **kwargs: calls.append('scan'),
                  forms=NS(alert=lambda *args: None, ProgressBar=lambda **kw: nullcontext()), tr=lambda ru, en: en,
                  script=NS(get_logger=lambda: NS(exception=lambda: None)))
     exec(compile(tree, str(source), 'exec'), scope)
@@ -507,9 +507,40 @@ def test_mark_targets_whole_model(monkeypatch):
     settings = {'inside_flag_param': 'Flag'}
     changes = scope['mark_targets'](doc, settings)
     assert [(el.Id, value) for el, value in changes] == [(1, True), (2, False), (3, False)]
+    # A missing flag must not block listing. Only cable trays are shown,
+    # even if a fitting intersects the same enclosure.
+    scope['in_categories'] = lambda el, cats: el.Id != 4
+    inside = scope['mark_targets'](doc, {}, list_trays=True)
+    assert [el.Id for el, value in inside] == [1]
+    scope['in_categories'] = lambda el, cats: True
+    assert [el.Id for el, value in scope['mark_targets'](doc, {}, list_trays=True)] == [1, 4]
     scope['geometry_solids'] = lambda e: []
     with pytest.raises(ValueError, match='Missing enclosure geometry'):
         scope['mark_targets'](doc, settings)
     trays.pop(4)
     with pytest.raises(ValueError, match='No enclosures'):
         scope['mark_targets'](doc, settings)
+
+
+@pytest.mark.parametrize('cancel', [True, False])
+def test_select_enclosed_trays_preserves_id_order_and_handles_cancel(monkeypatch, cancel):
+    import sys
+    import lowlife
+    source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name == 'select_enclosed_trays']
+    selected = []
+
+    def show(rows, **options):
+        assert rows == ['ID 2  |  Tray', 'ID 10  |  Tray', 'ID 20  |  Tray']
+        assert options['multiselect']
+        return None if cancel else [rows[0], rows[2]]
+
+    monkeypatch.setattr(lowlife, 'select_list', NS(SelectFromList=NS(show=show)), raising=False)
+    monkeypatch.setitem(sys.modules, 'lowlife.route_preview',
+                        NS(select_elements=lambda doc, items: selected.append([e.Id for e in items])))
+    scope = dict(eid=int, type_name=lambda el: 'Tray', tr=lambda ru, en: en)
+    exec(compile(tree, str(source), 'exec'), scope)
+    scope['select_enclosed_trays'](object(), [(NS(Id=i), True) for i in [20, 2, 10]])
+    assert selected == ([] if cancel else [[2, 20]])
