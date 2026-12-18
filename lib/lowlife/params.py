@@ -8,7 +8,22 @@ except NameError:  # Python 3
     unicode = str
 
 
-from Autodesk.Revit.DB import StorageType, ElementId
+from Autodesk.Revit.DB import (StorageType, ElementId, WorksharingUtils,
+                               CheckoutStatus, ModelUpdatesStatus)
+
+
+def worksharing_conflict(doc, element):
+    """Return a known worksharing conflict before an attempted parameter write."""
+    if not doc.IsWorkshared:
+        return None
+    if WorksharingUtils.GetCheckoutStatus(doc, element.Id) == CheckoutStatus.OwnedByOtherUser:
+        return 'owned'
+    status = WorksharingUtils.GetModelUpdatesStatus(doc, element.Id)
+    if status == ModelUpdatesStatus.DeletedInCentral:
+        return 'deleted'
+    if status == ModelUpdatesStatus.UpdatedInCentral:
+        return 'updated'
+    return None
 
 
 def set_element_id_param(el, name, element_id):

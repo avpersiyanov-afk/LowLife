@@ -560,3 +560,23 @@ def test_enclosed_tray_selection_updates_without_closing():
     window.closed = True
     scope['_select'](window, grid, None)
     assert events == [['a'], ['b'], ['b', 'c']]
+
+
+def test_okk_worksharing_filter_preserves_flags_and_reports_blocked_ids():
+    folder = Path(__file__).parents[1] / 'lib/lowlife'
+    scope = dict(eid=int, tr=lambda ru, en: en, unicode=str,
+                 WorksharingUtils=NS(GetCheckoutStatus=lambda doc, i: 'busy' if i == 2 else None,
+                                     GetModelUpdatesStatus=lambda doc, i: {3: 'deleted', 4: 'updated'}.get(i)),
+                 CheckoutStatus=NS(OwnedByOtherUser='busy'),
+                 ModelUpdatesStatus=NS(DeletedInCentral='deleted', UpdatedInCentral='updated'))
+    for filename, name in [('params.py', 'worksharing_conflict'), ('fire_boxes.py', 'editable_marks')]:
+        tree = ast.parse((folder / filename).read_text(encoding='utf-8'))
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+        exec(compile(ast.Module(body=[node], type_ignores=[]), filename, 'exec'), scope)
+    changes = [(NS(Id=i), i != 5) for i in range(1, 6)]
+    editable = scope['editable_marks']
+    assert editable(NS(IsWorkshared=False), changes) == (changes, {})
+    allowed, skipped = editable(NS(IsWorkshared=True), changes)
+    assert allowed == [changes[0], changes[4]]
+    assert skipped == {'owned': [2], 'deleted': [3], 'updated': [4]}
+    assert editable(NS(IsWorkshared=True), changes[1:4]) == ([], skipped)
