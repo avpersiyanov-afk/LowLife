@@ -11,21 +11,43 @@ FT_TO_M = 0.3048
 COPPER_RESISTIVITY = 0.018
 # Escape Cyrillic units (В, мА, мм²) for IronPython source loaders using Latin-1.
 _MODE = re.compile(u"(\\d+(?:[.,]\\d+)?)\\s*[\u0412V]\\b.*\\b[\u043cm][\u0410A]\\b", re.I)
-_SECTION = re.compile(u"(\\d+(?:[.,]\\d+)?)\\s*(?:\u043c\u043c\\.?\\s*\u043a\u0432|\u043c\u043c[\u00b22]|mm[\u00b22])", re.I)
+_SECTION = re.compile(u"(?<![0-9.,+-])(\\d+(?:[.,]\\d+)?)\\s*(?:\u043c\u043c\\.?\\s*\u043a\u0432|\u043c\u043c[\u00b22]|mm[\u00b22])", re.I)
 
 
 def conductor_parts(label, mask=u"{mark} {section}\u043c\u043c\u00b2", descriptions=()):
     """Extract conductor mark and copper cross-section using a configurable mask."""
     text = label or u""
-    match = _SECTION.search(text)
-    section = float(match.group(1).replace(",", ".")) if match else None
-    mark = text[:match.start()].strip(" -") if match else text.strip()
+    mark, section = text.strip(), None
+    tokens = re.split(u"(\\{mark\\}|\\{section\\})", (mask or u"").strip())
+    if (len(tokens) == 5 and tokens[1] != tokens[3] and tokens[2]
+            and not any(u"{" in part or u"}" in part for part in tokens[::2])):
+        fields = {u"{mark}": u"(?P<mark>.+?)",
+                  u"{section}": u"(?P<section>[0-9]+(?:[.,][0-9]+)?)"}
+        pattern = []
+        for index, token in enumerate(tokens):
+            if index % 2:
+                pattern.append(fields[token])
+            else:
+                for literal in re.split(u"(\\s+)", token):
+                    pattern.append(u"\\s+" if literal.isspace() else re.escape(literal))
+        match = re.match(u"".join(pattern) + u"\\Z", mark, re.I)
+        if match:
+            mark = match.group("mark").strip(" -")
+            section = float(match.group("section").replace(",", "."))
+
+    # Keep explicit area units as a fallback, including compact labels like 3x2.5mm2.
     if section is None:
-        for description in descriptions:
-            match = _SECTION.search(description or u"")
+        for index, source in enumerate([text] + list(descriptions or ())):
+            match = _SECTION.search(source or u"")
             if match:
-                section = float(match.group(1).replace(",", "."))
-                break
+                value = float(match.group(1).replace(",", "."))
+                if value > 0 and not math.isinf(value):
+                    section = value
+                    if index == 0:
+                        mark = text[:match.start()].strip(" -")
+                    break
+    elif section <= 0 or math.isinf(section):
+        section = None
     return {"mark": mark, "section_mm2": section, "label": text, "mask": mask}
 
 
