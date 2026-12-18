@@ -194,7 +194,7 @@ with revit.Transaction("Assign SKUD Circuits And Cables"):
             wire_type_id = CATEGORY_WIRE_TYPE_IDS.get(device_category) if device_category else None
 
             if select_cable is not None:
-                wire_type_id = select_cable(dev, wire_type_id, len(normal_devs)==1)
+                wire_type_id = select_cable(dev, wire_type_id, len(normal_devs)==1, circuit=c)
             if wire_type_id is not None:
                 if set_circuit_wire_type(doc, c, wire_type_id):
                     cables_written += 1

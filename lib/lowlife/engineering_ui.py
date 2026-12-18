@@ -77,10 +77,11 @@ def check_action():
     write=tr(u"Передать параметры выбранным узлам",u"Transfer to selected nodes")
     labels=tr(u"Сверить текст выбранных марок",u"Check selected tag labels")
     kit=tr(u"Проверить комплектность решения",u"Check solution completeness")
-    action_type=CommandSwitchWindow.show([audit,labels,kit,write],message=tr(
+    cables=tr(u"Проверить подбор кабеля",u"Review cable selection")
+    action_type=CommandSwitchWindow.show([audit,labels,kit,cables,write],message=tr(
         u"Проверка не изменяет модель. Передача требует подтверждения.",
         u"Checking is read-only. Transfer requires confirmation."))
-    return {audit:'audit',labels:'labels',kit:'kit',write:'write'}.get(action_type)
+    return {audit:'audit',labels:'labels',kit:'kit',cables:'cables',write:'write'}.get(action_type)
 
 
 def select_label_field(doc,cfg,data,tool):
@@ -171,6 +172,9 @@ def run(doc, action, settings=False):
         forms.alert(tr(u"Сначала обновите базу",u"Sync the database first"))
         return
     if action=='CheckEngineering':
+        if action_type=='cables':
+            check_cables(doc,cfg,data)
+            return
         if action_type=='kit':
             check_solution(doc,cfg,data)
             return
@@ -324,3 +328,59 @@ def check_solution(doc,cfg,data):
         print(tr(u"Не распознаны однозначно — {}",u"Unresolved — {}").format(u', '.join(report['unresolved'])))
     if report['unused']:
         print(tr(u"Вне состава — {}",u"Outside the solution — {}").format(u', '.join(report['unused'])))
+
+
+
+def check_cables(doc,cfg,data):
+    """Report one candidate per physical connection without changing circuit parameters."""
+    from pyrevit import forms, revit, script
+    from lowlife.element_ids import id_value
+    from lowlife.name_by_mask import device_circuits
+    from lowlife.select_list import SelectFromList
+    ctx=adapter.Context(cfg,data,'compare','scan')
+    selected=[x for x in revit.get_selection().elements if getattr(x,'Symbol',None) and not x.ViewSpecific]
+    if not selected:
+        forms.alert(tr(u"Выберите приборы в модели.",u"Select devices in the model."))
+        return
+    roles={u"{} · {}".format(x['code'],x['name']):x['id']
+           for x in ctx.catalog.by_kind['connection_roles'] if x['active']}
+    if not roles or not ctx.facts['system']:
+        forms.alert(tr(u"Проверьте код системы и назначения подключений в выпуске.",
+                       u"Check the system code and connection roles in this release."))
+        return
+    label=SelectFromList.show(sorted(roles),multiselect=False,
+                              title=tr(u"Назначение подключения",u"Connection role"))
+    if not label:
+        return
+    index=adapter.CableIndex(doc,ctx,ctx.facts['system'])
+    states={
+        'port':tr(u"Нет единственного подключения",u"No unique port"),
+        'type':tr(u"Не определён тип",u"Unresolved type"),
+        'product':tr(u"Не определено изделие",u"Unresolved product"),
+        'none':tr(u"Нет действующего правила",u"No applicable rule"),
+        'conflict':tr(u"Конфликт правил",u"Conflicting rules"),
+        'schedule':tr(u"Проверьте ключ спецификации",u"Check schedule key"),
+        'exact':tr(u"Подобран",u"Matched"),
+        'alternatives':tr(u"Правила совпадают",u"Matching rules"),
+        'multi':tr(u"Несколько нагрузок",u"Multiple loads"),
+        'empty':tr(u"Нет цепи нагрузки",u"No load circuit")}
+    rows=[]
+    for device in selected:
+        for circuit in device_circuits(device) or [None]:
+            info=index.evaluate(device,roles[label],circuit)
+            rule=info['selected']
+            status=info['state']
+            if circuit is None:
+                status='empty'
+            elif circuit.Elements.Size!=1:
+                status='multi'
+            rows.append([id_value(device.Id),id_value(circuit.Id) if circuit else '-',
+                         unicode(circuit.SystemType) if circuit else '-',
+                         ctx.rows[rule['cable']]['name'] if rule else '-',
+                         rule['code'] if rule else '-',
+                         ctx.rows[rule['requirement']]['code'] if rule else '-',
+                         states.get(status,status)])
+    script.get_output().print_table(table_data=rows,title=u"{} · v{}".format(label,ctx.version),
+        columns=[tr(u"Прибор",u"Device"),tr(u"Цепь",u"Circuit"),tr(u"Тип цепи",u"Circuit type"),
+                 tr(u"Кандидат",u"Candidate"),tr(u"Правило",u"Rule"),
+                 tr(u"Требование",u"Requirement"),tr(u"Результат",u"Result")])

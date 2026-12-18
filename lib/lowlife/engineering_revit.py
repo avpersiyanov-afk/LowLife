@@ -502,40 +502,70 @@ def findings_payload(ctx, keys, by_check, started):
     return dict(token=str(uuid4()),release=ctx.version,model=ctx.facts['model'],
                 system=ctx.facts['system'],started=started,keys=sorted(keys),results=rows)
 
+class CableIndex(object):
+    """Match approved cable rules to unique Revit key schedule rows without writing."""
+    def __init__(self, doc, ctx, system):
+        from lowlife import wire_catalog
+        self.ctx = ctx
+        self.system = system
+        self.keys = defaultdict(list)
+        self.links = defaultdict(set)
+        self.types = {}
+        for row in wire_catalog.list_wire_catalog_rows(doc):
+            self.keys[wire_catalog.key_name(row)].append(row.Id)
+        for link in ctx.catalog.by_kind['cable_catalog_mappings']:
+            if link['active'] and link['system'] == system:
+                self.links[link['cable']].add(link['schedule_key'])
+
+    def evaluate(self, device, role, circuit=None):
+        def unresolved(state):
+            return dict(state=state, row=None, selected=None)
+        if not role or not self.system:
+            return unresolved('context')
+        symbol = getattr(device, 'Symbol', None)
+        if symbol is None:
+            return unresolved('type')
+        if symbol.UniqueId not in self.types:
+            self.types[symbol.UniqueId] = self.ctx.identify(describe_type(symbol))
+        ids = self.types[symbol.UniqueId]
+        if len(ids) != 1:
+            return unresolved('type')
+        facts = dict(self.ctx.facts, system=self.system, model_type=ids[0], connection_role=role)
+        if circuit is not None:
+            facts['circuit_system'] = unicode(circuit.SystemType)
+        products = self.ctx.catalog.products(ids[0], facts)
+        if len(products) != 1:
+            return unresolved('product')
+        result = self.ctx.catalog.cable(products[0], role, facts)
+        result['row'] = None
+        if result['selected']:
+            links = self.links[result['selected']['cable']]
+            rows = self.keys[next(iter(links))] if len(links) == 1 else []
+            if len(rows) == 1:
+                result['row'] = rows[0]
+            else:
+                result['state'] = 'schedule'
+        return result
+
+
 def cable_selector(doc):
-    """Build the index once before running the existing SKUD write command."""
-    from lowlife import wire_catalog
+    """Resolve each circuit separately, reusing the catalog index throughout the command."""
     ctx=local(doc,'cables')
     if not ctx:
         return None
     cfg=connection(doc)
     codes=[r['id'] for r in ctx.catalog.by_kind['connection_roles']
            if r['active'] and r['code']==cfg.get('connection_code')]
-    if len(codes)!=1:
+    role=codes[0] if len(codes)==1 else None
+    if not role:
         ctx.report('connection_code',cfg.get('connection_code'))
-        return None
-    role=codes[0]
-    keys=defaultdict(list)
-    for row in wire_catalog.list_wire_catalog_rows(doc):
-        keys[wire_catalog.key_name(row)].append(row.Id)
-    system=next((x['id'] for x in ctx.catalog.by_kind['systems'] if x['code']==SYSTEMS['SKUD']),None)
-    links=defaultdict(set)
-    for link in ctx.catalog.by_kind['cable_catalog_mappings']:
-        if link['active'] and link['system']==system:
-            links[link['cable']].add(link['schedule_key'])
-    resolved={}
-    for uid,symbol in ctx.loaded(doc).items():
-        facts=dict(ctx.facts,system=system,model_type=uid)
-        products=ctx.catalog.products(uid,facts)
-        if len(products)!=1:
-            continue
-        selected=ctx.catalog.cable(products[0],role,facts)['selected']
-        if selected and len(links[selected['cable']])==1:
-            ids=keys[next(iter(links[selected['cable']]))]
-            if len(ids)==1:
-                resolved[symbol.Id]=ids[0]
-    def pick(device,old,single=True):
-        value=resolved.get(device.GetTypeId()) if single else None
+        if ctx.mode!='approved':
+            return None
+    system=next((x['id'] for x in ctx.catalog.by_kind['systems']
+                 if x['active'] and x['code']==SYSTEMS['SKUD']),None)
+    index=CableIndex(doc,ctx,system)
+    def pick(device,old,single=True,circuit=None):
+        value=index.evaluate(device,role,circuit)['row'] if single else None
         if old!=value:
             ctx.report(old,value)
         if ctx.mode=='compare' or (ctx.mode=='fallback' and value is None):
