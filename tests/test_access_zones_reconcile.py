@@ -23,7 +23,7 @@ def zones(monkeypatch):
                 BuiltInCategory=type("Category", (), {"OST_GenericModel": 1}))
     module("Autodesk", Revit=module("Autodesk.Revit", DB=db))
     module("Autodesk.Revit.DB.Electrical", CableTray=object)
-    module("Autodesk.Revit.DB.ExtensibleStorage", AccessLevel=object, Entity=object,
+    module("Autodesk.Revit.DB.ExtensibleStorage", AccessLevel=object, DataStorage=list, Entity=object,
            ExtensibleStorageFilter=object, Schema=object, SchemaBuilder=object)
     module("Autodesk.Revit.Exceptions", OperationCanceledException=Exception)
     module("System", Guid=lambda v: v, String=str)
@@ -88,3 +88,14 @@ def test_surviving_source_keeps_key_and_osk_blocked_face_creates_no_zone(zones):
 
     assert result == {"updated": 1, "skipped": [20], "failed": []}
     assert calls == [(tray, old, {key: {"geometry": ("shape-after-move",), "selected_face": False}})]
+
+
+def test_settings_uses_extensible_storage_for_control(zones):
+    storage = sys.modules["Autodesk.Revit.DB.ExtensibleStorage"].DataStorage
+    control = {"type": "control", "auto": True}
+    zones["_members"] = lambda doc, cls: doc[cls]
+    zones["_read"] = lambda element, schema: element
+    assert zones["_settings"]({storage: []}, None) == (None, {})
+    element, config = zones["_settings"]({storage: [control]}, None)
+    assert element is control
+    assert config["auto"] is True
