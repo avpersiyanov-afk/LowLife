@@ -261,6 +261,16 @@ def apply(surface, theme=None):
     return surface
 
 
+def commit_grid(grid):
+    """Commit the active WPF cell as well as its containing row."""
+    from System.Windows.Controls import DataGridEditingUnit
+    from lowlife.i18n import tr
+    if not grid.CommitEdit(DataGridEditingUnit.Cell, True):
+        raise ValueError(tr(u'Завершите редактирование ячейки.', u'Finish editing the cell.'))
+    if not grid.CommitEdit(DataGridEditingUnit.Row, True):
+        raise ValueError(tr(u'Завершите редактирование строки.', u'Finish editing the row.'))
+
+
 def set_rows(grid, columns, rows, numeric=()):
     """Bind detached values to a sortable WPF DataGrid on either Python engine."""
     import clr
@@ -273,6 +283,7 @@ def set_rows(grid, columns, rows, numeric=()):
     for row in rows:
         table.Rows.Add(Array[Object](row))
     grid.ItemsSource = table.DefaultView
+    return table
 
 
 def settings_form(surface, heading, intro, fields, buttons):

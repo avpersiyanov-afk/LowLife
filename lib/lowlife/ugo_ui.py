@@ -17,7 +17,7 @@ from System.Collections.Generic import List
 from System.Windows import Window, Thickness, WindowStartupLocation, TextWrapping
 from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
     TextBlock, TextBox, Button, ComboBox, CheckBox, DataGrid, DataGridTextColumn,
-    DataGridLength, DataGridLengthUnitType, DataGridEditingUnit, DataGridSelectionMode)
+    DataGridLength, DataGridLengthUnitType, DataGridSelectionMode)
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 from Autodesk.Revit.DB import FilteredElementCollector, TextNoteType
 from pyrevit import forms
@@ -158,10 +158,7 @@ def show(doc, original):
     current = [None]
 
     def commit():
-        if not grid.CommitEdit(DataGridEditingUnit.Cell, True):
-            raise ValueError(tr(u'Завершите редактирование ячейки.', u'Finish editing the cell.'))
-        if not grid.CommitEdit(DataGridEditingUnit.Row, True):
-            raise ValueError(tr(u'Завершите редактирование строки.', u'Finish editing the row.'))
+        ui_theme.commit_grid(grid)
 
     def refresh(*args):
         values = List[object]()

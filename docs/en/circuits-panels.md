@@ -18,7 +18,7 @@ their devices once each. Drag the dividers to resize the panes.
 | Find circuits | Select devices, panels or circuits in Revit and click **From Revit selection**. This replaces the filters. Use **Reset** to return to all circuits. |
 | Search | Press **Ctrl+F**. Enter parts of the number, ID, panel, load, cable, family, type, mark, level or workset in any order. |
 | Check the project | Filter by system type and look for missing panels, load names or devices. |
-| Locate members | Double-click a circuit or device to show its members or the device in Revit. **Select circuits** selects the systems themselves. |
+| Locate members | Double-click a device or a circuit's System cell to show devices in Revit. **Select circuits** selects the systems themselves. |
 | Create circuits | Select only devices in Revit. Click **Create one circuit** or **One circuit per device**. Choose a shared free connector type if prompted. Pick a panel in the model or from the list. Process different systems in separate batches. |
 | Edit membership | Select one circuit. Select devices in Revit to add them, or select rows on the right to remove them from the circuit. Devices stay in the model. At least one must remain connected. |
 | Move circuits | Select circuits, click **Change panel** and pick the new panel in the model or by name. |
@@ -27,6 +27,31 @@ their devices once each. Drag the dividers to resize the panes.
 Review the preview before applying. A failed operation rolls back the batch.
 Undo a successful batch with Ctrl+Z in Revit. Press **F5** after external edits
 or undo. To work with another project, open the manager in that project.
+
+### Panel schedule
+
+Double-click a circuit number or load name, or select a panel and click **Edit panel**.
+The same grid shows all circuits on that panel, even those hidden by manager filters.
+Keep working in Revit while editing. Devices remain visible on the right.
+
+1. Enter a positive integer in **Target slot** or click **Move up** or **Move down**.
+   To swap slots 2 and 3, enter 3 for the circuit in slot 2 and leave the other
+   targets blank. **Reset slots** keeps parameter edits.
+2. Double-click a yellow cell or press F2. Edit the load name for each circuit.
+   Choose a circuit parameter at the top and click **+ Column**. Ctrl+F focuses
+   parameter search. This adds columns to the editor only.
+3. Use **Panel parameters** on the left to edit fields of the panel itself.
+   Use project units. Filtering keeps edits to hidden rows.
+4. Click **Review changes**. The editor runs a trial transaction and rolls it back.
+   Check the resulting numbers below the grid, including displaced circuits, then apply or
+   return to editing. Ctrl+Z in Revit undoes the batch.
+
+**Discard edits** restores the previous list without writing. If the panel membership,
+circuit numbers, load names or edited fields changed in Revit, reopen the panel before applying.
+
+Revit determines the number and prefix from the slot and panel settings. If a
+schedule is missing, the manager uses a temporary schedule during the move.
+Locked slots, grouped slots, spares and spaces are protected. Revit validates each move.
 
 ## ACS circuits
 

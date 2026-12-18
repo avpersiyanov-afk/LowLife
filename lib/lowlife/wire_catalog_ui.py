@@ -87,6 +87,20 @@ def _cell(value):
     return unicode(value)
 
 
+def add_text_column(grid, key, name, width, readonly=False):
+    """DataTable columns use stable binding keys even for localized field names."""
+    col = DataGridTextColumn()
+    col.Header = name
+    binding = Binding(key)
+    binding.Mode = BindingMode.OneWay if readonly else BindingMode.TwoWay
+    binding.UpdateSourceTrigger = UpdateSourceTrigger.LostFocus
+    col.Binding = binding
+    col.Width = width
+    col.IsReadOnly = readonly
+    grid.Columns.Add(col)
+    return col
+
+
 def show_edit_window(doc, ks):
     """
     Показывает таблицу справочника. Возвращает entries для
@@ -164,17 +178,10 @@ def show_edit_window(doc, ks):
     grid.ItemsSource = table.DefaultView
 
     for i, name in enumerate(columns):
-        col = DataGridTextColumn()
-        col.Header = name
-        binding = Binding(u"c{}".format(i))
-        binding.Mode = BindingMode.TwoWay
-        binding.UpdateSourceTrigger = UpdateSourceTrigger.LostFocus
-        col.Binding = binding
-        col.Width = DataGridLength(2 if i == 0 else 1, DataGridLengthUnitType.Star)
-        if i > 0 and not writable.get(name):
-            col.IsReadOnly = True
-            col.Header = tr(u"{} (только чтение)").format(name)
-        grid.Columns.Add(col)
+        readonly = i > 0 and not writable.get(name)
+        header = tr(u"{} (только чтение)").format(name) if readonly else name
+        width = DataGridLength(2 if i == 0 else 1, DataGridLengthUnitType.Star)
+        add_text_column(grid, u"c{}".format(i), header, width, readonly)
 
     def on_copy(sender, args):
         grid.CommitEdit()

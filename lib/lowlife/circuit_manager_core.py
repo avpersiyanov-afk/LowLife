@@ -81,3 +81,69 @@ def load_name(mask, old, number):
     if not value:
         raise ValueError(tr(u"Получилось пустое имя нагрузки. Проверьте шаблон."))
     return value
+
+
+def panel_key(rows, current):
+    """Selected circuits take precedence over the left-hand panel filter."""
+    keys = set(row.panel_uid for row in rows) if rows else {current}
+    if len(keys) == 1:
+        key = next(iter(keys))
+        if key and key != u"*":
+            return key
+    return None
+
+
+class PanelData(object):
+    """Values that may outlive the Revit external event. No API handles."""
+    def __init__(self, rows, slots, fields, panel_fields):
+        self.rows = rows
+        self.original = slots
+        self.fields = fields
+        self.panel_fields = panel_fields
+        self.state = {r.uid: (r.panel_uid, r.panel, r.number, r.name, r.related) for r in rows}
+
+    def check_current(self, current, values, panel_values):
+        # Compare by identity even when Revit returns a different row order.
+        conflict = self.original != current.original or self.state != current.state
+        for uid, edits in values.items():
+            for key in edits:
+                if self.fields[key][uid] != current.fields.get(key, {}).get(uid):
+                    conflict = True
+        for key in panel_values:
+            if self.panel_fields[key] != current.panel_fields.get(key):
+                conflict = True
+        if conflict:
+            raise ValueError(tr(u"Данные щита изменились в Revit. Отмените правки и откройте щит заново."))
+
+
+def slot_moves(original, requests):
+    """Plan swaps by circuit identity, including displaced circuits and vacant slots."""
+    positions = dict(original)
+    occupied = {slot: uid for uid, slot in original.items()}
+    if len(occupied) != len(original) or any(slot < 1 for slot in occupied):
+        raise ValueError(tr(u"Не удалось однозначно определить позиции цепей щита."))
+    targets = {}
+    for uid, value in requests.items():
+        value = u"{}".format(value or u"").strip()
+        if not value:
+            continue
+        if not value.isdecimal() or int(value) < 1:
+            raise ValueError(tr(u"Укажите целую позицию от 1."))
+        slot = int(value)
+        if slot in targets:
+            raise ValueError(tr(u"Позиция {} указана дважды.").format(slot))
+        targets[slot] = uid
+    moves = []
+    for dst, uid in sorted(targets.items()):
+        src = positions[uid]
+        if src == dst:
+            continue
+        other = occupied.pop(dst, None)
+        del occupied[src]
+        if other is not None:
+            positions[other] = src
+            occupied[src] = other
+        moves.append((uid, src, dst, other))
+        positions[uid] = dst
+        occupied[dst] = uid
+    return moves, positions
