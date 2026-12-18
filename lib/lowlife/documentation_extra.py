@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 from Autodesk.Revit.DB import (BuiltInParameter, FamilyInstance, FilteredElementCollector,
                                IndependentTag, ScheduleSheetInstance, SectionType, ViewPlan, ViewType)
 from lowlife.documentation_check_core import device_match_key
+from lowlife import documentation_mapping as mapping
 from lowlife.fire_alarm_circuits import device_category_id
 from lowlife.geometry import find_level_for_elevation, get_document_levels, get_element_level
 from lowlife.i18n import tr
@@ -20,21 +21,30 @@ class Extra(object):
     def __init__(self, doc, settings, keys, issue, status):
         self.doc, self.settings, self.keys = doc, settings, keys
         self.issue, self.status = issue, status
+        self.designation = (settings.get("designation_param") or u"").strip()
         self.sch = keys & {"SCH-101", "SCH-103"}
         self.plan = keys & {"GEN-101", "GEN-103", "GEN-105", "GEN-106", "GEN-109"}
         self.levels = get_document_levels(doc) if "GEN-103" in keys else []
         self.seen, self.visited, self.covered = set(), set(), set()
         self.marks, self.points, self.visible = {}, {}, defaultdict(set)
         self.nodes, self.diagrams = Counter(), set()
+        self.variants = defaultdict(list)
 
     def diagram(self, row, view, nodes):
         if view.Id in self.visited:
             return
         self.visited.add(view.Id)
-        for node, kit, value in nodes:
-            key = device_match_key(kit, value)
+        for node, kit, value, designation in nodes:
+            if self.designation and not designation:
+                for check in self.sch:
+                    self.status[check] = tr(u"Есть узлы без обозначения", u"Some nodes have no designation")
+                continue
+            key = device_match_key(kit, value, designation)
             if key:
                 self.nodes[key] += 1
+                rules = self.settings.get("_family_rules")
+                if rules and designation:
+                    self.variants[key].append(rules.get((designation,) + mapping.describe(node)))
                 self.diagrams.add(key[0])
 
     def sheet(self, row, placements):
@@ -88,10 +98,14 @@ class Extra(object):
             for field, value in enumerate((mark, address)):
                 value = (value or u"").strip()
                 if value:
-                    first = self.marks.setdefault((kit, field, value), el.Id)
+                    designation = None
+                    if field and self.designation:
+                        designation = read_param(self.doc, el, self.designation)[1] or u""
+                    group = device_match_key(kit, value, designation)
+                    first = self.marks.setdefault((field, group), el.Id)
                     if first != el.Id:
                         report("GEN-109", tr(u"Повтор адреса", u"Duplicate address") if field else
-                               tr(u"Повтор марки", u"Duplicate mark"), u"{} · {} · #{}".format(kit, value, first))
+                               tr(u"Повтор марки", u"Duplicate mark"), u"{} · #{}".format(u" · ".join(group), first))
         if not self.keys.intersection(("GEN-101", "GEN-103")):
             return
         point = get_point(el)
@@ -129,7 +143,7 @@ class Extra(object):
             from lowlife.documentation_check import _modeled_device_index
             if index is None:
                 index = _modeled_device_index(self.doc, self.settings["sheet_kit_param"],
-                                               self.settings["audit_device_match_param"])
+                                               self.settings["audit_device_match_param"], self.designation)
             for key in self.sch:
                 if kits - self.diagrams:
                     self.status[key] = tr(u"Нет подходящих узлов · {}", u"No eligible nodes · {}").format(
@@ -141,11 +155,23 @@ class Extra(object):
                 devices = [d for d in devices if device_category_id(d) is not None]
                 if not devices:
                     continue
+                if self.designation and not pair[2]:
+                    for check in self.sch:
+                        self.status[check] = tr(u"Есть устройства без обозначения", u"Some devices have no designation")
+                    continue
                 self.covered.update(self.sch)
                 n = self.nodes[pair]
                 detail = u" · ".join(pair)
-                if not n and "SCH-101" in self.sch:
-                    for el in devices:
+                variants = self.variants.get(pair)
+                missing = [] if n else devices
+                if variants and all(variants):
+                    allowed = [rule for options in variants for rule in options]
+                    compatible = mapping.candidates(allowed, devices, mapping.describe)
+                    found = set(el.Id for el in compatible)
+                    missing = [el for el in devices if el.Id not in found]
+                    n = sum(1 for options in variants if mapping.candidates(options, devices, mapping.describe))
+                if "SCH-101" in self.sch:
+                    for el in missing:
                         self.issue("SCH-101", None, el, tr(u"Нет узла схемы", u"Diagram node missing"), detail)
                 if n != len(devices) and "SCH-103" in self.sch:
                     self.issue("SCH-103", None, devices[0], tr(u"Разное количество", u"Different counts"),

@@ -133,3 +133,23 @@ def test_custom_rule_checks_parameter_presence_and_text_conditions():
     assert not core.rule_matches(rule, True, " ")
     assert core.parameter_rule(dict(base, operation="contains", expected="")) is None
     assert core.parameter_rule(dict(base, operation=[])) is None
+
+
+def test_designation_separates_device_from_connection_at_same_address():
+    key = core.device_match_key
+    device = key("K", "A", " Device ")
+    connection = key("K", "A", "Connection")
+    assert device == ("K", "A", "Device")
+    assert device != connection
+    assert device != key("K", "A", " ")
+    assert device != key("K2", "A", "Device")
+    assert key("K", "A") == ("K", "A")
+    assert key("K", "", "Device") is None
+    assert key("", "A", "Device") is None
+
+
+def test_node_requires_a_configured_designation():
+    problem = core.node_match_problem("Kit", "K", "Address", "A", "K", "Symbol", "")
+    assert problem[-1] == ("Symbol",)
+    assert "Symbol" in problem[0] and "Symbol" in problem[2]
+    assert "Address" in problem[3]

@@ -1,0 +1,43 @@
+<!-- lowlife:i18n -->
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Сопоставления" Width="1280" Height="700" MinWidth="940" MinHeight="480"
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13">
+  <DockPanel Margin="18">
+    <StackPanel DockPanel.Dock="Top">
+      <TextBlock Text="Семейства схемы и модели" FontSize="20" FontWeight="SemiBold"/>
+      <TextBlock x:Name="projectPath" Margin="0,5,0,12" TextWrapping="Wrap"/>
+      <WrapPanel>
+        <Button x:Name="generateRows" Content="Сформировать из модели" Padding="14,8" Margin="0,0,10,6"/>
+        <Button x:Name="chooseType" Content="Выбрать тип модели" Padding="12,8" Margin="0,0,10,6"/>
+        <Button x:Name="addRow" Content="Добавить" Padding="12,8" Margin="0,0,6,6"/>
+        <Button x:Name="copyRow" Content="Дублировать" Padding="12,8" Margin="0,0,6,6"/>
+        <Button x:Name="deleteRow" Content="Удалить" Padding="12,8" Margin="0,0,6,6"/>
+      </WrapPanel>
+      <TextBlock Text="Двойной щелчок редактирует ячейку. Укажите точные имена семейств и тип узла. Для типа модели можно оставить фрагмент имени или пустую строку для всех типов." TextWrapping="Wrap" Margin="0,5"/>
+      <TextBlock Text="Числа показывают количество разных адресов. Кандидаты без комплекта служат подсказкой. Для проверки отметьте нужные строки и сохраните." TextWrapping="Wrap" Margin="0,0,0,10"/>
+    </StackPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="saveRules" Content="Сохранить" Padding="18,7" Margin="8,0"/>
+        <Button x:Name="cancelRules" Content="Отмена" Padding="14,7" IsCancel="True"/>
+      </StackPanel>
+      <TextBlock x:Name="feedback" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    </DockPanel>
+    <DataGrid x:Name="pairsGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+              CanUserDeleteRows="False" IsReadOnly="False" SelectionMode="Single"
+              SelectionUnit="FullRow" HeadersVisibility="Column" MinRowHeight="30"
+              GridLinesVisibility="Horizontal" HorizontalScrollBarVisibility="Auto">
+      <DataGrid.Columns>
+        <DataGridCheckBoxColumn Header="Применять" Binding="{Binding enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="85"/>
+        <DataGridTextColumn Header="Обозначение" Binding="{Binding designation}" Width="105"/>
+        <DataGridTextColumn Header="Семейство узла" Binding="{Binding node_family}" Width="190"/>
+        <DataGridTextColumn Header="Тип узла" Binding="{Binding node_type}" Width="175"/>
+        <DataGridTextColumn Header="Семейство модели" Binding="{Binding model_family}" Width="205"/>
+        <DataGridTextColumn Header="Тип модели или фрагмент" Binding="{Binding model_type}" Width="245"/>
+        <DataGridTextColumn Header="Совпало" Binding="{Binding hits}" IsReadOnly="True" Width="75"/>
+        <DataGridTextColumn Header="Без комплекта" Binding="{Binding blank}" IsReadOnly="True" Width="115"/>
+      </DataGrid.Columns>
+    </DataGrid>
+  </DockPanel>
+</Window>

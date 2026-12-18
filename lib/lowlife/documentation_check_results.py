@@ -56,8 +56,12 @@ class _ResultsWindow(forms.WPFWindow):
             scopes = {}
             for c in checks:
                 if c.key not in status and (active or c.key in (registry.MODEL_CHECKS | CAB_IDS)):
-                    scopes[c.key] = history.digest([config, [] if c.key in (registry.MODEL_CHECKS | CAB_IDS) else sheet_scope,
-                                                    register if c.key == "register" else None])
+                    scope = [config, [] if c.key in (registry.MODEL_CHECKS | CAB_IDS) else sheet_scope,
+                             register if c.key == "register" else None]
+                    if settings.get("designation_param") and (
+                            c.key in ("schematic", "GEN-109", "SCH-101", "SCH-103") or c.key in registry.SCHEMES):
+                        scope.append("match-by-designation")
+                    scopes[c.key] = history.digest(scope)
             self._changes, self._causes = history.track(doc, self._rows, self._locations, self._items, scopes)
         except Exception as exc:
             self.feedback.Text = tr(u"История недоступна · {}", u"History unavailable · {}").format(exc)

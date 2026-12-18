@@ -127,12 +127,19 @@ def main():
     except Exception as exc:
         forms.alert(tr(u"Ошибка профиля · {}", u"Profile error · {}").format(exc), title=TITLE)
         return
+    mapping = tr(u"Сопоставления", u"Family mappings")
     manage = tr(u"Пользовательские проверки", u"Custom checks")
+    def open_mapping():
+        from lowlife.documentation_mapping_ui import show
+        show(revit.doc, profile)
+
     if EXEC_PARAMS.config_mode:
         general = tr(u"Основные настройки", u"General settings")
-        selection = CommandSwitchWindow.show([general, manage], message=TITLE)
+        selection = CommandSwitchWindow.show([general, mapping, manage], message=TITLE)
         if selection == general:
             profile.get_settings_interactive()
+        elif selection == mapping:
+            open_mapping()
         elif selection == manage:
             edit_rules(profile)
         return
@@ -140,8 +147,11 @@ def main():
     diagnose = tr(u"Готовность модели", u"Model readiness")
     export = tr(u"Выгрузить реестр в Excel", u"Export register to Excel")
     selection = CommandSwitchWindow.show(
-        [check, diagnose, export, manage], message=profile.store.path())
+        [check, diagnose, mapping, export, manage], message=profile.store.path())
     if not selection:
+        return
+    if selection == mapping:
+        open_mapping()
         return
     if selection == manage:
         edit_rules(profile)
@@ -156,6 +166,10 @@ def main():
     if selection == check and not selected:
         return
     checks = {option.key for option in selected}
+    mapping_rows = None
+    if checks.intersection(set(registry.SCHEMES) | {"schematic", "SCH-101", "SCH-103"}):
+        from lowlife.documentation_mapping import load_rows
+        mapping_rows = load_rows(revit.doc.Title)
     need_sheets = selection == export or registry.needs_sheets(checks)
     required = (SHEET_SCOPE_FIELDS if need_sheets else ()) + tuple(
         key for option in selected for key in option.required)
@@ -165,6 +179,8 @@ def main():
             return
         profile.require(settings, required)
 
+    if mapping_rows is not None:
+        settings["mapping_rows"] = mapping_rows
     rows = audit.collect_sheets(revit.doc, settings) if need_sheets else []
     if need_sheets and not rows and "register" not in checks:
         forms.alert(tr(u"По фильтру комплекта листов не найдено.",
