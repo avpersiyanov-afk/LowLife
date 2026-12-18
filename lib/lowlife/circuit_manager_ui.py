@@ -7,7 +7,7 @@ from pyrevit import forms
 from Autodesk.Revit.UI import IExternalEventHandler, ExternalEvent, ExternalEventRequest
 from System import Array, String
 from System.Windows import Visibility, WindowState, GridLength, GridUnitType
-from System.Windows.Controls import DataGridLength, DataGridRow, Grid
+from System.Windows.Controls import DataGridLength, DataGridRow
 from lowlife import circuit_load
 from lowlife.circuit_load import reading_text
 from System.Windows.Input import Key, Keyboard, ModifierKeys
@@ -72,9 +72,7 @@ class Manager(object):
             self.memberPane.Visibility = self.editActions.Visibility = Visibility.Collapsed
             self.createActions.Visibility = Visibility.Collapsed
             self.loadPane.Visibility = Visibility.Visible
-            Grid.SetColumn(self.panelPane, 2)
-            Grid.SetColumn(self.circuitPane, 4)
-            for i, size, minimum in ((0, 5, 420), (2, 1.8, 145), (4, 3.6, 245)):
+            for i, size, minimum in ((0, 1.8, 145), (2, 3.6, 245), (4, 5, 420)):
                 column = self.workspaceGrid.ColumnDefinitions[i]
                 column.MinWidth = minimum
                 column.Width = GridLength(float(size), GridUnitType.Star)
