@@ -222,6 +222,12 @@ class Catalog(object):
         from lowlife.engineering_checks import current_requirement
         ports=[p['id'] for p in self.by_kind['equipment_connections']
                if p['active'] and p['role']==connection_role and p['product']==product]
+        guards=defaultdict(list)
+        for rule in self.by_kind['connection_rules']:
+            if rule['active'] and rule['port'] in ports:
+                guards[rule['port']].append(rule.get('conditions') or {})
+        ports=[p for p in ports if all(condition(expr,dict(facts,port=p,product=product,
+               connection_role=connection_role)) for expr in guards[p])]
         if len(ports)!=1:
             return dict(selected=None,ambiguous=len(ports)>1,state='port',matches=[])
         context=dict(facts,port=ports[0],product=product,connection_role=connection_role)

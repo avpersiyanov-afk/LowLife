@@ -98,3 +98,43 @@ def test_sps_branch_endpoints_reach_real_rows(monkeypatch, inline):
     assert segments[-1][2:] == positions['sensor'][:2]
     assert all(x1 == x2 or y1 == y2 for x1, y1, x2, y2 in segments)
     assert len(segments) == (1 if inline else 3)
+
+def test_cable_selector_per_circuit(monkeypatch):
+    from lowlife.engineering_core import Catalog
+    def entry(key, entity, **data):
+        return dict(id=key, entity=entity, status='approved', active=True, **data)
+
+    records = [
+        entry('s','systems',code=adapter.SYSTEMS['SKUD']),
+        entry('role','connection_roles',code='data'),
+        entry('link','product_types',symbol='symbol',product='device'),
+        entry('req','requirements'),
+    ]
+    for kind in ('Data', 'Security'):
+        records.extend([
+            entry(kind,'equipment_connections',product='device',role='role'),
+            entry('guard'+kind,'connection_rules',port=kind,conditions={'circuit_system':kind}),
+            entry('rule'+kind,'cable_selection_rules',port=kind,cable='wire'+kind,system='s',requirement='req'),
+            entry('map'+kind,'cable_catalog_mappings',system='s',cable='wire'+kind,schedule_key=kind)])
+    ctx = Obj(catalog=Catalog({r['id']:r for r in records}), facts={}, mode='approved',
+              identify=lambda x:['symbol'],report=lambda *args:None)
+    schedule = [Obj(Id=42,key='Data'),Obj(Id=77,key='Security')]
+    import lowlife
+    monkeypatch.setattr(lowlife,'wire_catalog',Obj(list_wire_catalog_rows=lambda d:schedule,
+                                                    key_name=lambda row:row.key),raising=False)
+    monkeypatch.setattr(adapter,'local',lambda d,t:ctx)
+    monkeypatch.setattr(adapter,'connection',lambda d:dict(connection_code='data'))
+    monkeypatch.setattr(adapter,'describe_type',lambda sym:{})
+    device = Obj(Symbol=Obj(UniqueId='abc'))
+    pick = adapter.cable_selector(None)
+    assert pick(device,1,circuit=Obj(SystemType='Data')) == 42
+    assert pick(device,1,circuit=Obj(SystemType='Security')) == 77
+    assert pick(device,1,circuit=Obj(SystemType='Power')) is None
+    assert pick(device,1,False,Obj(SystemType='Data')) is None
+    assert pick(device,1) is None
+    schedule.append(Obj(Id=43,key='Data'))
+    assert adapter.cable_selector(None)(device,1,circuit=Obj(SystemType='Data')) is None
+    monkeypatch.setattr(adapter,'connection',lambda d:{})
+    assert adapter.cable_selector(None)(device,1) is None
+    ctx.mode='fallback'
+    assert adapter.cable_selector(None) is None
