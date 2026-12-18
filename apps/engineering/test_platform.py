@@ -555,13 +555,25 @@ def test_profiles_do_not_leak(tmp_path, monkeypatch):
     monkeypatch.setattr(settings_core, "settings_folder", lambda: str(tmp_path))
 
     def document(uid):
-        return SimpleNamespace(ProjectInformation=SimpleNamespace(UniqueId=uid))
+        return SimpleNamespace(ProjectInformation=SimpleNamespace(UniqueId=uid), PathName=uid+'.rvt')
 
     a, b = document("A"), document("B")
-    adapter.profile_store(a).write(dict(project="1", document="A"))
-    adapter.profile_store(b).write(dict(project="2", document="B"))
+    adapter.profile_store(a).write(dict(project="1", document="A", scope_token=adapter.profile_token(a)))
+    adapter.profile_store(b).write(dict(project="2", document="B", scope_token=adapter.profile_token(b)))
     assert adapter.connection(a)["project"] == "1"
     assert adapter.connection(b)["project"] == "2"
+    clone = document("A")
+    clone.PathName = "copy.rvt"
+    assert not adapter.connection(clone)
+    adapter.profile_store(clone).write(adapter.connection(a))
+    assert not adapter.connection(clone)
+    clone.PathName = "a.RVT"
+    assert adapter.connection(clone)["project"] == "1"
+    clone.IsDetached = True
+    assert not adapter.connection(clone)
+    clone.IsDetached = False
+    clone.PathName = ""
+    assert not adapter.connection(clone)
 
 
 def test_references_and_filter(service):

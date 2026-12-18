@@ -13,7 +13,7 @@ from lowlife.element_ids import id_value
 from lowlife.settings_core import JsonStore
 from lowlife.i18n import tr
 
-STORE = JsonStore('LowLifeEngineering_settings.json', share=False)
+
 from lowlife.engineering_core import SYSTEMS
 
 
@@ -48,7 +48,7 @@ def local(doc, tool):
     mode = cfg.get(tool, 'legacy')
     if mode == 'legacy' or not cfg.get('project'):
         return None
-    if cfg.get('document') != unicode(doc.ProjectInformation.UniqueId):
+    if not matches_document(doc, cfg):
         return None
     try:
         data = Cache(cfg['url'], cfg['project']).read()
@@ -367,7 +367,7 @@ def migration_preview(doc, cfg):
     from lowlife import scs_settings, skud_settings, sot_settings, fire_alarm_settings
     from lowlife import equipment_tags_settings, ugo_revit, wire_catalog, fop_catalog
     from lowlife.settings_core import read_shared
-    if cfg.get('document') != unicode(doc.ProjectInformation.UniqueId):
+    if not matches_document(doc, cfg):
         raise ValueError('source document')
     by_id = dict((int(id_value(x.Id)), x) for x in scs_settings.list_symbols_by_categories(doc))
     sources = [('SCS',scs_settings), ('SKUD',skud_settings), ('SOT',sot_settings)]
@@ -413,14 +413,35 @@ def migration_preview(doc, cfg):
                         for s in wire_catalog.find_wire_catalogs(doc)])
 
 def connection(doc):
-    return profile_store(doc).read() or STORE.read()
+    if not profile_token(doc):
+        return {}
+    cfg = profile_store(doc).read()
+    return cfg if matches_document(doc, cfg) else {}
+
+
+def profile_token(doc):
+    """Separate local copies sharing ProjectInformation.UniqueId. Never transmit the path."""
+    import ntpath
+    from lowlife.datum_filter_presets import document_key
+    from lowlife.documentation_history import digest
+    if doc is None or getattr(doc,'IsFamilyDocument',False) or getattr(doc,'IsDetached',False):
+        return None
+    path = document_key(None, getattr(doc,'PathName',None))
+    if not path or not getattr(doc,'ProjectInformation',None):
+        return None
+    return digest([unicode(doc.ProjectInformation.UniqueId), ntpath.normcase(ntpath.normpath(path))])
+
+
+def matches_document(doc, cfg):
+    token = profile_token(doc)
+    return bool(token and cfg and cfg.get('scope_token') == token and
+                cfg.get('document') == unicode(doc.ProjectInformation.UniqueId))
 
 
 def profile_store(doc):
-    from lowlife.documentation_history import digest
-    if doc is None or getattr(doc,'IsFamilyDocument',False) or not getattr(doc,'ProjectInformation',None):
-        return STORE
-    token=digest([unicode(doc.ProjectInformation.UniqueId)])
+    token = profile_token(doc)
+    if not token:
+        raise ValueError('saved project required')
     return JsonStore('LowLifeEngineeringProfile_'+token+'.json',share=False)
 
 
