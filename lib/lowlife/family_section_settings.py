@@ -182,13 +182,8 @@ def show_settings_form(doc, values):
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
     root = StackPanel()
-    root.Margin = Thickness(16, 12, 16, 12)
 
-    title = TextBlock()
-    title.Text = tr(u"Разрез по семейству")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    root.Children.Add(title)
+    heading = tr(u"Разрез по семейству")
     _hint(root, tr(u"Значения сохраняются и применяются при каждом запуске кнопки."))
 
     _label(root, tr(u"Маска имени вида"), bold=True)
@@ -246,9 +241,6 @@ def show_settings_form(doc, values):
     root.Children.Add(open_cb)
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(0, 16, 0, 0)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -302,12 +294,7 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, u"разреза по семейству", _on_settings_imported
     )
 
-    root.Children.Add(buttons)
-
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-    win.Content = scroll
+    ui_theme.settings_window(win, heading, root, buttons)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]

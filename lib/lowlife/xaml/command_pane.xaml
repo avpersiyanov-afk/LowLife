@@ -5,12 +5,14 @@
   <Page.Resources>
     <Style x:Key="Command" TargetType="Button">
       <Setter Property="Foreground" Value="@Foreground@"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="row" Background="@Surface@" Padding="10,5" CornerRadius="5"
+            <Border x:Name="row" Background="@Surface@" Padding="{TemplateBinding Padding}" CornerRadius="5"
                     BorderThickness="3,0,0,0" BorderBrush="Transparent">
-              <ContentPresenter VerticalAlignment="Center"/>
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -19,6 +21,9 @@
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="row" Property="BorderBrush" Value="@Accent@"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="row" Property="Opacity" Value="0.5"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="row" Property="Background" Value="@Border@"/>
@@ -29,6 +34,7 @@
       </Setter>
     </Style>
     <Style x:Key="Section" TargetType="Expander">
+      <Setter Property="Foreground" Value="@Foreground@"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Expander">
@@ -79,7 +85,7 @@
     </Style>
   </Page.Resources>
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="#191A1D" Padding="12,10">
+    <Border x:Name="banner" DockPanel.Dock="Top" Background="#191A1D" Padding="12,10">
       <DockPanel>
         <TextBlock x:Name="count" DockPanel.Dock="Right" Foreground="#F08C28"
                    VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12"/>
@@ -87,7 +93,7 @@
       </DockPanel>
     </Border>
     <StackPanel DockPanel.Dock="Top" Margin="9,10,9,9">
-      <Border CornerRadius="7" Background="@Surface@" BorderThickness="1">
+      <Border x:Name="searchBar" CornerRadius="7" Background="@Surface@" BorderThickness="1">
         <Border.Style>
           <Style TargetType="Border">
             <Setter Property="BorderBrush" Value="@Border@"/>

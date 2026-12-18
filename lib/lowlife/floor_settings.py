@@ -40,10 +40,10 @@ from System.Collections.Generic import List
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness,
-    FontWeights, HorizontalAlignment, TextWrapping
+    FontWeights, TextWrapping
 )
 from System.Windows.Controls import (
-    StackPanel, TextBlock, TextBox, Button, Orientation, DockPanel, Dock,
+    StackPanel, TextBlock, TextBox, Button, DockPanel, Dock,
     DataGrid, DataGridTextColumn, DataGridLength, DataGridLengthUnitType,
     DataGridHeadersVisibility, DataGridGridLinesVisibility, DataGridSelectionMode
 )
@@ -143,25 +143,11 @@ def show_settings_form(doc, values):
     win.Height = 640
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-    outer = DockPanel()
-    outer.LastChildFill = True
-
     header = StackPanel()
-    header.Margin = Thickness(16, 12, 16, 8)
-    DockPanel.SetDock(header, Dock.Top)
 
-    title = TextBlock()
-    title.Text = tr(u"Параметр «Этаж» и значения по уровням")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    header.Children.Add(title)
+    heading = tr(u"Параметр «Этаж» и значения по уровням")
 
-    hint = TextBlock()
-    hint.Text = tr(u"Значения сохраняются и подставляются при следующих запусках.")
-    hint.FontSize = 11
-    hint.Foreground = Brushes.Gray
-    hint.Margin = Thickness(0, 4, 0, 0)
-    header.Children.Add(hint)
+    intro = tr(u"Значения сохраняются и подставляются при следующих запусках.")
 
     param_section = TextBlock()
     param_section.Text = tr(u"① Параметр «Этаж»")
@@ -213,7 +199,7 @@ def show_settings_form(doc, values):
         data.Add(_LevelRow(name, saved_level_values.get(name, u"")))
 
     grid = DataGrid()
-    grid.Margin = Thickness(16, 0, 16, 0)
+    grid.MinColumnWidth = 210
     grid.AutoGenerateColumns = False
     grid.CanUserAddRows = False
     grid.CanUserDeleteRows = False
@@ -241,10 +227,6 @@ def show_settings_form(doc, values):
     grid.Columns.Add(value_col)
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(buttons, Dock.Bottom)
 
     cancel_btn = Button()
     cancel_btn.Content = tr(u"Отмена")
@@ -291,11 +273,11 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, u"заполнения этажа", _on_settings_imported
     )
 
-    outer.Children.Add(header)
-    outer.Children.Add(buttons)
-    outer.Children.Add(grid)
-
-    win.Content = outer
+    body = DockPanel()
+    DockPanel.SetDock(header, Dock.Top)
+    body.Children.Add(header)
+    body.Children.Add(grid)
+    ui_theme.settings_window(win, heading, body, buttons, intro, scroll=False)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]

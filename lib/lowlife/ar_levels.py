@@ -165,7 +165,7 @@ def configure():
         options.append(item)
     selected = SelectFromList.show(sorted(options, key=lambda x: x.name), multiselect=True,
                                    return_all=True, title=tr(u"Категории для сравнения АР", u"AR categories to compare"),
-                                   button_name=tr(u"Сохранить", u"Save"))
+                                   settings_window=True, button_name=tr(u"Сохранить", u"Save"))
     if selected is None:
         return
     categories = sorted(item.key for item in selected if item.state)

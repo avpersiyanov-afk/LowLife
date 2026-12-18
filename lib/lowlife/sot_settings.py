@@ -30,7 +30,7 @@ from System.Windows import (
     FontWeights, HorizontalAlignment, VerticalAlignment, TextWrapping
 )
 from System.Windows.Controls import (
-    StackPanel, TextBlock, TextBox, Button, Orientation, DockPanel, Dock, ScrollViewer,
+    StackPanel, TextBlock, TextBox, Button, Orientation,
     ScrollBarVisibility
 )
 from System.Windows.Media import Brushes
@@ -465,53 +465,20 @@ def show_settings_form(doc, values):
     win.Height = 700
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
-    outer = DockPanel()
-    outer.LastChildFill = True
-
     root = StackPanel()
-    root.Margin = Thickness(16)
 
-    title = TextBlock()
-    title.Text = tr(u"Настройки параметров СОТ")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    title.Margin = Thickness(0, 0, 0, 4)
-    root.Children.Add(title)
+    heading = tr(u"Настройки параметров СОТ")
 
-    hint = TextBlock()
-    hint.Text = tr(u"Значения сохраняются и подставляются при следующих запусках.")
-    hint.FontSize = 11
-    hint.Foreground = Brushes.Gray
-    hint.Margin = Thickness(0, 0, 0, 10)
-    root.Children.Add(hint)
+    intro = tr(u"Значения сохраняются и подставляются при следующих запусках.")
 
     # --- марка узла + шаблон вида (одиночный выбор каждое) ---
 
     type_values = {key: values.get(key, "") for key, _, _ in TYPE_FIELDS}
     type_labels = {}
 
-    type_section_title = TextBlock()
-    type_section_title.Text = tr(u"Марка узла и шаблон вида")
-    type_section_title.FontWeight = FontWeights.Bold
-    type_section_title.Margin = Thickness(0, 0, 0, 4)
-    root.Children.Add(type_section_title)
+    panel = ui_theme.settings_section(root, tr(u"Марка узла и шаблон вида"))
 
     for key, label_text, hint_text in TYPE_FIELDS:
-        label = TextBlock()
-        label.Text = tr(label_text)
-        label.Margin = Thickness(0, 8, 0, 2)
-        label.TextWrapping = TextWrapping.Wrap
-        root.Children.Add(label)
-
-        if hint_text:
-            type_hint = TextBlock()
-            type_hint.Text = tr(hint_text)
-            type_hint.FontSize = 11
-            type_hint.Foreground = Brushes.Gray
-            type_hint.TextWrapping = TextWrapping.Wrap
-            type_hint.Margin = Thickness(0, 0, 0, 2)
-            root.Children.Add(type_hint)
-
         row = StackPanel()
         row.Orientation = Orientation.Horizontal
 
@@ -569,10 +536,12 @@ def show_settings_form(doc, values):
 
         row.Children.Add(value_label)
         row.Children.Add(pick_btn)
-        root.Children.Add(row)
+        ui_theme.settings_field(panel, tr(label_text),
+                                row, tr(hint_text) if hint_text else None)
 
     boxes = {}
     current_section = None
+    panel = root
 
     category_type_ids = load_schematic_category_type_ids()
     category_device_type_ids = load_schematic_category_device_type_ids()
@@ -703,26 +672,7 @@ def show_settings_form(doc, values):
 
         if section != current_section:
             current_section = section
-            section_title = TextBlock()
-            section_title.Text = tr(section) if section else tr(u"Параметры")
-            section_title.FontWeight = FontWeights.Bold
-            section_title.Margin = Thickness(0, 16, 0, 4)
-            root.Children.Add(section_title)
-
-        label = TextBlock()
-        label.Text = tr(plain_label) + (u" *" if required else u"")
-        label.Margin = Thickness(0, 8, 0, 2)
-        label.TextWrapping = TextWrapping.Wrap
-        root.Children.Add(label)
-
-        if hint_text:
-            field_hint = TextBlock()
-            field_hint.Text = tr(hint_text)
-            field_hint.FontSize = 11
-            field_hint.Foreground = Brushes.Gray
-            field_hint.TextWrapping = TextWrapping.Wrap
-            field_hint.Margin = Thickness(0, 0, 0, 2)
-            root.Children.Add(field_hint)
+            panel = ui_theme.settings_section(root, tr(section) if section else tr(u"Параметры"))
 
         box = TextBox()
         box.Text = values.get(key, "")
@@ -734,7 +684,8 @@ def show_settings_form(doc, values):
             box.Height = 80
             box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
 
-        root.Children.Add(box)
+        ui_theme.settings_field(panel, tr(plain_label) + (u" *" if required else u""),
+                                box, tr(hint_text) if hint_text else None)
         boxes[key] = box
 
         if key == "building_filter_value":
@@ -770,7 +721,7 @@ def show_settings_form(doc, values):
                     boxes["building_filter_value"].Text = selected
 
             pick_building_btn.Click += on_pick_building
-            root.Children.Add(pick_building_btn)
+            panel.Children.Add(pick_building_btn)
 
         if key == "schematic_device_categories_text":
             refresh_btn = Button()
@@ -779,16 +730,16 @@ def show_settings_form(doc, values):
             refresh_btn.HorizontalAlignment = HorizontalAlignment.Left
             refresh_btn.Margin = Thickness(0, 4, 0, 0)
             refresh_btn.Click += rebuild_category_type_pickers
-            root.Children.Add(refresh_btn)
+            panel.Children.Add(refresh_btn)
 
             category_types_title = TextBlock()
             category_types_title.Text = tr(u"Категории структурной схемы: семейства и устройства")
             category_types_title.FontWeight = FontWeights.Bold
             category_types_title.Margin = Thickness(0, 12, 0, 4)
             category_types_title.TextWrapping = TextWrapping.Wrap
-            root.Children.Add(category_types_title)
+            panel.Children.Add(category_types_title)
 
-            root.Children.Add(category_types_panel)
+            panel.Children.Add(category_types_panel)
             rebuild_category_type_pickers()
 
     required_hint = TextBlock()
@@ -802,10 +753,6 @@ def show_settings_form(doc, values):
     # --- кнопки ---
 
     buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(buttons, Dock.Bottom)
 
     reset_btn = Button()
     reset_btn.Content = tr(u"Сбросить параметры")
@@ -853,19 +800,12 @@ def show_settings_form(doc, values):
         buttons, _read_all, _write_all, u"СОТ", _on_settings_imported
     )
 
-    scroll = ScrollViewer()
-    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    scroll.Content = root
-
-    outer.Children.Add(buttons)
-    outer.Children.Add(scroll)
-
-    win.Content = outer
     # подсказки в полях: имена параметров, виды, семейства, значения…
     param_autocomplete.attach_by_keys(
         boxes, param_autocomplete.NameSource(doc), values=values
     )
 
+    ui_theme.settings_window(win, heading, root, buttons, intro)
     ui_theme.apply(win).ShowDialog()
 
     return result["values"]
