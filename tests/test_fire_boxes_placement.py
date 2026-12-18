@@ -501,7 +501,7 @@ def test_mark_targets_whole_model(monkeypatch):
     monkeypatch.setitem(sys.modules, 'lowlife.cable_tray', NS(find_trays_and_fittings=lambda doc: trays))
     monkeypatch.setitem(sys.modules, 'lowlife.ss1_easy_settings', NS(is_yes_no_param=lambda p: True))
     monkeypatch.setitem(sys.modules, 'lowlife.opening_tasks_neighbors',
-                        NS(overlaps_volume=lambda s, v: s in (1, 4) and v == 5))
+                        NS(overlaps_volume=lambda s, v, retry_scaled=False: retry_scaled and s in (1, 4) and v == 5))
     exec(compile(tree, str(source), 'exec'), scope)
     doc = NS(GetElement=lambda tid: tid)
     settings = {'inside_flag_param': 'Flag'}
@@ -522,25 +522,41 @@ def test_mark_targets_whole_model(monkeypatch):
         scope['mark_targets'](doc, settings)
 
 
-@pytest.mark.parametrize('cancel', [True, False])
-def test_select_enclosed_trays_preserves_id_order_and_handles_cancel(monkeypatch, cancel):
+def test_enclosed_tray_list_passes_sorted_snapshot_to_window(monkeypatch):
     import sys
-    import lowlife
     source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
                  and node.name == 'select_enclosed_trays']
-    selected = []
-
-    def show(rows, **options):
-        assert rows == ['ID 2  |  Tray', 'ID 10  |  Tray', 'ID 20  |  Tray']
-        assert options['multiselect']
-        return None if cancel else [rows[0], rows[2]]
-
-    monkeypatch.setattr(lowlife, 'select_list', NS(SelectFromList=NS(show=show)), raising=False)
-    monkeypatch.setitem(sys.modules, 'lowlife.route_preview',
-                        NS(select_elements=lambda doc, items: selected.append([e.Id for e in items])))
+    shown = []
+    monkeypatch.setitem(sys.modules, 'lowlife.fire_box_tray_window',
+                        NS(show=lambda doc, rows: shown.append((doc, rows))))
     scope = dict(eid=int, type_name=lambda el: 'Tray', tr=lambda ru, en: en)
     exec(compile(tree, str(source), 'exec'), scope)
-    scope['select_enclosed_trays'](object(), [(NS(Id=i), True) for i in [20, 2, 10]])
-    assert selected == ([] if cancel else [[2, 20]])
+    hits = [(NS(Id=i, UniqueId='uid%d' % i), True) for i in [20, 2, 10]]
+    scope['select_enclosed_trays'](NS(Document='source'), hits)
+    assert shown == [('source', [(2, 'Tray', 'uid2'), (10, 'Tray', 'uid10'), (20, 'Tray', 'uid20')])]
+
+
+def test_enclosed_tray_selection_updates_without_closing():
+    source = Path(__file__).parents[1] / 'lib/lowlife/fire_box_tray_window.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    node = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                and n.name == '_select')
+    scope = {}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), 'exec'), scope)
+    events = []
+    window = NS(closed=False, filtering=False, selection_uids=[],
+                selection_event=NS(Raise=lambda: events.append(window.selection_uids)))
+    grid = NS(SelectedItems=[{'Uid': 'a'}])
+    for uid in ('a', 'b'):
+        grid.SelectedItems = [{'Uid': uid}]
+        scope['_select'](window, grid, None)
+    grid.SelectedItems.append({'Uid': 'c'})
+    scope['_select'](window, grid, None)
+    window.filtering = True
+    scope['_select'](window, grid, None)
+    window.filtering = False
+    window.closed = True
+    scope['_select'](window, grid, None)
+    assert events == [['a'], ['b'], ['b', 'c']]
