@@ -34,3 +34,20 @@ def test_pinned_tags_remain_obstacles():
 def test_existing_tags_are_arranged_when_nothing_new_is_needed():
     el, tag = object(), Tag(10)
     assert merge_existing_entries([], [(el, tag)], int) == [(el, tag, None)]
+
+
+def test_group_by_type_separates_siblings_and_merges_matching_links(monkeypatch):
+    import sys
+    from types import SimpleNamespace as Obj
+    from lowlife.equipment_tags_core import group_by_type, type_key
+
+    monkeypatch.setitem(sys.modules, 'lowlife.equipment_tags', Obj(
+        id_int=int, _safe_name=lambda symbol: symbol.name))
+    category = Obj(Id=-2000170)
+    a, b, linked = [Obj(Symbol=Obj(Category=category, FamilyName=u"Прибор",
+                                  name=name, Id=index))
+                    for index, name in enumerate([u"Тип А", u"Тип Б", u"Тип А"])]
+    groups = group_by_type([a, b, linked])
+    assert len(groups) == 2
+    assert groups[type_key(a.Symbol)] == [a, linked]
+    assert groups[type_key(b.Symbol)] == [b]

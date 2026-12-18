@@ -3284,9 +3284,10 @@ ID категории приводится к Python `int` перед сериа
   `GetTransform().OfPoint(local)`, при ручной правке марки — перезаписывает
   `local`. `install(app, force)` — регистрация: `hooks/app-init.py`
   (force), запасной путь — `hooks/doc-opened.py` и сама кнопка.
-- `equipment_tags_form.py` — окно режима «Поставить марки»: строка на
-  семейство (`TagGroup`), выпадающий список типов марок категории или
-  «— не маркировать —»; выбор по семействам запоминается в
+- `equipment_tags_form.py` — `choose_tag_entries` предлагает типоразмеры без марки
+  на виде или в выделении, затем таблицу марок для выбранных типов.
+  `equipment_tags_core.group_by_type` использует общий с заданиями АР `type_key`
+  (категория, семейство, тип). Выбор хранится по типам с резервом по семейству в
   `%APPDATA%\pyRevit\LowLifeEquipmentTags_types.json` (`load_saved`/`save_choice`).
 
 ## tray_tags_core.py / tray_tags.py / tray_tags_settings.py
