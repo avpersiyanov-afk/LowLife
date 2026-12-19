@@ -164,6 +164,10 @@ def read_data(element):
     if not entity.IsValid():
         return None
     values = json.loads(entity.Get[String](schema().GetField('Data')))
+    settings = values.get('settings')
+    if (settings and settings.get('product') == 'OSK' and
+            int(settings['rating']) in core.OSK_PANELS and not values.get('osk_floor_version')):
+        settings['_legacy_osk_floor'] = True
     if values.get('owner_uid') != element.UniqueId:
         values.pop('tray_ids', None)  # copied enclosure, not its original contents
     return values
@@ -174,6 +178,8 @@ def write_data(element, values):
     entity = Entity(schema())
     values = dict(values, owner_uid=element.UniqueId)
     settings = values.get('settings')
+    if isinstance(settings, dict) and settings.get('product') == 'OSK':
+        values['osk_floor_version'] = 0 if settings.get('_legacy_osk_floor') else 1
     if isinstance(settings, dict) and settings.get('product') == 'FIREBOX':
         # Distinguish new ATR-sized enclosures from pre-ATR metadata when
         # contents are inserted later.  The marker is internal storage only.
@@ -611,7 +617,7 @@ def add_trays(doc, elements, fallback, tray_type=None):
                                   settings['gap_mm'], settings['clearance_mm'], settings['trays'],
                                   settings.get('support_bottom_mm'), settings.get('wall_configuration', 'closed'),
                                   settings.get('rod_inset_mm', 25), settings.get('rod_to_tray_mm'),
-                                  settings.get('top_clearance_mm'))
+                                  settings.get('top_clearance_mm'), settings.get('_legacy_osk_floor', False))
     sample = configs[next(iter(configs))]
     if any(signature(c) != signature(sample) for c in configs.values()):
         raise ValueError(tr(u'Выберите короба с одинаковым составом лотков, огнестойкостью и конфигурацией стенок.',

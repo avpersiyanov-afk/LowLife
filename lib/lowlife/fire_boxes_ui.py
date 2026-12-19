@@ -51,7 +51,7 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                 <Border Grid.Column="1" BorderBrush="#D8DCE0" BorderThickness="1" CornerRadius="4" Padding="16" Background="#FAFBFC">
                 <Grid>
                   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <TextBlock x:Name="summary" FontSize="16" FontWeight="Bold" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="summary" FontSize="16" FontWeight="Bold" Foreground="#202020" TextWrapping="Wrap"/>
                   <Viewbox Grid.Row="1" Stretch="Uniform" Margin="0,12,0,12"><Canvas x:Name="diagram" Width="800" Height="650"/></Viewbox>
                   <TextBlock x:Name="explanation" Grid.Row="2" FontSize="12" Foreground="#606770" TextWrapping="Wrap"/>
                 </Grid>
@@ -339,8 +339,8 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
             self.boxes['top_clearance_mm'].IsEnabled = top_supported
             self.boxes['support_bottom_mm'].IsEnabled = supported
             self.boxes['support_bottom_mm'].ToolTip = tr(
-                u'Для ОСК: расстояние от внутреннего днища до низа лотка, включая каркас и траверсу. Для ОСК-180 авто 50 мм = траверса 30 мм + проектный запас 20 мм; это не минимальный зазор АТР.',
-                u'For OSK: inner floor to tray bottom, including frame and crossbar. OSK-180 auto 50 mm = 30 mm crossbar + 20 mm project gap; this is not an ATR minimum clearance.')
+                u'От внутренней поверхности обшивки до низа лотка. Авто — 50 мм плюс запас. В ОСК-90/150 траверса входит в каркас. В ОСК-180 принято 30 мм на траверсу и 20 мм под ней. Введённый размер уже включает запас.',
+                u'Inner lining to tray bottom. Auto uses 50 mm plus extra clearance. OSK-90/150 includes the crossbar in the frame. OSK-180 assumes a 30 mm crossbar with 20 mm below. A manual distance includes the allowance.')
             if unicode(self.product.SelectedItem) == 'FIREBOX':
                 minimum = core.FIREBOX_TOP_CLEARANCES[int(self.rating.SelectedItem)]
                 self.boxes['top_clearance_mm'].ToolTip = tr(
@@ -536,6 +536,8 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                            if values['product'] == 'FIREBOX' else
                            tr(u'Короб: {:.0f} × {:.0f} мм\nВ свету: {:.0f} × {:.0f} мм',
                               u'Enclosure: {:.0f} × {:.0f} mm\nClear interior: {:.0f} × {:.0f} mm'))
+                if section['wall'] is None:
+                    summary = tr(u'Короб: {:.0f} × {:.0f} мм', u'Enclosure: {:.0f} × {:.0f} mm')
                 self.summary.Text = summary.format(
                                            float(section['width']), float(section['height']),
                                            float(section['cavity_width']), float(section['cavity_height']))
@@ -551,8 +553,8 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                     u'OSK-90/150/180 walls, frame and crossbars follow the ATR. Mounting details remain project inputs and are not created as Revit families.')
                 if values['product'] == 'OSK' and values['rating'] == 150:
                     self.explanation.Text += u'\n' + tr(
-                        u'ОСК-150: стенка 25 + 10 = 35 мм (А5-ОСК150). Авто: боковой зазор 65 мм со звёздочкой из АТР; низ 80 мм и верх 100 мм — проектные значения, не минимумы АТР. Размеры редактируются.',
-                        u'OSK-150: 25 + 10 = 35 mm wall (A5-OSK150). Auto: starred 65 mm side gap from the ATR; 80 mm bottom and 100 mm top gaps are project values, not ATR minima. Dimensions are editable.')
+                        u'ОСК-150 (А5-ОСК150). Стенка 25 + 10 = 35 мм. В автоматическом режиме сбоку 65 мм*, снизу 50 мм, сверху 100 мм до добавления запаса.',
+                        u'OSK-150 (A5-OSK150). Wall 25 + 10 = 35 mm. Auto distances before extra clearance are 65 mm* at the sides, 50 mm below and 100 mm above.')
                 if section['custom_side_spacing']:
                     self.explanation.Text += u'\n' + tr(
                         u'Ширина задана размерами на схеме. Боковые расстояния применяются с двух сторон. Дополнительный запас задаёт минимальный боковой зазор.',
@@ -582,8 +584,15 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                 draw(self.diagram, values, section, editors=self.diagram_editors)
             except Exception as exc:
                 self.summary.Text = tr(u'Проверьте сечение:\n{}', u'Check cross-section:\n{}').format(exc)
-                # Keep the last valid preview and its live controls while a
-                # number is temporarily blank/invalid; do not steal typing focus.
+                from lowlife.fire_boxes_diagram import clear
+                clear(self.diagram, self.diagram_editors)
+                self.explanation.Text = u''
+                if not self.custom_side_spacing:
+                    self.spacing_updating = True
+                    try:
+                        self.diagram_editors['rod_to_tray_mm'].Text = u''
+                    finally:
+                        self.spacing_updating = False
 
         def accept(self, sender, event):
             try:
