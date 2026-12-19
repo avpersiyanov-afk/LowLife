@@ -19,8 +19,8 @@ clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 clr.AddReference('WindowsBase')
 from System import AppDomain, Guid
-from System.Windows import Thickness, Visibility
-from System.Windows.Controls import CheckBox, TextBlock
+from System.Windows import Thickness, Visibility, FontWeights, TextWrapping
+from System.Windows.Controls import CheckBox, TextBlock, ToolTipService
 from System.Windows.Input import Keyboard, ModifierKeys
 from System.Windows.Markup import XamlReader
 from System.Windows.Media import Brushes
@@ -188,7 +188,7 @@ class Panel(IDockablePaneProvider):
         ui_theme.apply(self.page, heading=tr(self.definition.title))
         for name in ('view_label', 'refresh_button', 'settings_button', 'search_box',
                      'mask_label', 'status_label', 'groups_panel',
-                     'presets_combo', 'preset_save_button',
+                     'presets_combo', 'preset_save_button', 'preset_section', 'group_scroll',
                      'preset_save_as_button', 'preset_delete_button',
                      'apply_views_button', 'manage_button'):
             setattr(self, name, self.page.FindName(name))
@@ -286,7 +286,7 @@ class Panel(IDockablePaneProvider):
         if self.selected_preset:
             self.mask_label.Text += u' ' + tr(u'Группа: {0}').format(self.selected_preset)
         self.status_label.Text = tr(u'Групп: {0}. Вне маски: {1}.').format(len(self.groups), unmatched)
-        self.status_label.Text += u'\n' + tr(self.definition.hint or u'Галочки управляют скрытием элементов. Категория, шаблон и границы вида могут ограничивать видимость. Только элементы текущей модели.')
+        self.mask_label.ToolTip = tr(self.definition.hint or u'Галочки управляют скрытием элементов. Категория, шаблон и границы вида могут ограничивать видимость. Только элементы текущей модели.')
         self.render_groups()
 
     def render_groups(self):
@@ -302,22 +302,36 @@ class Panel(IDockablePaneProvider):
                 section = group['section']
                 heading = TextBlock()
                 heading.Text = tr(section)
+                heading.FontWeight = FontWeights.SemiBold
+                heading.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.AccentLabel')
                 heading.Margin = Thickness(0, 10, 0, 4)
                 self.groups_panel.Children.Add(heading)
             check = CheckBox()
             group_label = TextBlock()
             group_label.Text = u'{0} ({1})'.format(group['name'], len(group['items']))
+            group_label.TextWrapping = TextWrapping.Wrap
             check.Content = group_label
+            ToolTipService.SetShowOnDisabled(check, True)
             check.ToolTip = u'\n'.join(item['name'] + (u' — ' + item['reason'] if item.get('reason') else u'') for item in group['items'])
             check.Margin = Thickness(0, 5, 0, 5)
             check.IsThreeState = True
             check.IsChecked = group['checked']
             check.IsEnabled = any(item['hideable'] for item in group['items'])
+            if not check.IsEnabled:
+                group_label.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
+                reason = group['items'][0].get('reason')
+                if reason and all(item.get('reason') == reason and not item.get('locked_by_template')
+                                  for item in group['items']):
+                    group_label.Text += u' — ' + reason
             check.Tag = (index, group)
             check.Click += self.on_toggle
             self.groups_panel.Children.Add(check)
             self._checks[index] = check
             self._visible.append((index, group))
+        if not self._visible and self.groups:
+            empty = TextBlock()
+            empty.Text = tr(u'Ничего не найдено', u'No matches found')
+            self.groups_panel.Children.Add(empty)
         self._highlight_selection()
 
     def _highlight_selection(self):
@@ -400,6 +414,7 @@ class Panel(IDockablePaneProvider):
 
     def on_search(self, sender, args):
         self.render_groups()
+        self.group_scroll.ScrollToTop()
 
     # --- user presets (per model) -----------------------------------------
 
@@ -418,6 +433,7 @@ class Panel(IDockablePaneProvider):
     def _render_presets(self):
         self._loading_presets = True
         try:
+            self.preset_section.DataContext = len(self.presets)
             self.presets_combo.Items.Clear()
             self.presets_combo.Items.Add(tr(u'(без группы — маски из настроек)'))
             index = NONE_ITEM_INDEX

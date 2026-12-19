@@ -3669,6 +3669,8 @@ errors are reported without preventing the table from refreshing.
 Глобальная видимость наследуется через `WorksetDefaultVisibilitySettings`;
 `link_views.template_controls` проверяет управление шаблоном. Рабочие наборы меняются через
 `View.SetWorksetVisibility`, экземпляры связей — Hide/UnhideElements за одну транзакцию.
+`_template_controls_worksets` учитывает временные свойства вида при чтении
+и повторно перед записью. В этом режиме источником видимости служит сам вид.
 Панель имеет собственный GUID и `JsonStore` в `LowLifeModelFilter_settings.json`.
 
 ### workset_manager_core.py / workset_manager.py / workset_manager_dialog.py
