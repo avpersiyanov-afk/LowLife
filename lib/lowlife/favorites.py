@@ -169,7 +169,13 @@ def _snapshot(tab):
 def reload_pyrevit():
     """Перезагрузить pyRevit — как его кнопка «Reload»: только так новые панели попадут на ленту."""
     from pyrevit.loader import sessionmgr
-    sessionmgr.reload_pyrevit()
+    from lowlife import panel_themes
+    release = panel_themes.guard_window_reload()
+    try:
+        sessionmgr.reload_pyrevit()
+    finally:
+        if release:
+            release()
 
 
 def restore_on_load():

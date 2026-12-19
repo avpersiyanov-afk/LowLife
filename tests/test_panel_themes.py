@@ -55,6 +55,42 @@ def appdata(tmpdir, monkeypatch):
     return tmpdir
 
 
+def test_window_reload_keeps_only_controls_until_release(monkeypatch):
+    from lowlife import ribbon_focus
+
+    class Event(list):
+        def __iadd__(self, handler):
+            self.append(handler)
+            return self
+
+        def __isub__(self, handler):
+            self.remove(handler)
+            return self
+
+    def strip(name):
+        return types.SimpleNamespace(Source=types.SimpleNamespace(Id=name, Title=name),
+                                     IsVisible=True, IsVisibleChanged=Event())
+
+    class Panels(list):
+        CollectionChanged = Event()
+
+    controls, tools, added = strip('_Themes'), strip('Tools'), strip('SCS')
+    panels = Panels([controls, tools])
+    tab = types.SimpleNamespace(Panels=panels)
+    monkeypatch.setattr(ribbon_focus, 'lowlife_tab', lambda: (None, tab))
+    monkeypatch.setattr(panel_themes, 'active_window', lambda: None)
+    assert panel_themes.guard_window_reload() is None
+    assert tools.IsVisible
+    monkeypatch.setattr(panel_themes, 'active_window', lambda: object())
+    release = panel_themes.guard_window_reload()
+    panels.CollectionChanged[0](panels, types.SimpleNamespace(NewItems=[added]))
+    tools.IsVisible = True
+    tools.IsVisibleChanged[0](tools, None)
+    assert controls.IsVisible and not tools.IsVisible and not added.IsVisible
+    release()
+    assert not panels.CollectionChanged and not tools.IsVisibleChanged and not added.IsVisibleChanged
+
+
 def test_window_mode_preserves_theme(appdata):
     assert not panel_themes.window_enabled()
     panel_themes.save_selected("SCS")

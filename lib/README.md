@@ -111,6 +111,11 @@ detached HEAD — хеш в самом HEAD) и возвращает `(ветк�
 
 ## command_pane.py
 
+При обновлении в оконном режиме `panel_themes.guard_window_reload` временно
+скрывает группы вкладки LowLife, кроме служебной. `favorites.reload_pyrevit`
+снимает свои подписки в finally, а `restore_on_idle` — перед восстановлением
+темы. Окно показывается после применения видимости ленты.
+
 Закрепляемое окно LowLife. `install` регистрирует его через `datum_filter_panel.install`
 при загрузке расширения. `switch` показывает окно и переключает ленту после закрытия
 «О программе». Флаг `window` в LowLifeTheme_settings.json независим от темы.
