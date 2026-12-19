@@ -1,12 +1,12 @@
 <!-- lowlife:i18n -->
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Новая заметка по проекту" Width="540" SizeToContent="Height"
+        Title="Новая заметка по проекту" Width="660" SizeToContent="Height"
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize" ShowInTaskbar="False"
         FontFamily="Segoe UI" FontSize="13" Background="White">
     <Window.Resources>
         <Style x:Key="Caption" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#555555"/>
+            <Setter Property="Foreground" Value="{DynamicResource LowLife.Muted}"/>
             <Setter Property="Margin" Value="0,12,0,4"/>
         </Style>
         <Style TargetType="Button">
@@ -25,11 +25,21 @@
             </StackPanel>
         </Border>
 
-        <TextBlock Style="{StaticResource Caption}" Text="Тип"/>
-        <ComboBox x:Name="cmbType"/>
-
-        <TextBlock Style="{StaticResource Caption}" Text="Раздел"/>
-        <ComboBox x:Name="cmbSection"/>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Style="{StaticResource Caption}" Text="Тип"/>
+                <ComboBox x:Name="cmbType"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Style="{StaticResource Caption}" Text="Раздел"/>
+                <ComboBox x:Name="cmbSection"/>
+            </StackPanel>
+        </Grid>
 
         <TextBlock Style="{StaticResource Caption}" Text="Текст"/>
         <TextBox x:Name="txtText" Height="130" AcceptsReturn="True" TextWrapping="Wrap" Padding="4"

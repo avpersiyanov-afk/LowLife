@@ -6,27 +6,28 @@
   <DockPanel Margin="10">
     <StackPanel DockPanel.Dock="Top">
       <TextBlock x:Name="view_label" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8"/>
-      <TextBlock Text="Галочка — показывать на текущем виде. Серый квадрат — часть группы скрыта. Ctrl+клик — добавить группу к выделению, Shift+клик — диапазон от последней нажатой: действие применится ко всем выделенным."
-                 TextWrapping="Wrap" Margin="0,0,0,8"/>
       <WrapPanel Margin="0,0,0,8">
-        <Button x:Name="refresh_button" Content="Обновить" Padding="8,4" Margin="0,0,5,0"/>
-        <Button x:Name="settings_button" Content="Настройки" Padding="8,4" Margin="0,0,5,0"/>
-        <Button x:Name="apply_views_button" Content="На виды…" Padding="8,4"/>
-        <Button x:Name="manage_button" Content="Управление наборами…" Padding="8,4" Margin="5,0,0,0" Visibility="Collapsed"/>
+        <Button x:Name="refresh_button" Content="Обновить" Padding="8,4" Margin="0,0,5,4"/>
+        <Button x:Name="settings_button" Content="Настройки" Padding="8,4" Margin="0,0,5,4"/>
+        <Button x:Name="apply_views_button" Content="На виды…" Padding="8,4" Margin="0,0,5,4"/>
+        <Button x:Name="manage_button" Content="Управление наборами…" Padding="8,4" Margin="0,0,5,4" Visibility="Collapsed"/>
       </WrapPanel>
-      <TextBlock Text="Группы настроек"/>
-      <WrapPanel Margin="0,3,0,8">
-        <ComboBox x:Name="presets_combo" MinWidth="170" Margin="0,0,5,0"/>
-        <Button x:Name="preset_save_button" Content="Сохранить" Padding="8,4" Margin="0,0,5,0"/>
-        <Button x:Name="preset_save_as_button" Content="Сохранить как…" Padding="8,4" Margin="0,0,5,0"/>
-        <Button x:Name="preset_delete_button" Content="Удалить" Padding="8,4"/>
-      </WrapPanel>
-      <TextBlock Text="Поиск"/>
-      <TextBox x:Name="search_box" Margin="0,3,0,8"/>
-      <TextBlock x:Name="mask_label" TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <Expander x:Name="preset_section" Header="Группы настроек" Margin="0,0,0,5">
+        <StackPanel Margin="6,0,6,2">
+          <ComboBox x:Name="presets_combo" Margin="0,3,0,6"/>
+          <WrapPanel>
+            <Button x:Name="preset_save_button" Content="Сохранить" Padding="8,4" Margin="0,0,5,4"/>
+            <Button x:Name="preset_save_as_button" Content="Сохранить как…" Padding="8,4" Margin="0,0,5,4"/>
+            <Button x:Name="preset_delete_button" Content="Удалить" Padding="8,4" Margin="0,0,5,4"/>
+          </WrapPanel>
+        </StackPanel>
+      </Expander>
+      <TextBlock Text="Поиск" FontWeight="SemiBold"/>
+      <TextBox x:Name="search_box" Padding="7,5" Margin="0,3,0,8"/>
+      <TextBlock x:Name="mask_label" FontSize="12" Foreground="{DynamicResource LowLife.Muted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
     </StackPanel>
-    <TextBlock x:Name="status_label" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,8,0,0"/>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <TextBlock x:Name="status_label" FontSize="12" ToolTip="Галочка — показывать на текущем виде. Серый квадрат — часть группы скрыта. Ctrl+клик — добавить группу к выделению, Shift+клик — диапазон от последней нажатой: действие применится ко всем выделенным." DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,8,0,0"/>
+    <ScrollViewer x:Name="group_scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel x:Name="groups_panel"/>
     </ScrollViewer>
   </DockPanel>

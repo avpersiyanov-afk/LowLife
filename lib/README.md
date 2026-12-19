@@ -3669,6 +3669,8 @@ errors are reported without preventing the table from refreshing.
 Глобальная видимость наследуется через `WorksetDefaultVisibilitySettings`;
 `link_views.template_controls` проверяет управление шаблоном. Рабочие наборы меняются через
 `View.SetWorksetVisibility`, экземпляры связей — Hide/UnhideElements за одну транзакцию.
+`_template_controls_worksets` учитывает временные свойства вида при чтении
+и повторно перед записью. В этом режиме источником видимости служит сам вид.
 Панель имеет собственный GUID и `JsonStore` в `LowLifeModelFilter_settings.json`.
 
 ### workset_manager_core.py / workset_manager.py / workset_manager_dialog.py
@@ -3923,12 +3925,18 @@ rejection the table reloads the original model values.
 
 ## ui_theme.py / xaml/ui_theme.xaml
 
-Окно команд и формы настроек используют одну разметку через
+Рабочие окна, формы настроек и закрепляемая панель команд используют
 `command_page(skin)` и `xaml/command_pane.xaml`. Палитру при открытии выбирает
-`current_theme()` по теме Revit, затем Windows. Шапка с логотипом, поиск,
-кнопки и раскрывающиеся разделы общие. Оформление ограничено содержимым
-окна настроек. Глобальный `apply` отключён из-за риска сбоя Revit при смене
-шаблонов на лету.
+`current_theme()` по теме Revit, затем Windows.
+
+Вызывайте `ui_theme.apply(window)` перед первым показом рабочего окна.
+Для собственной страницы передайте `heading` до регистрации в Revit.
+Если в окне уже есть фирменная шапка, передайте `banner=False`.
+`_window_frame` и `_card` создают локальную рамку и область содержимого.
+Повторный вызов сохраняет дерево элементов и введённые значения. Открытые
+окна, всплывающие подсказки, ресурсы приложения и события темы Revit
+не изменяются. Для текстового ввода используйте
+`select_list.show_dropdown(None, title=..., prompt=..., default=...)`.
 
 `settings_form` собирает поля TextSettings. В специализированных редакторах
 используйте `settings_window(surface, heading, body, buttons, intro=None)`.
@@ -3939,7 +3947,9 @@ rejection the table reloads the original model values.
 
 `settings_section(parent, caption)` возвращает панель для содержимого раздела.
 `settings_field(parent, caption, control, hint)` добавляет подпись, редактор
-и пояснение. От шести таких полей появляется поиск по разделу, подписи
+и пояснение. Короткие формы TextSettings подбирают высоту по содержимому.
+Высоту ограничивает рабочая область экрана. В длинных формах высота
+сохраняется при фильтрации. От шести полей появляется поиск по разделу, подписи
 и пояснению через `text_search.matches`. Фильтрация сохраняет ввод, очистка
 поиска восстанавливает раскрытые до поиска разделы.
 

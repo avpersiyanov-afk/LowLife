@@ -20,6 +20,7 @@ from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
     DataGridLength, DataGridLengthUnitType, DataGridSelectionMode)
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 from Autodesk.Revit.DB import FilteredElementCollector, TextNoteType
+from lowlife import select_list
 from pyrevit import forms
 from lowlife.i18n import tr
 from lowlife.scs_settings import _safe_element_name
@@ -195,7 +196,7 @@ def show(doc, original):
         old = current[0]
         if rename and old is None:
             return
-        name = forms.ask_for_string(default=old['name'] if rename else '',
+        name = select_list.show_dropdown(None, default=old['name'] if rename else '',
                                     prompt=tr(u'Имя списка (без запятых и точек с запятой)', u'List name (no commas or semicolons)'),
                                     title=window.Title)
         if name is None:

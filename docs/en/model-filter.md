@@ -13,6 +13,11 @@ visibility overrides; links use individual instance hiding. Closed worksets, unl
 and template-controlled worksets are disabled, with an explanation in the row tooltip.
 Links remain available in projects without worksharing.
 
+If the template controls workset visibility, enable Temporary View Properties in Revit.
+Click Refresh if needed. While this mode is active, the filter reads and changes open
+workset visibility on this view. The template stays unchanged and resumes control
+when you disable the mode.
+
 Search matches groups and full names, including the wrong keyboard layout. Ctrl+click adds
 groups to the selection; Shift+click selects a range. Settings (also Shift+click on the ribbon
 button) provides separate masks: `*` matches text, `?` a character and `{part}` captures a

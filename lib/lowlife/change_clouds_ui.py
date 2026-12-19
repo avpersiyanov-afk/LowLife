@@ -17,7 +17,6 @@ def show_changes_window(family_name, rows):
     загружено) — окно тогда показывает подсказку вместо списка."""
     from pyrevit import forms
     from System.Windows import Visibility
-    from System.Windows.Controls import ListView, GridView, GridViewColumn
     from System.Windows.Data import Binding
 
     class ChangesWindow(forms.WPFWindow):
@@ -34,23 +33,24 @@ def show_changes_window(family_name, rows):
                 </Grid.RowDefinitions>
                 <TextBlock x:Name="heading" FontSize="16" FontWeight="Bold" Margin="0,0,0,10"/>
                 <TextBlock x:Name="empty" Grid.Row="1" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                <ListView x:Name="rows" Grid.Row="1" BorderBrush="#D7DBDF">
-                  <ListView.View>
-                    <GridView>
-                      <GridViewColumn x:Name="col_type"/>
-                      <GridViewColumn x:Name="col_cipher"/>
-                      <GridViewColumn x:Name="col_number"/>
-                      <GridViewColumn x:Name="col_date"/>
-                      <GridViewColumn x:Name="col_placed"/>
-                    </GridView>
-                  </ListView.View>
-                </ListView>
+                <DataGrid x:Name="rows" Grid.Row="1" AutoGenerateColumns="False"
+                          HeadersVisibility="Column" IsReadOnly="True" CanUserAddRows="False"
+                          CanUserDeleteRows="False" CanUserSortColumns="False" RowHeight="30"
+                          GridLinesVisibility="Horizontal" SelectionMode="Single">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn x:Name="col_type" Width="2*" MinWidth="155"/>
+                    <DataGridTextColumn x:Name="col_cipher" Width="2*" MinWidth="145"/>
+                    <DataGridTextColumn x:Name="col_number" Width="*" MinWidth="85"/>
+                    <DataGridTextColumn x:Name="col_date" Width="*" MinWidth="105"/>
+                    <DataGridTextColumn x:Name="col_placed" Width="*" MinWidth="100"/>
+                  </DataGrid.Columns>
+                </DataGrid>
                 <TextBlock x:Name="hint" Grid.Row="2" FontSize="11" Foreground="Gray"
                            TextWrapping="Wrap" Margin="0,8,0,0"/>
                 <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                   <Button x:Name="settings" Padding="18,8" Margin="0,0,10,0"/>
-                  <Button x:Name="create" IsDefault="True" Padding="18,8" Margin="0,0,10,0"/>
-                  <Button x:Name="close" IsCancel="True" Padding="18,8"/>
+                  <Button x:Name="close" IsCancel="True" Padding="18,8" Margin="0,0,10,0"/>
+                  <Button x:Name="create" IsDefault="True" Padding="18,8"/>
                 </StackPanel>
               </Grid>
             </Window>''', literal_string=True)
@@ -65,7 +65,7 @@ def show_changes_window(family_name, rows):
             for column, attr in ((self.col_type, u"type"), (self.col_cipher, u"cipher"),
                                  (self.col_number, u"number"), (self.col_date, u"date"),
                                  (self.col_placed, u"placed")):
-                column.DisplayMemberBinding = Binding(attr)
+                column.Binding = Binding(attr)
             self.settings.Content = tr(u"Настройки", u"Settings")
             self.create.Content = tr(u"Новое изменение", u"New change")
             self.close.Content = tr(u"Закрыть", u"Close")
@@ -105,22 +105,22 @@ def show_changes_window(family_name, rows):
             self.Close()
 
         def _row_double_click(self, sender, event):
-            from System.Windows.Controls import ListViewItem
+            from System.Windows.Controls import DataGridRow
             from System.Windows.Media import Visual, VisualTreeHelper
             # клик по строке, а не по заголовку колонки/пустому месту
             node = event.OriginalSource
-            while node is not None and not isinstance(node, ListViewItem):
+            while node is not None and not isinstance(node, DataGridRow):
                 if not isinstance(node, Visual):
                     node = getattr(node, "Parent", None)
                     continue
                 node = VisualTreeHelper.GetParent(node)
             if node is None:
                 return
-            self.result = (u"instance", node.Content.symbol_id)
+            self.result = (u"instance", node.Item.symbol_id)
             self.Close()
 
     class _RowItem(object):
-        """Обёртка строки для GridView (DisplayMemberBinding по атрибутам)."""
+        """Обёртка строки для DataGrid (привязка по атрибутам)."""
         def __init__(self, row):
             self.type = row.get(u"name") or u""
             self.cipher = row.get(u"cipher") or u""

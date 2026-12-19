@@ -13,7 +13,7 @@ except NameError:
     basestring = str
 
 import io
-from lowlife.i18n import N_, tr
+from lowlife.i18n import N_, source_text, tr
 import os
 import re
 
@@ -26,7 +26,7 @@ PARAMS_URL = REPO_URL + u"/blob/main/docs/parameters.md"
 # «Лицензия» в README.md.
 LICENSE_TEXT = N_(u"MIT — предоставляется «как есть», без гарантий")
 LICENSE_URL = REPO_URL + u"/blob/main/LICENSE"
-COPYRIGHT = u"© 2026 Андрей Персиянов"
+COPYRIGHT = source_text(u"© 2026 Андрей Персиянов")
 
 # Поддерживаемые версии Revit — то же, что таблица в README.md
 # («Поддерживаемые версии Revit»); меняя одно, поправьте и другое.
@@ -44,8 +44,8 @@ def revit_support_summary():
     """Однострочный список поддерживаемых версий для окна."""
     parts = []
     for first, last, status in REVIT_SUPPORT:
-        years = u"{}".format(first) if first == last else u"{}–{}".format(first, last)
-        parts.append(u"{} — {}".format(years, tr(status)))
+        years = u"{}".format(first) if first == last else u"{}\u2013{}".format(first, last)
+        parts.append(u"{} \u2014 {}".format(years, tr(status)))
     return u"; ".join(parts)
 
 

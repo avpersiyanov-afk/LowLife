@@ -355,6 +355,7 @@ def manage_profiles(forms, cfg):
 
 
 def run(uidoc, forms, configure=False):
+    from lowlife import select_list
     from lowlife.select_list import SelectFromList
     doc = uidoc.Document
     cfg = STORE.read(strict=not configure)
@@ -405,7 +406,7 @@ def run(uidoc, forms, configure=False):
     if not choice:
         return
     if choice == manual:
-        raw = forms.ask_for_string(default='48', prompt=tr(u"Число портов", u"Port count"))
+        raw = select_list.show_dropdown(None, default='48', prompt=tr(u"Число портов", u"Port count"))
         if not raw:
             return
         if not raw.strip().isdigit():
@@ -457,7 +458,7 @@ def run(uidoc, forms, configure=False):
             forms.alert(u"{}".format(ex))
     patches = sum(1 for row in rows if row[0] == 'patch')
     switches = sum(1 for row in rows if row[0] == 'access')
-    name = forms.ask_for_string(default=name, prompt=tr(
+    name = select_list.show_dropdown(None, default=name, prompt=tr(
         u"Марка шкафа для нового фасада", u"Rack mark for the new elevation"))
     if not name or not name.strip():
         return

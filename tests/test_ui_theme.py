@@ -95,3 +95,31 @@ def test_export_settings_round_trip(monkeypatch, cancel):
     monkeypatch.setattr(TextSettings, 'show_settings_form', edit)
     export.configure()
     assert saved == ([] if cancel else [dict(config, recursive=True, extensions=['.pdf', '.dwg'])])
+
+
+@pytest.mark.parametrize('caption, role', [
+    (u'Запустить', 'primary'), (u'Выбрать', 'primary'), (u'Создать общую цепь', 'primary'),
+    (u' Apply ', 'primary'), (u'Удалить', 'danger'), (u'Cancel', 'neutral'),
+    (u'Импорт', 'transfer'), (u'Настройки', 'secondary'),
+])
+def test_command_button_roles_survive_ironpython_source_encoding(monkeypatch, caption, role):
+    from lowlife import i18n
+    monkeypatch.setattr(i18n, '_LATIN1_SOURCE', True)
+    assert ui_theme.button_role(caption) == role
+    assert ui_theme.button_role(caption.encode('utf-8').decode('latin-1')) == role
+
+
+def test_window_palette_covers_dynamic_brushes():
+    import io
+    import os
+    import re
+    from xml.etree import ElementTree
+    folder = os.path.dirname(ui_theme.RESOURCE_PATH)
+    paths = [ui_theme.RESOURCE_PATH, os.path.join(folder, 'circuit_manager.xaml')]
+    for path in paths:
+        with io.open(path, encoding='utf-8') as stream:
+            source = stream.read()
+        ElementTree.fromstring(source)
+        keys = set(re.findall(r'{DynamicResource LowLife\.(\w+)}', source))
+        for palette in ui_theme.PALETTES.values():
+            assert not (keys - set(palette) - {'CornerRadius'})

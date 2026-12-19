@@ -6,7 +6,7 @@
         Background="#F4F6F8" Foreground="#182636">
   <Window.Resources>
     <Style TargetType="Button">
-      <Setter Property="Background" Value="White"/>
+      <Setter Property="Background" Value="{DynamicResource LowLife.Surface}"/>
       <Setter Property="BorderBrush" Value="#C2CDD8"/>
       <Setter Property="Padding" Value="12,6"/>
       <Setter Property="MinHeight" Value="32"/>
@@ -15,31 +15,31 @@
       <Setter Property="BorderThickness" Value="0"/>
       <Style.Triggers>
         <Trigger Property="IsReadOnly" Value="False">
-          <Setter Property="Background" Value="#FFF6E5"/>
+          <Setter Property="Background" Value="{DynamicResource LowLife.Editable}"/>
         </Trigger>
         <Trigger Property="IsSelected" Value="True">
-          <Setter Property="Background" Value="#CFE4F9"/>
-          <Setter Property="Foreground" Value="#123153"/>
+          <Setter Property="Background" Value="{DynamicResource LowLife.Selected}"/>
+          <Setter Property="Foreground" Value="{DynamicResource LowLife.Foreground}"/>
           <Setter Property="FontWeight" Value="SemiBold"/>
         </Trigger>
         <Trigger Property="IsEditing" Value="True">
-          <Setter Property="Background" Value="White"/>
+          <Setter Property="Background" Value="{DynamicResource LowLife.Surface}"/>
           <Setter Property="BorderThickness" Value="1"/>
           <Setter Property="BorderBrush" Value="#F08C28"/>
         </Trigger>
       </Style.Triggers>
     </Style>
     <Style TargetType="DataGridColumnHeader">
-      <Setter Property="Background" Value="#E3E9EF"/>
-      <Setter Property="Foreground" Value="#394F64"/>
+      <Setter Property="Background" Value="{DynamicResource LowLife.Chrome}"/>
+      <Setter Property="Foreground" Value="{DynamicResource LowLife.Foreground}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Padding" Value="7,8"/>
       <Setter Property="BorderBrush" Value="#D1DCE6"/>
       <Setter Property="BorderThickness" Value="0,0,1,1"/>
     </Style>
     <Style TargetType="DataGrid">
-      <Setter Property="HorizontalGridLinesBrush" Value="#E7EDF2"/>
-      <Setter Property="Background" Value="White"/>
+      <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource LowLife.Border}"/>
+      <Setter Property="Background" Value="{DynamicResource LowLife.Surface}"/>
       <Setter Property="BorderBrush" Value="#CCD6E0"/>
       <Setter Property="AlternatingRowBackground" Value="#F8FAFC"/>
       <Setter Property="HeadersVisibility" Value="Column"/>
@@ -64,7 +64,7 @@
       <Setter Property="Margin" Value="0,0,0,6"/>
     </Style>
   </Window.Resources>
-  <Border Padding="16" Background="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}">
+  <Border Padding="16" Background="{DynamicResource LowLife.Surface}">
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
