@@ -11,7 +11,6 @@ def review(proposals, targets):
     from System.Windows import Thickness, TextWrapping, FontWeights
     from System.Windows.Controls import Grid, TextBlock, CheckBox
     from System.Windows.Documents import Run
-    from System.Windows.Media import Brushes
     from System.Windows.Markup import XamlReader
 
     class ReviewWindow(forms.WPFWindow):
@@ -30,7 +29,7 @@ def review(proposals, targets):
                   <CheckBox x:Name="toggle" IsThreeState="True" VerticalAlignment="Center"/>
                   <TextBlock x:Name="summary" HorizontalAlignment="Right"/>
                 </DockPanel>
-                <Grid Grid.Row="1" Margin="0,0,20,0" Background="#F1F3F5">
+                <Grid Grid.Row="1" Margin="0,0,20,0" Background="{DynamicResource LowLife.Chrome}" TextElement.Foreground="{DynamicResource LowLife.Foreground}">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="38"/><ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
@@ -51,7 +50,7 @@ def review(proposals, targets):
                       <Setter Property="Focusable" Value="False"/>
                       <Setter Property="Template">
                         <Setter.Value><ControlTemplate TargetType="ListBoxItem">
-                          <Border BorderBrush="#E3E6E9" BorderThickness="0,0,0,1">
+                          <Border BorderBrush="{DynamicResource LowLife.Border}" BorderThickness="0,0,0,1">
                             <ContentPresenter/>
                           </Border>
                         </ControlTemplate></Setter.Value>
@@ -60,8 +59,8 @@ def review(proposals, targets):
                   </ListBox.ItemContainerStyle>
                 </ListBox>
                 <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                  <Button x:Name="apply" IsDefault="True" Padding="18,8" Margin="0,0,10,0"/>
-                  <Button x:Name="cancel" IsCancel="True" Padding="18,8"/>
+                  <Button x:Name="cancel" IsCancel="True" Padding="18,8" Margin="0,0,10,0"/>
+                  <Button x:Name="apply" IsDefault="True" Padding="18,8"/>
                 </StackPanel>
               </Grid>
             </Window>''', literal_string=True)
@@ -98,7 +97,7 @@ def review(proposals, targets):
             row.Children.Add(check)
             self.checks.append((check, proposal))
             before, after = core.comparison_runs(proposal['item']['text'], proposal['new_body'])
-            for column, runs, color in ((1, before, Brushes.Firebrick), (2, after, Brushes.DarkGreen)):
+            for column, runs, color in ((1, before, 'LowLife.Danger'), (2, after, 'LowLife.Success')):
                 block = TextBlock()
                 block.TextWrapping = TextWrapping.Wrap
                 block.FontSize = 14
@@ -106,7 +105,7 @@ def review(proposals, targets):
                 for text, changed in runs:
                     run = Run(text)
                     if changed:
-                        run.Foreground = color
+                        run.SetResourceReference(Run.ForegroundProperty, color)
                         run.FontWeight = FontWeights.SemiBold
                     block.Inlines.Add(run)
                 Grid.SetColumn(block, column)
@@ -118,7 +117,7 @@ def review(proposals, targets):
                 source.Text += u" — " + labels[0]
             source.ToolTip = u"\n".join(labels)
             source.TextWrapping = TextWrapping.Wrap
-            source.Foreground = Brushes.DimGray
+            source.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
             source.FontSize = 11
             source.Margin = Thickness(10, 0, 16, 10)
             Grid.SetRow(source, 1)

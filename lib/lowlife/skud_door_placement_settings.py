@@ -578,7 +578,7 @@ def show_settings_form(doc, values):
         refresh_type_column()
 
     def ask_name(prompt, default=u""):
-        name = forms.ask_for_string(default=default, prompt=prompt, title=tr(u"Тип точки доступа"))
+        name = select_list.show_dropdown(None, default=default, prompt=prompt, title=tr(u"Тип точки доступа"))
         if name is None:
             return None
         name = name.strip()

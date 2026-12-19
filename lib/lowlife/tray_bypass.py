@@ -14,6 +14,7 @@ from Autodesk.Revit.DB.Electrical import CableTray, CableTrayType
 from Autodesk.Revit.UI.Selection import ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System.Collections.Generic import List
+from lowlife import select_list
 from pyrevit import forms, script
 
 from lowlife import fire_boxes, slab_marks, tray_boxes, tray_connection_core
@@ -196,7 +197,7 @@ def _ask_bypass_sides(crossings):
     return vertical_side, horizontal_side
 
 def _ask_connection_angle():
-    raw = forms.ask_for_string(
+    raw = select_list.show_dropdown(None,
         default="45",
         prompt=tr(
             u"\u0423\u0433\u043e\u043b \u043e\u0442\u0432\u043e\u0434\u043e\u0432 \u043a \u043e\u0441\u0438 \u043b\u043e\u0442\u043a\u0430, \u0433\u0440\u0430\u0434\u0443\u0441\u044b (2\u201388)",

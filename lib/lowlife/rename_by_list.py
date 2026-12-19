@@ -221,6 +221,7 @@ def _show_rename_dialog(stems, folder_a, folder_b):
 
     grid = DataGrid()
     grid.Margin = Thickness(16, 0, 16, 0)
+    grid.MinColumnWidth = 210
     grid.AutoGenerateColumns = False
     grid.CanUserAddRows = False
     grid.CanUserDeleteRows = False

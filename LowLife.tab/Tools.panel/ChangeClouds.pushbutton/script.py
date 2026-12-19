@@ -95,7 +95,7 @@ def _pick_point():
 
 def _ask_new_change(rows):
     """Пошаговый опрос «новое изменение»; None на любом отказе."""
-    cipher = forms.ask_for_string(title=TITLE, prompt=tr(u"Шифр альбома:"))
+    cipher = select_list.show_dropdown(None, title=TITLE, prompt=tr(u"Шифр альбома:"))
     if cipher is None:
         return
     cipher = cipher.strip()
@@ -104,7 +104,7 @@ def _ask_new_change(rows):
         return
 
     default_number = change_clouds.suggest_next_number(rows, cipher)
-    number_text = forms.ask_for_string(
+    number_text = select_list.show_dropdown(None,
         default=u"{}".format(default_number),
         title=TITLE, prompt=tr(u"Номер изменения:"))
     if number_text is None:
@@ -114,7 +114,7 @@ def _ask_new_change(rows):
         forms.alert(tr(u"Номер изменения — целое положительное число."), title=TITLE)
         return
 
-    date_text = forms.ask_for_string(
+    date_text = select_list.show_dropdown(None,
         default=core.today_text(),
         title=TITLE, prompt=tr(u"Дата изменения (дд.мм.гг):"))
     if date_text is None:
@@ -131,7 +131,7 @@ def _ask_new_change(rows):
     if code is None:
         return
 
-    content = forms.ask_for_string(title=TITLE, prompt=tr(u"Содержание изменения:"))
+    content = select_list.show_dropdown(None, title=TITLE, prompt=tr(u"Содержание изменения:"))
     if content is None:
         return
 
@@ -163,7 +163,7 @@ def _place_loop(symbol_id):
             message=tr(u"Код изменения (1–5):"))
         if code is None:
             return
-        content = forms.ask_for_string(title=TITLE, prompt=tr(u"Содержание изменения:"))
+        content = select_list.show_dropdown(None, title=TITLE, prompt=tr(u"Содержание изменения:"))
         if content is None:
             return
         point = _pick_point()
