@@ -3,7 +3,7 @@
 from lowlife import ui_theme
 import clr
 clr.AddReference('PresentationFramework')
-from System.Windows import Window, Thickness, WindowStartupLocation, TextWrapping, Visibility
+from System.Windows import HorizontalAlignment, Window, Thickness, WindowStartupLocation, TextWrapping, Visibility
 from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
                                      TextBlock, TextBox, Button, CheckBox,
                                      ScrollViewer, ScrollBarVisibility, GroupBox,
@@ -57,6 +57,7 @@ def show(rows):
 
     footer = StackPanel()
     footer.Orientation = Orientation.Horizontal
+    footer.HorizontalAlignment = HorizontalAlignment.Right
     DockPanel.SetDock(footer, Dock.Bottom)
     outer.Children.Add(footer)
     content = StackPanel()
@@ -152,14 +153,14 @@ def show(rows):
     search.TextChanged += filter_rows
     if states:
         states[0]['item'].IsSelected = True
-    for caption, handler in ((tr(u'Применить', u'Apply'), accept),
-                             (tr(u'Отмена', u'Cancel'), lambda sender, args: win.Close())):
+    for caption, handler in ((tr(u'Отмена', u'Cancel'), lambda sender, args: win.Close()),
+                             (tr(u'Применить', u'Apply'), accept)):
         button = Button()
         button.Content = caption
         button.Margin = Thickness(0, 10, 8, 0)
         button.Padding = Thickness(16, 6, 16, 6)
         button.Click += handler
+        button.IsCancel = handler is not accept
         footer.Children.Add(button)
-    button.IsCancel = True
     ui_theme.apply(win).ShowDialog()
     return result['choices']

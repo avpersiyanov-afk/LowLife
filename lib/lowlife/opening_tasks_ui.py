@@ -281,7 +281,7 @@ def kr(settings, action=None, selected=None):
             revit.uidoc.ShowElements(host.Id)
         return
     if action in ('reject','reject_group'):
-        comment = forms.ask_for_string(prompt=tr(u'Причина / замечание',u'Reason / comment'))
+        comment = select_list.show_dropdown(None, prompt=tr(u'Причина / замечание',u'Reason / comment'))
         if comment:
             with revit.Transaction(tr(u'Решение получателя {}',u'Recipient decision: {}').format(settings.get('opening_recipient','KR'))):
                 api.reject(doc,selected,settings,comment,grouped=True)

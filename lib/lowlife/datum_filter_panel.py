@@ -32,7 +32,7 @@ from lowlife import datum_filter_core as core
 from lowlife import datum_filter_revit as api
 from lowlife import datum_filter_presets as presets
 from lowlife import datum_filter_settings as cfg
-from lowlife import select_list, text_search, xaml_i18n
+from lowlife import select_list, text_search, ui_theme, xaml_i18n
 from lowlife.i18n import N_, tr
 
 PANE_GUID = '910a856e-7f71-40e7-bbb9-a60b679d88dc'
@@ -185,6 +185,7 @@ class Panel(IDockablePaneProvider):
         self.uiapp = uiapp
         self.page = XamlReader.Parse(xaml_i18n.load(
             os.path.join(os.path.dirname(__file__), 'datum_filter.xaml')))
+        ui_theme.apply(self.page, heading=tr(self.definition.title))
         for name in ('view_label', 'refresh_button', 'settings_button', 'search_box',
                      'mask_label', 'status_label', 'groups_panel',
                      'presets_combo', 'preset_save_button',
@@ -321,7 +322,7 @@ class Panel(IDockablePaneProvider):
 
     def _highlight_selection(self):
         for index, check in self._checks.items():
-            check.Background = (Brushes.LightSteelBlue if index in self._selected
+            check.Background = (self.page.Content.Resources['LowLife.Selected'] if index in self._selected
                                 else Brushes.Transparent)
 
     def set_busy(self, busy):
@@ -471,7 +472,7 @@ class Panel(IDockablePaneProvider):
         self._save_preset(preset['name'])
 
     def on_preset_save_as(self, sender, args):
-        name = forms.ask_for_string(
+        name = select_list.show_dropdown(None,
             prompt=tr(u'Имя группы настроек:'), title=tr(u'Группы настроек'))
         if not name or not name.strip():
             return

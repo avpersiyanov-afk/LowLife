@@ -51,7 +51,7 @@
                 <Style TargetType="DataGridRow">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding overdue}" Value="1">
-                            <Setter Property="Background" Value="#FDE7E9"/>
+                            <Setter Property="Background" Value="{DynamicResource LowLife.DangerSurface}"/>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding closed}" Value="1">
                             <Setter Property="Foreground" Value="#9E9E9E"/>
@@ -81,7 +81,7 @@
                             <Setter Property="Margin" Value="2,3"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding need_answer}" Value="1">
-                                    <Setter Property="Background" Value="#FFE0B2"/>
+                                    <Setter Property="Background" Value="{DynamicResource LowLife.Editable}"/>
                                     <Setter Property="FontStyle" Value="Italic"/>
                                 </DataTrigger>
                             </Style.Triggers>

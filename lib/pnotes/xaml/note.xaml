@@ -6,7 +6,7 @@
         FontFamily="Segoe UI" FontSize="13" Background="White">
     <Window.Resources>
         <Style x:Key="Caption" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#555555"/>
+            <Setter Property="Foreground" Value="{DynamicResource LowLife.Muted}"/>
             <Setter Property="Margin" Value="0,12,0,4"/>
         </Style>
         <Style TargetType="Button">

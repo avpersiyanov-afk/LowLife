@@ -14,6 +14,7 @@ clr.AddReference('WindowsBase')
 
 from System.Diagnostics import Process, ProcessStartInfo
 from System.Windows import Visibility
+from lowlife import ui_theme
 from lowlife.ui_theme import bitmap as _bitmap
 from lowlife import panel_themes
 from pyrevit import forms
@@ -135,7 +136,7 @@ def _set_usage(value):
 
 
 window = AboutWindow()
-window.ShowDialog()
+ui_theme.apply(window, banner=False).ShowDialog()
 enabled = bool(window.window_mode.IsChecked)
 if enabled != panel_themes.window_enabled() or enabled != (panel_themes.active_window() is not None):
     from pyrevit import HOST_APP

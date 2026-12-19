@@ -70,7 +70,17 @@ class CommandSwitchWindow(forms.CommandSwitchWindow):
     def __init__(self, *args, **kwargs):
         super(CommandSwitchWindow, self).__init__(*args, **kwargs)
         from lowlife import ui_theme
-        ui_theme.apply(self)
+        # Keep the existing options, keyboard handlers and switch state.
+        from System.Windows import Thickness
+        from System.Windows.Controls import Border, Label
+        if isinstance(self.Content, Border):
+            self.Content.ClearValue(Border.BackgroundProperty)
+            self.Content.Margin = Thickness(0)
+            self.Content.Effect = None
+        self.message_label.ClearValue(Label.ForegroundProperty)
+        for option in self.button_list.Children:
+            option.Margin = Thickness(3)
+        ui_theme.apply(self, heading=tr(u"Выбор действия", u"Choose an action"))
 
     @classmethod
     def show(cls, context, *args, **kwargs):
@@ -99,12 +109,12 @@ def filter_dropdown(choices, options, query):
         choices.SelectedIndex = 0
 
 
-def show_dropdown(options, title, prompt=None, default=u""):
+def show_dropdown(options, title=u"LowLife", prompt=None, default=u""):
     """Выбор с поиском или ввод текста (options=None) на обоих движках pyRevit."""
     from System.Windows import (
-        HorizontalAlignment, SizeToContent, Thickness, Window, WindowStartupLocation
+        HorizontalAlignment, SizeToContent, Thickness, Window, WindowStartupLocation, TextWrapping
     )
-    from System.Windows.Controls import Button, ComboBox, Label, Orientation, StackPanel, TextBox
+    from System.Windows.Controls import Button, ComboBox, Label, Orientation, StackPanel, TextBox, TextBlock
     from System.Windows.Interop import WindowInteropHelper
     from pyrevit import HOST_APP
     from lowlife import ui_theme
@@ -120,9 +130,13 @@ def show_dropdown(options, title, prompt=None, default=u""):
     window.Content = body
 
     search = TextBox()
-    search.MinHeight = 26
+    search.MinHeight = 30
+    search.Padding = Thickness(7, 5, 7, 5)
     search_label = Label()
-    search_label.Content = prompt or tr(u"Поиск")
+    caption = TextBlock()
+    caption.Text = prompt or tr(u"Поиск")
+    caption.TextWrapping = TextWrapping.Wrap
+    search_label.Content = caption
     search_label.Target = search
     body.Children.Add(search_label)
     body.Children.Add(search)
@@ -144,12 +158,13 @@ def show_dropdown(options, title, prompt=None, default=u""):
     cancel.IsCancel = True
     cancel.MinWidth = 84
     cancel.MinHeight = 26
-    cancel.Margin = Thickness(8, 0, 0, 0)
+    cancel.Margin = Thickness(0, 0, 8, 0)
     buttons = StackPanel()
     buttons.Orientation = Orientation.Horizontal
     buttons.HorizontalAlignment = HorizontalAlignment.Right
-    buttons.Children.Add(ok)
+    buttons.Margin = Thickness(0, 12, 0, 0)
     buttons.Children.Add(cancel)
+    buttons.Children.Add(ok)
     body.Children.Add(buttons)
 
     def refresh(*args):

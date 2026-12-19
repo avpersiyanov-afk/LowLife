@@ -285,10 +285,10 @@ def show(doc, templates, levels, settings, level_template, store):
         error = core.validate_mask(mask)
         if error:
             preview_title.Text = tr(u"Маска: ") + error
-            preview_title.Foreground = Brushes.Firebrick
+            preview_title.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Danger')
             preview.Text = u""
             return
-        preview_title.Foreground = Brushes.Black
+        preview_title.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Foreground')
         if not picked:
             preview_title.Text = tr(u"Отметьте шаблоны, для которых создавать виды.")
             preview.Text = u""

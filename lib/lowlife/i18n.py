@@ -114,6 +114,16 @@ def catalog(strict=False):
 NUMBER_MARKS = u"①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳⓪"
 
 
+def source_text(ru):
+    """Repair misdecoded source literals without translating data or prefixes."""
+    if _LATIN1_SOURCE and ru and (u"\xd0" in ru or u"\xd1" in ru):
+        try:
+            ru = ru.encode("latin-1").decode("utf-8")
+        except UnicodeError:
+            pass
+    return ru
+
+
 def tr(ru, en=None):
     """Строка на выбранном языке. Русский — как есть; при English — ``en``, если передан, иначе
     перевод из каталога ``locale/en.json`` (нет перевода — русская строка).
@@ -121,11 +131,7 @@ def tr(ru, en=None):
     Оборачивайте строку до ``.format``: ``tr(u"Найдено цепей: {}").format(n)`` — ключ каталога
     остаётся постоянным. ``tools/i18n_tool.py extract`` собирает все ``tr(u"…")`` и ``N_(u"…")``
     в каталог, ``tests/test_i18n.py`` проверяет, что у каждой есть перевод."""
-    if _LATIN1_SOURCE and ru and (u"\xd0" in ru or u"\xd1" in ru):
-        try:
-            ru = ru.encode("latin-1").decode("utf-8")
-        except UnicodeError:
-            pass
+    ru = source_text(ru)
     if not ru or current() != EN:
         return ru
     if en:
