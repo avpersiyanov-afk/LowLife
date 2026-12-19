@@ -130,8 +130,13 @@ def render(title, pages, issues, status, changes):
               tr(u"Только с точкой", u"With marker"), tr(u"Замечания", u"Findings"),
               tr(u"Печать листа", u"Print sheet"),
               tr(u"Фактически", u"Actual"), tr(u"Ожидается", u"Expected")]
-    data = json.dumps([title, pages, issues, status, changes, labels], ensure_ascii=False)
-    with io.open(os.path.join(os.path.dirname(__file__), "documentation_atlas.html"), encoding="utf-8") as src:
+    return render_template("documentation_atlas.html", [title, pages, issues, status, changes, labels])
+
+
+def render_template(template, payload):
+    """Embed report data without letting model text close the script tag."""
+    data = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    with io.open(os.path.join(os.path.dirname(__file__), template), encoding="utf-8") as src:
         return src.read().replace("__DATA__", data.replace("<", r"\u003c"))
 
 
