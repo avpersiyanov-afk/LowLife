@@ -28,6 +28,8 @@ COLORS = {'added': (0, 155, 75), 'removed': (225, 40, 35), 'changed': (225, 128,
 
 
 def _capture(link, source, levels, categories, selected_ids=None):
+    from lowlife import ar_plan, room_explication_settings
+    number_param = (room_explication_settings.get_settings_silent().get('room_number_param') or u"").strip()
     model = link.GetLinkDocument()
     transform = link.GetTotalTransform()
     selected_ids = sorted(levels if selected_ids is None else selected_ids)
@@ -47,20 +49,23 @@ def _capture(link, source, levels, categories, selected_ids=None):
             if tid not in types:
                 types[tid] = safe_name(model.GetElement(el.GetTypeId()))
             row = dict(box=xyz_mm(box.Min) + xyz_mm(box.Max), location=location_record(el),
-                       category=el.Category.Name, name=safe_name(el), type=types[tid],
+                       category=el.Category.Name, type=types[tid],
                        type_id=tid, id=id_value(el.Id))
             for field in ('Flipped', 'FacingFlipped', 'HandFlipped'):
                 if hasattr(el, field):
                     row[field] = bool(getattr(el, field))
             if category == 'OST_Rooms':
-                row.update(number=el.Number, boundary=boundary_mm(el, transform),
+                row.update(ar_plan.room_fields(el, number_param), boundary=boundary_mm(el, transform),
                            area=round(el.Area * MM_IN_FOOT ** 2))
+            else:
+                row['name'] = safe_name(el)
             rows[level.UniqueId][el.UniqueId] = row
     level_z = dict((uid, xyz_mm(transform.OfPoint(DB.XYZ(0, 0, lv.ProjectElevation)))[2])
                    for uid, lv in levels.items())
     frame = [xyz_mm(transform.OfPoint(point)) for point in
              (DB.XYZ.Zero, DB.XYZ.BasisX, DB.XYZ.BasisY, DB.XYZ.BasisZ)]
-    return dict(level_names=dict((uid, safe_name(lv)) for uid, lv in levels.items()),
+    return dict(room_number_param=number_param,
+                level_names=dict((uid, safe_name(lv)) for uid, lv in levels.items()),
                 level_z_mm=level_z, link_frame_mm=frame,
                 link_name=safe_name(link), schema=1, categories=sorted(categories), source=source, levels=selected_ids, rows=rows,
                 time=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
@@ -176,18 +181,6 @@ def configure():
         return folder, categories
 
 
-def _description(row):
-    if not row:
-        return u"—"
-    fields = [row.get('number'), row['name']]
-    if row['type'] != row['name']:
-        fields.append(row['type'])
-    label = u" ".join(v for v in fields if v).replace(u"|", u"/")
-    x, y, z, right, top, upper = row['box']
-    return u"{} · ({:.1f}, {:.1f}, {:.1f}) · {:.1f} × {:.1f} × {:.1f}".format(
-        label, (x + right) / 2.0, (y + top) / 2.0, z, right - x, top - y, upper - z)
-
-
 def _report(before, current, changes, views):
     out = script.get_output()
     labels = dict(added=tr(u"Добавлено", u"Added"), removed=tr(u"Удалено", u"Removed"),
@@ -214,7 +207,7 @@ def _report(before, current, changes, views):
         for kind, a, b in items:
             obj = b or a
             rows.append([labels[kind], str(obj['id']), obj['category'],
-                         _description(a), _description(b)])
+                         core.description(a), core.description(b)])
         out.print_table(rows, title=name, columns=[
             tr(u"Изменение", u"Change"), u"ID", tr(u"Категория", u"Category"),
             tr(u"Было", u"Before"), tr(u"Стало", u"After")])
@@ -296,18 +289,41 @@ def run(doc, uidoc, compare):
     changed = bool(changes or level_changes or link_moved)
     plannable = dict((uid, items) for uid, items in changes.items() if uid in levels)
     views = {}
-    if plannable:
-        message = tr(u"Изменений: {}. Создать планы ({}) и сохранить новый снимок?",
-                     u"Changes: {}. Create plans ({}) and save the new snapshot?")
-        if not forms.alert(message.format(sum(map(len, changes.values())), len(plannable)), yes=True, no=True):
+    if compare:
+        from lowlife.ar_levels_html import save
+        preview = tr(u"Только HTML (без нового снимка)", u"HTML only (keep baseline)")
+        normal = (tr(u"HTML, новый снимок и планы ({})", u"HTML, new snapshot and plans ({})").format(len(plannable))
+                  if plannable else tr(u"HTML и новый снимок", u"HTML and new snapshot"))
+        message = tr(u"Изменений элементов: {}. Затронуто уровней: {} из {}.",
+                     u"Element changes: {}. Affected levels: {} of {}.").format(
+                         sum(map(len, changes.values())), len(set(changes).union(level_changes)), len(current['levels']))
+        if link_moved:
+            message += u"\n" + tr(u"Изменено положение связи АР.", u"The AR link placement changed.")
+        action = forms.alert(message, options=[preview, normal])
+        if action not in (preview, normal):
             return
+        html_path = os.path.splitext(path)[0] + '.html'
+        try:
+            from lowlife import ar_plan
+            with forms.WarningBar(title=tr(u"Чтение планов АР…", u"Reading AR floor plans…")):
+                plans = ar_plan.collect(link, set(changes).union(level_changes), current.get('room_number_param'))
+                save(html_path, before, current, changes, plans)
+        except Exception as exc:
+            script.get_logger().error("AR HTML failed", exc_info=True)
+            forms.alert(tr(u"Не удалось сохранить HTML. Исходный снимок сохранён без изменений.\n{}",
+                           u"Could not save HTML. Baseline unchanged.\n{}").format(exc))
+            return
+        if forms.alert(tr(u"Открыть отчёт HTML?\n{}", u"Open HTML report?\n{}").format(html_path), yes=True, no=True):
+            try:
+                os.startfile(html_path)
+            except OSError as exc:
+                forms.alert(u"{}\n{}".format(html_path, exc))
+        if action == preview:
+            return
+    if plannable:
         views = _plans(doc, link, levels, plannable, now.strftime('%Y-%m-%d_%H-%M-%S'))
         if not views:
             return
-    elif changed and not forms.alert(
-            tr(u"Сохранить новый снимок с изменениями АР?", u"Save the new snapshot with AR changes?"),
-            yes=True, no=True):
-        return
     if core.latest(folder, prefix) != previous or (previous and path <= previous) or not _write_file_atomically(path, current):
         forms.alert(tr(u"Новый снимок не сохранён. Проверьте доступ к папке и наличие более свежего снимка.",
                        u"Snapshot not saved. Check folder access and whether a newer snapshot exists."))

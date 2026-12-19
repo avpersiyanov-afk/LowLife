@@ -73,6 +73,32 @@ def test_legacy_baseline_adopts_elevations_without_false_changes():
     assert core.differences(before, current) == {}
 
 
+@pytest.mark.parametrize('name', ['Машино-место', 'МАШИНОМЕСТО', 'Машино место'])
+def test_parking_number_without_name_and_legacy_comparison(name):
+    before, after = snapshot(), snapshot()
+    before['rows']['A']['door'].update(boundary=[], name=name + ' 42', number='42')
+    after['room_number_param'] = 'Project number'
+    row = after['rows']['A']['door']
+    row.update(boundary=[], name=core.room_name(name), number='P-003')
+    assert row['name'] == ''
+    assert core.differences(before, after) == {}
+    row['boundary'] = [[[0, 0], [1, 0], [1, 1]]]
+    kind, old, new = core.differences(before, after)['A'][0]
+    assert kind == 'changed' and old['name'] == old['number'] == ''
+    assert new['number'] == 'P-003'
+    assert before['rows']['A']['door']['number'] == '42'
+
+
+def test_room_project_number_change():
+    before, after = snapshot(), snapshot()
+    for data, number in [(before, '001'), (after, '002')]:
+        data['room_number_param'] = 'Project number'
+        data['rows']['A']['door'].update(boundary=[], name=core.room_name('Кладовая'), number=number)
+    kind, old, new = core.differences(before, after)['A'][0]
+    assert kind == 'changed' and new['name'] == 'Кладовая'
+    assert (old['number'], new['number']) == ('001', '002')
+
+
 def adapter(name, **scope):
     path = Path(core.__file__).with_name('ar_levels.py')
     tree = ast.parse(path.read_text(encoding='utf-8'))
@@ -131,3 +157,75 @@ def test_plan_failure_rolls_back():
     with pytest.raises(RuntimeError, match='view creation failed'):
         plans(None, None, {}, {'A': []}, '')
     assert events == ['start', 'rollback']
+
+
+def test_html_report(tmp_path):
+    import json
+    from lowlife import ar_levels_html as html
+    before, after = snapshot(), snapshot()
+    for data in (before, after):
+        data.update(level_names={'A': 'Этаж', 'B': 'Кровля'}, time='12:30',
+                    link_name='АР </script>', link_frame_mm=[[0, 0, 0]])
+        data['rows']['A']['door'].update(id=42, category='Двери', type='Д', name='Д')
+    after['rows']['A']['door']['box'][0] = 100
+    after['level_names'].pop('B')
+    after['link_frame_mm'][0][0] = 2
+    path = tmp_path / 'report.html'
+    html.save(str(path), before, after, core.differences(before, after))
+    result = path.read_text('utf8')
+    assert result.count('</script>') == 1
+    payload = json.loads(result.split('const data=')[1].split(';\n')[0])
+    assert payload['link'] == before['link_name']
+    assert payload['warning'] and 'Кровля' in payload['pages'][1]['note']
+    item = payload['pages'][0]['items'][0]
+    assert item['kind'] == 'changed' and item['old'] != item['new']
+    assert [k for k, _ in item['boxes']] == ['removed', 'added']
+    assert '"pages": []' in html.render(before, before, {})
+    plan = dict(view='План </script>', walls=[[[[10, 0], [20, 0], [20, 10]]]],
+                doors=[[[[1, 2], [3, 4]]]], rooms=[dict(name='Холл', number='1',
+                xy=[5, 6], loops=[[[0, 0], [0, 5], [5, 0]]])], skipped=0)
+    result = html.render(before, after, core.differences(before, after), {'A': plan})
+    assert result.count('</script>') == 1
+    pages = json.loads(result.split('const data=')[1].split(';\n')[0])['pages']
+    assert pages[0]['plan'] == plan and not pages[0]['bounds']
+    assert pages[1]['plan'] is None
+    assert pages[0]['items'][0] == item
+
+
+@pytest.mark.parametrize('action', ['preview', 'cancel', 'normal'])
+def test_html_choice(tmp_path, action, monkeypatch):
+    import lowlife
+    monkeypatch.setattr(lowlife, 'ar_plan', NS(collect=lambda link, levels, param: {}), raising=False)
+    import os
+    import hashlib
+    from datetime import datetime
+    from contextlib import nullcontext
+    before, after = snapshot(), snapshot()
+    for data in (before, after):
+        data.update(source=['host|doc|link', 'model', []], level_names={'A': 'A', 'B': 'B'}, time='12:30')
+        data['rows']['A']['door'].update(id=42, type='Д', name='Д', category='Двери')
+    after['rows']['A'].clear()
+    doc = NS(PathName='', IsWorkshared=False, Title='x', ProjectInformation=NS(UniqueId='doc'))
+    model = NS(IsWorkshared=False, ProjectInformation=NS(UniqueId='model'))
+    link = NS(UniqueId='link', Id=1, GetLinkDocument=lambda: model)
+    events = []
+    def alert(msg, options=None, **kw):
+        if options and action != 'cancel':
+            return options[int(action == 'normal')]
+        return False
+    clock = NS(utcnow=lambda: datetime(2026, 1, 1))
+    run = adapter('run', os=os, hashlib=hashlib, datetime=clock, _read_file=_read_file,
+                  _settings=lambda: dict(ar_folder=str(tmp_path), ar_categories=before['categories']),
+                  loaded_links=lambda doc: [link], safe_name=str, id_value=int,
+                  SelectFromList=NS(show=lambda choices, **kw: choices[0]),
+                  document_key=lambda *args: 'host',
+                  level_views=NS(document_levels=lambda m: [NS(UniqueId='A')]),
+                  forms=NS(WarningBar=lambda **kw: nullcontext(), alert=alert),
+                  _capture=lambda *a: after, _plans=lambda *a: events.append('plans') or {'A': NS(Name='A')},
+                  _write_file_atomically=lambda *a: events.append('snapshot') or True,
+                  _report=lambda *a: events.append('report'))
+    prefix = 'LowLife_AR_' + hashlib.sha256(b'host|doc|link').hexdigest()[:24] + '_'
+    assert _write_file_atomically(str(tmp_path / (prefix + '20000101000000000000.json')), before)
+    run(doc, NS(RequestViewChange=lambda v: None), True)
+    assert bool(list(tmp_path.glob('*.html'))) == (action != 'cancel')
+    assert events == (['plans', 'snapshot', 'report'] if action == 'normal' else [])
