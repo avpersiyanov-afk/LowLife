@@ -87,7 +87,7 @@ class AboutWindow(forms.WPFWindow):
 
     def _check_main(self, sender, event):
         transport = cloud_io.Transport()
-        background.in_background(self, lambda: transport.get_json(about.MAIN_REF_URL),
+        background.in_background(self, lambda: transport.get_text(about.MAIN_REF_URL),
                                  self._show_main, transport)
 
     def _show_main(self, response, error):

@@ -101,8 +101,9 @@ detached HEAD — хеш в самом HEAD) и возвращает `(ветк�
 `version_text()` — строка «ветка @ 1a2b3c4» либо «неизвестна».
 `change_date_text()` читает дату коммита HEAD через Git-библиотеку pyRevit
 и показывает её в местном времени. Если дата недоступна, выводится «неизвестна».
-При открытии окна `background.in_background` через `cloud_io.Transport.get_json`
-запрашивает GitHub ref ветки main. `main_status` сравнивает полные хеши локально.
+При открытии окна `background.in_background` через `cloud_io.Transport.get_text`
+получает список ссылок Git по HTTPS без обращения к REST API GitHub.
+`main_status` находит `refs/heads/main` и сравнивает полные хеши локально.
 Расхождение само по себе не означает, что установленная версия старее.
 `WORDMARK_LETTERS`/`WORDMARK_FONT`/`MAIN_COLOR`/`ACCENT_COLOR` — как набирать
 название шрифтом: буквы, их преобразования (`"mirror_x"`, `"mirror_x_rot180"`

@@ -7,13 +7,18 @@
 `refs/heads/<ветка>` или `packed-refs`; detached HEAD — хеш прямо в HEAD.
 """
 
+try:
+    basestring
+except NameError:
+    basestring = str
+
 import io
 from lowlife.i18n import N_, tr
 import os
 import re
 
 REPO_URL = u"https://github.com/avpersiyanov-afk/LowLife"
-MAIN_REF_URL = REPO_URL.replace("github.com/", "api.github.com/repos/") + "/git/ref/heads/main"
+MAIN_REF_URL = REPO_URL + u".git/info/refs?service=git-upload-pack"
 TAGLINE = N_(u"Слаботочные системы в Revit")
 DISCIPLINES = N_(u"СКС · СКУД · СОТ · СОУЭ · СПС · СПА · КНК")
 PARAMS_URL = REPO_URL + u"/blob/main/docs/parameters.md"
@@ -104,6 +109,14 @@ def main_status(revision, response):
     """Compare full commit IDs. A different HEAD may also be ahead of main."""
     obj = response.get("object") if isinstance(response, dict) else None
     sha = obj.get("sha") if isinstance(obj, dict) and obj.get("type") == "commit" else None
+    # Git smart HTTP v0. The main pkt-line is 61 bytes (003d) including
+    # its length prefix and LF. Ignore HEAD, tags and similarly named refs.
+    header = u"001e# service=git-upload-pack\n0000"
+    if (isinstance(response, basestring) and response.startswith(header)
+            and response.endswith(u"0000")):
+        match = re.search(r"(?m)^003d([0-9a-fA-F]{40}) refs/heads/main\n", response[len(header):])
+        if match:
+            sha = match.group(1)
     if not revision or not re.match(r"^[0-9a-fA-F]{40}\Z", u"{}".format(revision[1])):
         return tr(u"Локальный коммит неизвестен")
     if not re.match(r"^[0-9a-fA-F]{40}\Z", u"{}".format(sha)):
