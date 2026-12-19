@@ -70,7 +70,10 @@ class Transport(object):
         return self._request(url, body, timeout_ms, track)
 
     def get_json(self, url, timeout_ms=5000):
-        return json.loads(self._request(url, None, timeout_ms, True))
+        return json.loads(self.get_text(url, timeout_ms))
+
+    def get_text(self, url, timeout_ms=5000):
+        return self._request(url, None, timeout_ms, True)
 
     def windows_json(self, url, payload=None, timeout_ms=15000):
         if not url.startswith(('https://', 'http://127.0.0.1:8765/')):

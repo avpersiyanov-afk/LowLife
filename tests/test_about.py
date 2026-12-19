@@ -20,6 +20,18 @@ def _write(root, rel, text):
         f.write(text)
 
 
+def test_main_status_git_refs():
+    header = u"001e# service=git-upload-pack\n0000"
+    other = u"f" * 40
+    refs = header + u"003f" + other + u" refs/heads/main-2\n"
+    main = u"003d" + SHA + u" refs/heads/main\n"
+    assert u"актуальна" in about.main_status(("main", SHA), refs + main + u"0000")
+    assert u"отличается от main @ 1b96ac0" in about.main_status(
+        ("main", other), header + main + u"0000")
+    for data in (refs + u"0000", main, header + main[:-2], header + main.replace(SHA, other + "0")):
+        assert u"Не удалось" in about.main_status(("main", SHA), data)
+
+
 def test_main_status():
     response = {"object": {"type": "commit", "sha": SHA}}
     assert u"актуальна" in about.main_status((None, SHA), response)
