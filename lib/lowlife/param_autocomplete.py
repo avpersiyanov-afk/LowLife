@@ -638,9 +638,9 @@ class _Completion(object):
         import clr
         clr.AddReference('PresentationFramework')
         clr.AddReference('PresentationCore')
-        from System.Windows import Thickness, Setter, Style, UIElement
+        from System.Windows import Thickness
         from System.Windows.Controls import (
-            Border, Control, ListBox, ListBoxItem, ScrollViewer, ScrollBarVisibility
+            Border, ListBox, ScrollViewer, ScrollBarVisibility
         )
         from System.Windows.Controls.Primitives import Popup, PlacementMode
         from System.Windows.Media import Brushes
@@ -655,10 +655,6 @@ class _Completion(object):
         # Ничто в подсказке не забирает фокус у поля — иначе поле теряет
         # фокус и подсказка закрывается посреди клика.
         self.list.Focusable = False
-        item_style = Style(clr.GetClrType(ListBoxItem))
-        item_style.Setters.Add(Setter(UIElement.FocusableProperty, False))
-        item_style.Setters.Add(Setter(Control.PaddingProperty, Thickness(4, 1, 4, 1)))
-        self.list.ItemContainerStyle = item_style
         self.list.MaxHeight = self.MAX_HEIGHT
         self.list.BorderThickness = Thickness(0)
         ScrollViewer.SetHorizontalScrollBarVisibility(self.list, ScrollBarVisibility.Disabled)
@@ -669,9 +665,6 @@ class _Completion(object):
         border.BorderThickness = Thickness(1)
         border.Background = Brushes.White
         border.Child = self.list
-
-        from lowlife import ui_theme
-        ui_theme.apply(border)
 
         self.popup = Popup()
         self.popup.PlacementTarget = box
@@ -694,7 +687,6 @@ class _Completion(object):
     def hook_window(self):
         if self.window_hooked:
             return
-        self.window_hooked = True
         try:
             from System.Windows import Window
             window = Window.GetWindow(self.box)
@@ -704,6 +696,24 @@ class _Completion(object):
                 window.Deactivated += self.close
                 window.PreviewMouseWheel += self.close
                 window.SizeChanged += self.close
+                self.window_hooked = True
+                # Resolve local brushes only once the input belongs to a window.
+                import clr
+                from System.Windows import Thickness, Setter, Style, UIElement
+                from System.Windows.Controls import Control, ListBoxItem
+                base = self.box.TryFindResource('LowLife.ListItem')
+                if base is not None:
+                    border = self.popup.Child
+                    for key in ('Surface', 'Border', 'Foreground', 'Selected', 'Accent'):
+                        name = 'LowLife.' + key
+                        border.Resources[name] = self.box.FindResource(name)
+                    border.BorderBrush = border.Resources['LowLife.Border']
+                    border.Background = self.list.Background = border.Resources['LowLife.Surface']
+                    self.list.Foreground = border.Resources['LowLife.Foreground']
+                item_style = Style(clr.GetClrType(ListBoxItem), base)
+                item_style.Setters.Add(Setter(UIElement.FocusableProperty, False))
+                item_style.Setters.Add(Setter(Control.PaddingProperty, Thickness(4, 1, 4, 1)))
+                self.list.ItemContainerStyle = item_style
         except Exception:
             pass
 
@@ -720,6 +730,7 @@ class _Completion(object):
         if not matches or (not show_all and len(matches) == 1 and matches[0] == token):
             self.close()
             return
+        self.hook_window()
         self.list.Items.Clear()
         for name in matches:
             self.list.Items.Add(name)
@@ -728,7 +739,6 @@ class _Completion(object):
             self.list.SelectedIndex = matches.index(token)
         self.list.ScrollIntoView(self.list.SelectedItem)
         self.popup.MinWidth = max(self.box.ActualWidth, 200)
-        self.hook_window()
         self.popup.IsOpen = True
 
     def choose(self, name):

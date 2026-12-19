@@ -117,7 +117,7 @@ def _recolour(item, prop, foreground=False, default=None):
 def _decorate(root, resources, settings=False):
     from System.Windows import LogicalTreeHelper, DependencyObject, Thickness
     from System.Windows.Controls import (
-        Button, TextBox, TextBlock, Panel, Border, Control, Canvas,
+        Button, TextBox, PasswordBox, TextBlock, Panel, Border, Control, Canvas,
         ToolTipService, ComboBox, DataGrid, ListBox, TabControl, TabItem, CheckBox,
         RadioButton, GroupBox, Label, TreeView, ListView,
     )
@@ -150,12 +150,16 @@ def _decorate(root, resources, settings=False):
                         item.ClearValue(prop)
             if 0 < item.Height < 30:
                 item.Padding = Thickness(4, 1, 4, 1)
-        elif isinstance(item, (TextBox, ComboBox, DataGrid, ListBox, TabControl,
-                               TabItem, CheckBox, RadioButton, GroupBox, Label, TreeView, DataGridColumnHeader)):
+        elif isinstance(item, TabItem):
+            # Local defaults would override the selected-tab template trigger.
+            _recolour(item, Control.BackgroundProperty)
+            _recolour(item, Control.ForegroundProperty, True)
+        elif isinstance(item, (TextBox, PasswordBox, ComboBox, DataGrid, ListBox, TabControl,
+                               CheckBox, RadioButton, GroupBox, Label, TreeView, DataGridColumnHeader)):
             if not isinstance(item, (CheckBox, RadioButton, Label)):
                 _recolour(item, Control.BackgroundProperty, default='Surface')
                 _recolour(item, Control.BorderBrushProperty, default='Border')
-            if (not settings and isinstance(item, ListBox) and not isinstance(item, ListView)
+            if (isinstance(item, ListBox) and not isinstance(item, ListView)
                     and item.ItemContainerStyle is None and item.ItemContainerStyleSelector is None):
                 item.SetResourceReference(ListBox.ItemContainerStyleProperty, 'LowLife.ListItem')
             _recolour(item, Control.ForegroundProperty, True, 'Foreground')
@@ -170,7 +174,7 @@ def _decorate(root, resources, settings=False):
             _recolour(item, Border.BorderBrushProperty)
         elif isinstance(item, Panel):
             _recolour(item, Panel.BackgroundProperty)
-        if isinstance(item, TextBox):
+        if isinstance(item, (TextBox, PasswordBox)):
             if not settings and not (0 < item.Height < 30) and item.Padding == Thickness(0):
                 item.Padding = Thickness(7, 4, 7, 4)
             parent = LogicalTreeHelper.GetParent(item)
@@ -293,14 +297,14 @@ def _window_frame(surface, heading, theme=None, banner=True, settings=False):
     import clr
     from System.Windows import TextWrapping
     from System.Windows.Controls import (
-        DockPanel, Button, Expander, TextBox, ComboBox,
+        DockPanel, Button, Expander, TextBox, PasswordBox, ComboBox,
         ComboBoxItem, CheckBox, RadioButton, DataGrid, TabItem, TabControl,
         ListBoxItem, TreeViewItem,
     )
     from System.Windows.Controls.Primitives import DataGridColumnHeader
     from System.Windows.Markup import XamlReader
     from System.Windows.Media import FontFamily
-    from System.Windows.Documents import TextElement
+    from System.Windows.Documents import Hyperlink, TextElement
 
     surface.FontFamily = FontFamily('Segoe UI')
     surface.FontSize = 13
@@ -315,7 +319,7 @@ def _window_frame(surface, heading, theme=None, banner=True, settings=False):
     with io.open(RESOURCE_PATH, encoding='utf-8') as stream:
         styles = XamlReader.Parse(stream.read())
     resources[_STATE_KEY] = skin
-    for kind in (TextBox, ComboBox, ComboBoxItem, CheckBox, RadioButton,
+    for kind in (Hyperlink, TextBox, PasswordBox, ComboBox, ComboBoxItem, CheckBox, RadioButton,
                  DataGrid, DataGridColumnHeader, TabItem, TabControl):
         key = clr.GetClrType(kind)
         # A window's implicit DataGrid style can also set IsReadOnly,
@@ -323,8 +327,8 @@ def _window_frame(surface, heading, theme=None, banner=True, settings=False):
         if kind == DataGrid and surface.Resources.Contains(key):
             continue
         resources[key] = styles[key]
+    resources['LowLife.ListItem'] = styles[clr.GetClrType(ListBoxItem)]
     if not settings:
-        resources['LowLife.ListItem'] = styles[clr.GetClrType(ListBoxItem)]
         key = clr.GetClrType(TreeViewItem)
         if not surface.Resources.Contains(key):
             resources[key] = styles[key]

@@ -49,14 +49,12 @@
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Padding" Value="0,5"/>
   </Style>
-  <Style TargetType="TextBox">
+  <Style x:Key="LowLife.Field" TargetType="Control">
     <Setter Property="Background" Value="{DynamicResource LowLife.Surface}"/>
     <Setter Property="Foreground" Value="{DynamicResource LowLife.Foreground}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource LowLife.Border}"/>
-    <Setter Property="SelectionBrush" Value="{DynamicResource LowLife.Selected}"/>
-    <Setter Property="CaretBrush" Value="{DynamicResource LowLife.Foreground}"/>
     <Setter Property="Template"><Setter.Value>
-      <ControlTemplate TargetType="TextBox">
+      <ControlTemplate TargetType="Control">
         <Border x:Name="field" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource LowLife.CornerRadius}">
           <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
@@ -68,6 +66,17 @@
         </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TextBox" BasedOn="{StaticResource LowLife.Field}">
+    <Setter Property="SelectionBrush" Value="{DynamicResource LowLife.Accent}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource LowLife.Foreground}"/>
+  </Style>
+  <Style TargetType="PasswordBox" BasedOn="{StaticResource LowLife.Field}">
+    <Setter Property="SelectionBrush" Value="{DynamicResource LowLife.Accent}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource LowLife.Foreground}"/>
+  </Style>
+  <Style TargetType="Hyperlink">
+    <Setter Property="Foreground" Value="{DynamicResource LowLife.AccentLabel}"/>
   </Style>
   <Style TargetType="ComboBox">
     <Setter Property="Background" Value="{DynamicResource LowLife.Surface}"/>
