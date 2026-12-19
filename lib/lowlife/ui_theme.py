@@ -13,6 +13,7 @@ import os
 
 RESOURCE_PATH = os.path.join(os.path.dirname(__file__), 'xaml', 'ui_theme.xaml')
 _STATE_KEY = 'LowLife.Theme.State'
+SETTINGS_SEARCH_MIN_FIELDS = 6
 PALETTES = {
     'dark': {
         'Background': '#202124', 'Surface': '#27282C', 'Chrome': '#191A1D',
@@ -210,7 +211,10 @@ def apply(surface, theme=None, heading=None, banner=True):
     if window:
         # Keep the original workspace available under the banner. Auto-sized
         # pickers retain their own SizeToContent and compact dimensions.
-        limit = SystemParameters.WorkArea.Height
+        area = SystemParameters.WorkArea
+        limit = area.Height
+        if surface.SizeToContent == SizeToContent.Height:
+            surface.MaxWidth = min(surface.MaxWidth, area.Width)
         surface.MaxHeight = min(surface.MaxHeight, limit)
         if banner:
             if surface.Height > 0:
@@ -467,7 +471,7 @@ def _settings_search(page, outer, viewport, body):
                 groups.append((group, fields))
         for field in fields:
             rows.append((field, (group.Header + u' ' if group else u'') + field.Tag))
-    if len(rows) < 6:
+    if len(rows) < SETTINGS_SEARCH_MIN_FIELDS:
         return
     bar = page.FindName('searchBar')
     search = page.FindName('search')

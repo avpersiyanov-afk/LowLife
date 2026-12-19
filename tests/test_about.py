@@ -131,3 +131,16 @@ def test_revit_support_summary():
     text = about.revit_support_summary()
     assert u"2024 — основная рабочая версия" in text
     assert u"2025–2026 — поддерживается" in text
+
+
+def test_about_fits_content_without_a_fixed_scroll_region():
+    from xml.etree import ElementTree
+    path = os.path.join(about.extension_root(), 'LowLife.tab', '_Themes.panel',
+                        'Actions.stack', 'About.pushbutton', 'about.xaml')
+    root = ElementTree.parse(path).getroot()
+    assert root.get('SizeToContent') == 'Height'
+    assert not any(node.tag.endswith('}ScrollViewer') or node.get('MaxHeight')
+                   for node in root.iter())
+    names = {node.get('{http://schemas.microsoft.com/winfx/2006/xaml}Name')
+             for node in root.iter()}
+    assert {'main_tb', 'update_status', 'check_btn', 'usage_cb', 'close_btn'} <= names

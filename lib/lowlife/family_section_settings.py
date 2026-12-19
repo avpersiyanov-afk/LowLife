@@ -31,7 +31,7 @@ from lowlife import family_section, level_name_template
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness, FontWeights,
-    HorizontalAlignment, TextWrapping, SizeToContent, ResizeMode, SystemParameters
+    HorizontalAlignment, TextWrapping, SizeToContent, ResizeMode
 )
 from System.Windows.Controls import (
     StackPanel, TextBlock, TextBox, Button, Orientation, ComboBox, CheckBox,
@@ -177,7 +177,6 @@ def show_settings_form(doc, values):
     win = Window()
     win.Title = tr(u"Настройки: Разрез по семейству")
     win.Width = 520
-    win.MaxHeight = SystemParameters.WorkArea.Height * 0.9
     win.SizeToContent = SizeToContent.Height
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
@@ -342,7 +341,6 @@ def ask_run_options(doc, count):
     win = Window()
     win.Title = tr(u"Разрез по семейству")
     win.Width = 420
-    win.MaxHeight = SystemParameters.WorkArea.Height * 0.9
     win.SizeToContent = SizeToContent.Height
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
     win.ResizeMode = ResizeMode.NoResize
