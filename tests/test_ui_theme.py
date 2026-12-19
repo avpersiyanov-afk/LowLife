@@ -114,8 +114,11 @@ def test_window_palette_covers_dynamic_brushes():
     import os
     import re
     from xml.etree import ElementTree
-    folder = os.path.dirname(ui_theme.RESOURCE_PATH)
-    paths = [ui_theme.RESOURCE_PATH, os.path.join(folder, 'circuit_manager.xaml')]
+    root = os.path.dirname(os.path.dirname(os.path.dirname(ui_theme.RESOURCE_PATH)))
+    paths = [os.path.join(folder, name)
+             for folder, _, names in os.walk(root)
+             for name in names if name.endswith('.xaml')]
+    assert ui_theme.RESOURCE_PATH in paths
     for path in paths:
         with io.open(path, encoding='utf-8') as stream:
             source = stream.read()

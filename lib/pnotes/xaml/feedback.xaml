@@ -81,7 +81,7 @@
                        Text="Я согласен(на) на обработку персональных данных: текст сообщения, контакт, имена пользователя Revit и Windows, версии LowLife и Revit и имя открытой модели сохраняются в таблице автора LowLife и используются только для ответа мне и доработки расширения. Видит их только автор."/>
         </CheckBox>
 
-        <TextBlock x:Name="txtStatus" Foreground="#B04A00" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <TextBlock x:Name="txtStatus" Foreground="{DynamicResource LowLife.AccentLabel}" TextWrapping="Wrap" Margin="0,4,0,0"/>
 
         <DockPanel Margin="0,8,0,0" LastChildFill="False">
             <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Foreground="#888888" FontSize="11"
