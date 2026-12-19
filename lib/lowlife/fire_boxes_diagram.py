@@ -4,6 +4,13 @@ from lowlife.i18n import tr
 from lowlife import fire_boxes_core as core
 
 
+def clear(canvas, editors):
+    """Discard obsolete geometry without detaching the focused editor panel."""
+    for child in list(canvas.Children):
+        if child != editors.get('panel'):
+            canvas.Children.Remove(child)
+
+
 def draw(canvas, settings, section=None, editors=None):
     from System import Double
     from System.Windows import Size, Visibility
@@ -13,11 +20,7 @@ def draw(canvas, settings, section=None, editors=None):
 
     section = section or core.mounting_section(settings)
     editors = editors or {}
-    # Reuse focused TextBoxes: removing/recreating them on each TextChanged
-    # would interrupt typing and move the caret.
-    for child in list(canvas.Children):
-        if child not in editors.values():
-            canvas.Children.Remove(child)
+    clear(canvas, editors)
     supported = section['mounting_supported']
     for editor in editors.values():
         editor.Visibility = Visibility.Visible if supported else Visibility.Collapsed
@@ -88,8 +91,11 @@ def draw(canvas, settings, section=None, editors=None):
         text(x-4,(y1+y2)/2,label,vertical=True,size=13)
 
     fmt = lambda value: u'{:g}'.format(float(value))
-    text(25,15,tr(u'Поперечный разрез · размеры в мм',u'Cross-section · dimensions in mm'),size=17)
-    if configuration == 'closed':
+    text(25,15,u'{} EI {}  |  {}'.format(settings['product'], settings['rating'],
+         tr(u'Поперечный разрез · размеры в мм',u'Cross-section · dimensions in mm')),size=17)
+    if section['wall'] is None:
+        rectangle(0,0,w,h,Brushes.DarkOrange,Brushes.WhiteSmoke,2)
+    elif configuration == 'closed':
         rectangle(0,0,w,h,Brushes.DarkOrange,Brushes.Bisque,2)
     else:
         wall = section['wall']
@@ -116,7 +122,8 @@ def draw(canvas, settings, section=None, editors=None):
             line_px(outer_x,y1,outer_x,y2,Brushes.DimGray)
             for y in range(int(y1),int(y2)-20,12):
                 line_px(x,y,outer_x,y+20,Brushes.LightGray)
-    rectangle(ix,iz,cw,ch,Brushes.Gray,Brushes.WhiteSmoke)
+    if section['wall'] is not None:
+        rectangle(ix,iz,cw,ch,Brushes.Gray,Brushes.WhiteSmoke)
 
     if supported:
         # Slab thickness and anchor embedment are symbolic.
@@ -144,7 +151,7 @@ def draw(canvas, settings, section=None, editors=None):
         if supported:
             profile = section['profile_height']
             if profile:
-                rectangle(ix,iz-ch/2+profile/2,cw,profile,Brushes.Gray,Brushes.Gainsboro)
+                rectangle(ix,iz-ch/2+profile/2,cw,profile,Brushes.Gray,Brushes.WhiteSmoke)
             for x in section['rods']:
                 line(x,iz-ch/2,x,h/2+gap,Brushes.DimGray,2)
                 line_px(X(x),slab_y-10,X(x),slab_y,Brushes.Black,4)
@@ -191,8 +198,15 @@ def draw(canvas, settings, section=None, editors=None):
                 a,b = left['x']+left['width']/2,right['x']-right['width']/2
                 horizontal(X(a),X(b),Y(-h/2)+48,fmt(b-a),Y(section['tray_bottom']))
         # Physical clearances around the complete tray/cable group.
-        vertical(X(w/2)+40,Y(iz+ch/2),Y(section['tray_top']),fmt(section['top_clear']))
-        vertical(X(w/2)+40,Y(section['tray_bottom']),Y(iz-ch/2),fmt(section['bottom_clear']))
+        if supported:
+            for z, edge in ((section['tray_top'], 1), (section['tray_bottom'], -1)):
+                right = max(r['x']+r['width']/2 for r in section['trays']
+                            if abs(r['z']+edge*r['height']/2-z) < 0.001)
+                line_px(X(right),Y(z),X(w/2)+44,Y(z),Brushes.LightGray)
+            for z in (iz+ch/2, iz-ch/2):
+                line_px(X(ix+cw/2),Y(z),X(w/2)+44,Y(z),Brushes.LightGray)
+            vertical(X(w/2)+40,Y(iz+ch/2),Y(section['tray_top']),fmt(section['top_clear']))
+            vertical(X(w/2)+40,Y(section['tray_bottom']),Y(iz-ch/2),fmt(section['bottom_clear']))
     if section['middle_rod_missing']:
         text(25,590,tr(u'Нужен проект дополнительной подвески: шпилька пересекает лотки.',
                         u'Extra suspension must be designed: a central rod intersects trays.'),brush=Brushes.Firebrick,size=13)
@@ -203,8 +217,8 @@ def draw(canvas, settings, section=None, editors=None):
     tray_left = min(row['x']-row['width']/2 for row in section['trays'])
     tray_right = max(row['x']+row['width']/2 for row in section['trays'])
     # Width in the clear and both side panels share one dimension chain.
-    horizontal(X(inner_left),X(inner_right),floor_y+22,fmt(cw),floor_y)
     if section['wall'] is not None:
+        horizontal(X(inner_left),X(inner_right),floor_y+22,fmt(cw),floor_y)
         if configuration != 'no_left':
             horizontal(X(-w/2),X(inner_left),floor_y+22,fmt(section['wall']),floor_y)
         if configuration != 'no_right':
@@ -212,17 +226,14 @@ def draw(canvas, settings, section=None, editors=None):
         if configuration != 'no_top':
             vertical(X(-w/2)-24,Y(h/2),Y(inner_top),fmt(section['wall']),X(inner_left))
         vertical(X(-w/2)-24,Y(inner_bottom),Y(-h/2),fmt(section['wall']),X(inner_left))
-    vertical(X(-w/2)-48,Y(inner_top),Y(inner_bottom),fmt(ch),X(inner_left))
+        vertical(X(-w/2)-48,Y(inner_top),Y(inner_bottom),fmt(ch),X(inner_left))
     vertical(X(-w/2)-74,Y(h/2),Y(-h/2),fmt(h),X(-w/2))
-    if settings['product'] != 'FIREBOX':
+    if supported:
         # Side clearances, including the two independent distances on each side
         # of an OSK group: inner wall -> rod axis -> tray envelope.
-        if supported:
-            left_rod, right_rod = section['rods'][0], section['rods'][-1]
-            side_spans = [(inner_left,left_rod,-18),(left_rod,tray_left,4),
-                          (tray_right,right_rod,4),(right_rod,inner_right,-18)]
-        else:
-            side_spans = [(inner_left,tray_left,4),(tray_right,inner_right,4)]
+        left_rod, right_rod = section['rods'][0], section['rods'][-1]
+        side_spans = [(inner_left,left_rod,-18),(left_rod,tray_left,4),
+                      (tray_right,right_rod,4),(right_rod,inner_right,-18)]
         for start,end,label_offset in side_spans:
             horizontal(X(start),X(end),floor_y+72,fmt(end-start),floor_y,label_offset)
         horizontal(X(tray_left),X(tray_right),floor_y+72,fmt(tray_right-tray_left),floor_y)
@@ -238,14 +249,13 @@ def draw(canvas, settings, section=None, editors=None):
             vertical(X(w/2)+64,Y(z),Y(z-section['crossbar_height']),
                      fmt(section['crossbar_height']),X(rods[-1]+10))
         profile = section['profile_height']
-        if profile:
-            vertical(X(w/2)+88,Y(inner_bottom+profile),Y(inner_bottom),fmt(profile),X(inner_right))
-        free_bottom = min(section['crossbars'])-section['crossbar_height']-inner_bottom-profile
-        if free_bottom > 0.001:
-            vertical(X(w/2)+88,Y(inner_bottom+profile+free_bottom),Y(inner_bottom+profile),
-                     fmt(free_bottom),X(inner_right))
+        if profile and section['floor_gap'] > 0.001:
+            vertical(X(w/2)+86,Y(inner_bottom+profile),Y(inner_bottom),fmt(profile),X(inner_right))
         text(560,500,tr(u'Длина траверсы: {} мм',u'Crossbar length: {} mm').format(fmt(rods[-1]-rods[0]+20)),size=12)
-        text(560,522,tr(u'Под траверсой над каркасом: {} мм',u'Below crossbar above frame: {} mm').format(fmt(free_bottom)),size=12)
+        text(560,522,tr(u'От днища до низа лотка: {} мм',u'Floor to tray bottom: {} mm').format(fmt(section['bottom_clear'])),size=12)
+        gap_label = (tr(u'Над каркасом: {} мм',u'Above frame: {} mm') if profile else
+                     tr(u'Под траверсой: {} мм',u'Below crossbar: {} mm'))
+        text(560,544,gap_label.format(fmt(section['floor_gap'])),size=12)
     if supported:
         text(25,618,tr(u'* Проектные размеры. Шпильки и траверсы показаны на разрезе.',
                       u'* Project inputs. Rods and crossbars are shown in section.'),size=13)
