@@ -27,7 +27,7 @@ from pyrevit import forms
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness, FontWeights,
-    HorizontalAlignment, TextWrapping, SizeToContent, SystemParameters
+    HorizontalAlignment, TextWrapping, SizeToContent
 )
 from System.Windows.Controls import (
     StackPanel, TextBox, Button, ScrollBarVisibility
@@ -56,7 +56,6 @@ def show_settings_form(values, default_prompt):
     win.Title = tr(u"Настройки: Задачи из почты")
     win.Width = 720
     win.SizeToContent = SizeToContent.Height
-    win.MaxHeight = SystemParameters.WorkArea.Height - 40
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
     root = StackPanel()
