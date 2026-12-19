@@ -74,7 +74,7 @@ def _eligible(el):
     return ("tray", None) if isinstance(el, CableTray) else (None, None)
 
 
-def _geometry(el, kind, side):
+def _section(el, strict=False):
     loc = el.Location
     line = loc.Curve if isinstance(loc, DB.LocationCurve) else None
     if not isinstance(line, DB.Line) or not line.IsBound:
@@ -84,6 +84,8 @@ def _geometry(el, kind, side):
     canonical_right, canonical_up = box_core.frame(start, end)
     port = (fire_boxes.nearest_connector(el, fire_boxes.xyz(start))
             if fire_boxes.connectors(el) else None)
+    if strict and port is None:
+        raise ValueError("Missing connector")
     u = fire_boxes.coords(port.CoordinateSystem.BasisY) if port is not None else canonical_up
     # Keep the actual roll, but orient it independently of connector/end reversal.
     if box_core.dot(u, canonical_up) < 0:
@@ -91,8 +93,40 @@ def _geometry(el, kind, side):
     right = box_core.unit(box_core.cross(direction, u))
     up = box_core.unit(box_core.cross(right, direction))
     width, height = fire_boxes.dimensions(el)
-    return core.zone_profile(start, end, right, up, width * FT_PER_MM, height * FT_PER_MM,
+    if strict and abs(box_core.dot(direction, u)) > 1e-6:
+        raise ValueError("Invalid connector axis")
+    return start, end, right, up, width * FT_PER_MM, height * FT_PER_MM
+
+
+def _geometry(el, kind, side):
+    section = _section(el)
+    if not section:
+        return None
+    return core.zone_profile(*section,
                              side=side, tray_depth=core.TRAY_CLEARANCE_MM * FT_PER_MM if kind == "tray" else None)
+
+
+def _diagnose(el, reason):
+    script.get_logger().warning(tr(u"Зоны доступа. Не определена геометрия {} ({})",
+                                   u"Access zones. Unknown geometry {} ({})").format(
+                                       el.Id if el is not None else "OSK", reason))
+
+
+def _cavity(box):
+    try:
+        data = fire_boxes.read_data(box)
+        if not data:
+            raise ValueError("Missing enclosure data")
+        settings = data["settings"]
+        if settings["product"] != "OSK":
+            return []
+        if not fire_boxes.in_categories(box, fire_boxes.CURVE_CATS):
+            raise ValueError("Unsupported fitting")
+        section = box_core.layout(settings)
+        return [core.envelope(*_section(box, True), section=section)]
+    except Exception as exc:
+        _diagnose(box, exc)
+        return []
 
 
 def _shape(geometry):
@@ -101,8 +135,10 @@ def _shape(geometry):
     points = [fire_boxes.xyz(p) for p in vertices]
     for i, point in enumerate(points):
         loop.Append(DB.Line.CreateBound(point, points[(i + 1) % len(points)]))
+    loops = List[DB.CurveLoop]()
+    loops.Add(loop)
     return DB.GeometryCreationUtilities.CreateExtrusionGeometry(
-        List[DB.CurveLoop]([loop]), fire_boxes.xyz(direction), length)
+        loops, fire_boxes.xyz(direction), length)
 
 
 def _editable(doc, elem):
@@ -131,7 +167,9 @@ def _apply(doc, schema, el, geometries, desired):
                     ds.Name = tr(u"Зона доступа LowLife", u"LowLife access zone")
                     ds.ApplicationId = APP_ID
                     ds.ApplicationDataId = "|".join(key)
-                    ds.SetShape(List[DB.GeometryObject]([_shape(geometry)]))
+                    objects = List[DB.GeometryObject]()
+                    objects.Add(_shape(geometry))
+                    ds.SetShape(objects)
                     p = ds.get_Parameter(DB.BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)
                     if p is not None and not p.IsReadOnly:
                         p.Set(MODEL_MARK)
@@ -172,7 +210,7 @@ def _group_zones(doc, schema):
 
 
 def reconcile(doc, schema, elements, side, auto=False, full=False, deleted=(),
-              explicit_selection=False):
+              explicit_selection=False, config=None, control=None, refresh_trays=False):
     grouped = _group_zones(doc, schema)
     deleted = set(int(fire_boxes.eid(i)) for i in deleted)
     result = {"updated": 0, "skipped": [], "failed": []}
@@ -184,6 +222,37 @@ def reconcile(doc, schema, elements, side, auto=False, full=False, deleted=(),
             except Exception:
                 result["failed"].append(first["source_id"])
 
+    exclude = bool(config and config.get("exclude_enclosed_trays") is True)
+    candidates = {}
+    if config is not None:
+        # Migrate legacy zones before removing any shape. Only write on membership changes.
+        tracked = set(config.get("tracked_trays", []))
+        tracked.update(uid for uid, zones in grouped.items() if any(k[1] == "tray" for k in zones))
+        unique = dict((unicode(el.UniqueId), el) for el in elements if el is not None)
+        revisit = exclude or refresh_trays
+        for uid in (list(tracked) if revisit or deleted or full else ()):
+            el = doc.GetElement(uid)
+            if el is None:
+                tracked.discard(uid)
+            elif revisit:
+                if fire_boxes.read_data(el) is None:
+                    unique[uid] = el
+                else:
+                    tracked.discard(uid)
+        elements = list(unique.values())
+        for el in elements:
+            if isinstance(el, CableTray) and fire_boxes.read_data(el) is None:
+                tracked.add(unicode(el.UniqueId))
+        tracked_ids = sorted(tracked)
+        if tracked_ids != config.get("tracked_trays", []):
+            config["tracked_trays"] = tracked_ids
+            _write(control, schema, config)
+        if exclude:
+            try:
+                from lowlife import fire_boxes_settings
+                _, candidates = fire_boxes.nearby_enclosures(doc, fire_boxes_settings.load(), _cavity)
+            except Exception as exc:
+                _diagnose(None, exc)
     for el in elements:
         if el is None:
             continue
@@ -203,13 +272,24 @@ def reconcile(doc, schema, elements, side, auto=False, full=False, deleted=(),
                 geometry = _geometry(el, kind, face)
             if geometry is None and (kind or not auto):
                 result["skipped"].append(element_id)
+            if kind == "tray" and exclude and geometry is None:
+                _diagnose(el, "Unsupported tray")
+                continue
+            if kind == "tray" and exclude and element_id in candidates:
+                try:
+                    if core.fully_enclosed(core.envelope(*_section(el, True)), candidates[element_id]):
+                        geometry = None
+                except Exception as exc:
+                    _diagnose(el, exc)
             desired = {core.source_key(uid, kind, face): {
                 "geometry": geometry, "selected_face": selected_face}} if geometry else {}
             if existing or desired:
                 _apply(doc, schema, el, existing, desired)
             if desired:
                 result["updated"] += 1
-        except Exception:
+        except Exception as exc:
+            if exclude:
+                _diagnose(el, exc)
             result["failed"].append(element_id)
     return result
 
@@ -243,13 +323,14 @@ class AccessZoneUpdater(DB.IUpdater):
             if auto:
                 ids = modified + list(data.GetAddedElementIds())
             else:
-                sources = _group_zones(doc, schema)
+                sources = set(_group_zones(doc, schema)).union(config.get("tracked_trays", []))
                 if not sources:
                     return
                 ids = [i for i in modified
                        if doc.GetElement(i) is not None and unicode(doc.GetElement(i).UniqueId) in sources]
             result = reconcile(doc, schema, [doc.GetElement(i) for i in ids],
-                               config.get("side") if auto else None, auto=auto, deleted=deleted)
+                               config.get("side") if auto else None, auto=auto, deleted=deleted,
+                               config=config if _control is not None else None, control=_control)
             if result["failed"]:
                 script.get_logger().warning("Access zones could not be updated for IDs: %s", result["failed"])
         except Exception:
@@ -281,7 +362,12 @@ def run(doc, uidoc, app):
     selected = tr(u"Выбранные участки", u"Selected segments")
     entire = tr(u"Вся модель: включить автообновление", u"Whole model: enable automatic updates")
     off = tr(u"Вся модель: выключить автообновление", u"Whole model: disable automatic updates")
-    mode = select_list.CommandSwitchWindow.show([selected, entire, off], message=title)
+    schema = _schema(create=True)
+    control, config = _settings(doc, schema)
+    exclude = config.get("exclude_enclosed_trays") is True
+    toggle = (tr(u"Вернуть зоны лотков внутри ОСК", u"Restore tray zones inside OSK") if exclude else
+              tr(u"Исключить лотки полностью внутри ОСК", u"Exclude trays fully inside OSK"))
+    mode = select_list.CommandSwitchWindow.show([selected, entire, off, toggle], message=title)
     if not mode:
         return
     if not install(app):
@@ -304,18 +390,24 @@ def run(doc, uidoc, app):
         if not answer:
             return
         face = next(k for k in core.SIDES if labels[k] == answer)
-    schema = _schema(create=True)
     tx = DB.Transaction(doc, title)
     tx.Start()
     try:
+        previous = dict(config)
+        config.update(type="control", exclude_enclosed_trays=not exclude if mode == toggle else exclude)
         if mode in (entire, off):
-            control, config = _settings(doc, schema)
-            control = control if control is not None else DataStorage.Create(doc)
-            _write(control, schema, dict(type="control", auto=mode == entire, side=face))
+            config["auto"] = mode == entire
+        if mode == entire:
+            config["side"] = face
+        if control is None:
+            control = DataStorage.Create(doc)
+        if config != previous:
+            _write(control, schema, config)
         if mode != off:
-            result = reconcile(doc, schema, list(_all_sources(doc)) if mode == entire else elements,
+            result = reconcile(doc, schema, list(_all_sources(doc)) if mode == entire else elements or [],
                                face, auto=mode == entire, full=mode == entire,
-                               explicit_selection=mode == selected)
+                               explicit_selection=mode == selected, config=config, control=control,
+                               refresh_trays=mode == toggle)
         if tx.Commit() != DB.TransactionStatus.Committed:
             raise ValueError("Access zone transaction was not committed")
     except Exception:

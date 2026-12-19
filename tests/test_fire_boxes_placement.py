@@ -457,7 +457,7 @@ def test_mark_targets_whole_model(monkeypatch):
     source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
-                 and node.name == 'mark_targets' or isinstance(node, ast.Assign)
+                 and node.name in ('mark_targets', 'nearby_enclosures') or isinstance(node, ast.Assign)
                  and getattr(node.targets[0], 'id', '') == '_BOX_LABELS']
 
     def tray(key, checked):
@@ -495,7 +495,7 @@ def test_mark_targets_whole_model(monkeypatch):
             ElementMulticategoryFilter=list, BoundingBoxIntersectsFilter=tuple,
             Outline=lambda a, b: (a, b), BuiltInCategory='cat')
     scope = dict(DB=db, CURVE_CATS=('duct', 'tray'), FITTING_CATS=('bend', 'elbow'),
-                 List={'cat': list}, eid=int, type_label=str, read_data=lambda el: None,
+                 List={'cat': type('Categories', (list,), {'Add': list.append})}, eid=int, type_label=str, read_data=lambda el: None,
                  in_categories=lambda el, cats: True, resolve_route=lambda curves: ({}, {}),
                  geometry_solids=lambda e: [e.Id], tr=lambda ru, en: en)
     monkeypatch.setitem(sys.modules, 'lowlife.cable_tray', NS(find_trays_and_fittings=lambda doc: trays))
