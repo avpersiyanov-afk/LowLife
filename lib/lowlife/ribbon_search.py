@@ -24,7 +24,8 @@ import os
 import traceback
 from lowlife.i18n import tr
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from System import Object, TimeSpan
 from System.Windows import (Thickness, CornerRadius, FontWeights, TextTrimming, TextWrapping,
                             Rect)

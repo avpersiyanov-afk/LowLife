@@ -21,7 +21,8 @@ from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 from Autodesk.Revit.DB import FilteredElementCollector, TextNoteType
 from lowlife import select_list
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife.scs_settings import _safe_element_name
 from lowlife import text_search, ugo_core as core, ugo_revit as api

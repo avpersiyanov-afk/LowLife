@@ -85,7 +85,8 @@ def merge_group(output, sources):
 
 def run():
     """Folder picker and explicit preview of files that will be removed."""
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife.settings_core import JsonStore
 
     title = tr(u'Объединить PDF', u'Merge PDFs')

@@ -17,7 +17,9 @@ import clr
 clr.AddReference('RevitAPI')
 clr.AddReference('RevitAPIUI')
 
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife import select_list
 
 from lowlife.link_trays import COL_WIDTHS, build_rows, link_label, visible_links

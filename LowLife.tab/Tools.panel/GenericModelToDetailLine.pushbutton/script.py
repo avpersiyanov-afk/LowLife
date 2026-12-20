@@ -4,7 +4,9 @@ __title__ = u"Обобщённая модель\n— линия"
 __doc__ = u"Преобразует выбранные линейные обобщённые модели в линии аннотаций активного вида с выбранным стилем линий."
 __author__ = "Pipers"
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife.generic_model_lines import convert_to_detail_lines, list_line_style_options
 from lowlife import select_list

@@ -20,7 +20,8 @@ from System.Windows.Data import Binding, BindingMode
 from System.Data import DataTable
 from System import String, Int32
 from System.Windows import Thickness, DataTemplate, FrameworkElementFactory
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife.i18n import tr
 import traceback
 from lowlife import opening_tasks_ui as flow

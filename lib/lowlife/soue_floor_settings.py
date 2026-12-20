@@ -221,7 +221,8 @@ def show_settings_window(doc):
     )
     from System.Windows.Media import Brushes
 
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
 
     from lowlife import ss1_easy_core
     from lowlife.ss1_easy_settings import list_families

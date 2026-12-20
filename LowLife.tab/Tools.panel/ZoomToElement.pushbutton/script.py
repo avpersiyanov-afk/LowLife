@@ -20,7 +20,9 @@ clr.AddReference('RevitAPIUI')
 
 from Autodesk.Revit.DB import XYZ
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 
 from lowlife import linked_elements, select_list
 

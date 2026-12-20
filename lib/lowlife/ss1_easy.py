@@ -926,7 +926,8 @@ def ask_levels_and_offset(doc, default_offset_mm):
         StackPanel, TextBlock, TextBox, Button, ScrollViewer, CheckBox, Orientation,
         ScrollBarVisibility
     )
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
 
     levels = get_levels(doc)
     if not levels:

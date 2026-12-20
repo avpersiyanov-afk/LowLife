@@ -24,7 +24,8 @@ from lowlife.i18n import N_, tr
 clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from lowlife import settings_core, settings_transfer
 from lowlife import family_section, level_name_template

@@ -12,7 +12,8 @@ from lowlife import fire_boxes_core as core, fire_boxes_settings as cfg
 
 
 def show(doc, values=None, preview_path=None, preview_tab=0):
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from System.Windows import Thickness, TextWrapping, VerticalAlignment, HorizontalAlignment, FontWeights, Visibility
     from System.Windows.Controls import StackPanel, TextBlock, TextBox, Button, Grid, ColumnDefinition, Canvas
     from lowlife import fire_boxes, param_autocomplete, select_list, settings_transfer

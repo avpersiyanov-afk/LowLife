@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Скрыть на текущем виде элементы связей по пользовательскому условию."""
-from pyrevit import forms, script
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 from lowlife import link_hide
 from lowlife.i18n import tr
 

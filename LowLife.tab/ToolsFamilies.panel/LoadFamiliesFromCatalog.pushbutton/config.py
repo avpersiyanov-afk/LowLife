@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Shift+клик по кнопке «Загрузить семейства» — сменить папку-каталог семейств."""
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife import family_catalog as fc

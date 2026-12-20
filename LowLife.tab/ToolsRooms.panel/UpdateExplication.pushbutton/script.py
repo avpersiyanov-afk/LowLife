@@ -16,7 +16,9 @@ from lowlife.i18n import tr
 
 from Autodesk.Revit.DB import SubTransaction
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 from lowlife import select_list
 
 from lowlife import room_explication as rexp

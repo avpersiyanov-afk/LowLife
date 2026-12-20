@@ -64,7 +64,7 @@ def test_command_and_settings_share_styles_and_named_controls(skin):
     page = ElementTree.fromstring(source)
     x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
     names = {node.get(x + 'Name') for node in page.iter()}
-    assert {'banner', 'brand', 'count', 'searchBar', 'search', 'clear', 'label'} <= names
+    assert {'banner', 'brand', 'tagline', 'count', 'searchBar', 'search', 'clear', 'label'} <= names
     assert {'Section', 'Command'} <= {node.get(x + 'Key') for node in page.iter()}
 
 
@@ -126,3 +126,44 @@ def test_window_palette_covers_dynamic_brushes():
         keys = set(re.findall(r'{DynamicResource LowLife\.(\w+)}', source))
         for palette in ui_theme.PALETTES.values():
             assert not (keys - set(palette) - {'CornerRadius'})
+
+
+@pytest.mark.parametrize('answer, flags, expected', [
+    (True, {}, True),
+    (False, dict(yes=True, no=True, ok=False), False),
+    (None, dict(cancel=True), False),
+    (u'Б', dict(options=[u'А', u'Б']), u'Б'),
+    (True, dict(retry=True, ok=False), True),
+])
+def test_local_dialog_answers(monkeypatch, answer, flags, expected):
+    from lowlife import dialogs
+    from types import SimpleNamespace
+    api = ModuleType('pyrevit.forms')
+    api.WPFWindow = object
+    monkeypatch.setitem(sys.modules, 'pyrevit', SimpleNamespace(forms=api))
+    window = SimpleNamespace(Tag=answer, ShowDialog=lambda: None)
+    monkeypatch.setattr(dialogs, '_message', lambda *args: window)
+    forms = dialogs.Forms()
+    assert forms.alert('test', **flags) == expected
+    assert not hasattr(api, 'alert')
+    if not expected or not flags:
+        with pytest.raises(SystemExit):
+            forms.alert('test', exitscript=True, **flags)
+    else:
+        assert forms.alert('test', exitscript=True, **flags) == expected
+
+
+def test_local_dialog_choices_preserve_option_values():
+    from lowlife import dialogs
+    assert dialogs._choices(True, False, False, False, False, ['A', 'B']) == [
+        ('A', 'A'), ('B', 'B')]
+    choices = dialogs._choices(True, False, True, True, False, None)
+    assert [value for label, value in choices] == [False, True]
+
+
+def test_brand_caption_in_both_languages(monkeypatch):
+    from lowlife import about, i18n
+    monkeypatch.setattr(i18n, 'current', lambda: i18n.RU)
+    assert i18n.tr(about.TAGLINE) == u'Проектировать слаботочку теперь не так больно'
+    monkeypatch.setattr(i18n, 'current', lambda: i18n.EN)
+    assert i18n.tr(about.TAGLINE) == 'Making low-voltage design suck less.'

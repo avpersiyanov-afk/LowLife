@@ -26,7 +26,9 @@ from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System import Guid, String
 from System.Collections.Generic import List
-from pyrevit import forms, script
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 
 SCHEMA_GUID = Guid('970ca558-37ef-49a1-8e41-d4e10e7ed6d4')
 CURVE_CATS = (DB.BuiltInCategory.OST_DuctCurves, DB.BuiltInCategory.OST_CableTray)

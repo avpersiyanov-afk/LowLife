@@ -281,7 +281,8 @@ def queue_status(project, role, model):
 
 
 def show_status(doc, role, project):
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife.opening_tasks_storage import model_id
 
     pending, errors = queue_status(project, role, model_id(doc))
@@ -389,7 +390,8 @@ def retry_pending(window=None):
 
 def setup(doc,role,project):
     """Per-user connection UI; the server token determines department and role."""
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife import opening_tasks_storage as storage
     model=storage.model_id(doc)
     class ConnectionWindow(forms.WPFWindow):

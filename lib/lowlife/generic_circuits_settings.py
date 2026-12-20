@@ -46,7 +46,8 @@ clr.AddReference('RevitAPI')
 from Autodesk.Revit.DB import ElementId
 from Autodesk.Revit.DB.Electrical import ElectricalSystemType
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import i18n, select_list
 
 from System.Windows import (

@@ -19,7 +19,7 @@ import re
 
 REPO_URL = u"https://github.com/avpersiyanov-afk/LowLife"
 MAIN_REF_URL = REPO_URL + u".git/info/refs?service=git-upload-pack"
-TAGLINE = N_(u"Слаботочные системы в Revit")
+TAGLINE = N_(u"Проектировать слаботочку теперь не так больно")
 DISCIPLINES = N_(u"СКС · СКУД · СОТ · СОУЭ · СПС · СПА · КНК")
 PARAMS_URL = REPO_URL + u"/blob/main/docs/parameters.md"
 # Лицензия — файл LICENSE в корне репозитория; меняя её, поправьте и раздел

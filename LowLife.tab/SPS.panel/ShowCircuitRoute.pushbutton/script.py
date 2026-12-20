@@ -25,7 +25,9 @@ clr.AddReference('RevitAPIUI')
 
 from Autodesk.Revit.DB import FilteredElementCollector, BuiltInCategory, ViewType
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 
 from lowlife.geometry import get_point
 from lowlife.circuit_builtins import circuit_panel_name

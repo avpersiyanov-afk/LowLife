@@ -31,8 +31,8 @@ ModPlus, нужен ``enabled``), СРАЗУ (ещё до открытия мо�
 - **фолбэк** (окно не поймали — ctypes не сработал / не то имя): папка не
   меняется ``STABLE_CYCLES`` опросов подряд и прошло ≥ ``MIN_SETTLE`` сек.
 
-Затем ``plan_renames`` → WinForms ``MessageBox`` да/нет → ``apply_renames``
-→ итоговый ``MessageBox``. Поиск идёт ПАРАЛЛЕЛЬНО экспорту. Вся работа с
+Затем ``plan_renames`` → диалог LowLife да/нет → ``apply_renames``
+→ итоговый диалог. Поиск идёт ПАРАЛЛЕЛЬНО экспорту. Вся работа с
 файлами и диалоги — вне UI-потока Revit (на сетевой шаре секунды; на
 UI-потоке подвешивало Revit).
 
@@ -336,6 +336,8 @@ def _start_poller(cfg, armed_at):
     if pg.get("worker_running"):
         _log(u"poller: уже работает (pg) — второй не запускаю")
         return
+    from lowlife import ui_theme
+    skin = ui_theme.current_theme()
     if not _acquire_lock():
         _log(u"poller: уже запущен (lock-файл) — второй не запускаю")
         return
@@ -352,7 +354,7 @@ def _start_poller(cfg, armed_at):
 
     def _run():
         try:
-            _poll_and_rename(cfg, armed_at, token)
+            _poll_and_rename(cfg, armed_at, token, skin)
         except Exception:
             _log(_exc(u"_poll_and_rename упал"))
         finally:
@@ -370,16 +372,25 @@ def _start_poller(cfg, armed_at):
     except Exception:
         _log(_exc(u"poller: поток не запустился — синхронно"))
         try:
-            _poll_and_rename(cfg, armed_at, token)
+            _poll_and_rename(cfg, armed_at, token, skin)
         finally:
             _done()
 
 
-def _msgbox(text, title, yesno=False):
-    """WinForms MessageBox — работает из фонового потока, не блокирует UI
-    Revit. Возвращает True/False для yesno, иначе None."""
+def _msgbox(text, title, yesno=False, skin='light'):
+    """An unowned dialog on the export worker, with WinForms fallback."""
+    import clr
     try:
-        import clr
+        clr.AddReference("PresentationFramework")
+        from lowlife import dialogs
+        choices = dialogs._choices(not yesno, False, yesno, yesno, False, None)
+        win = dialogs._message(None, text, title, None, None, None, choices,
+                               None, False, theme=skin)
+        win.ShowDialog()
+        return bool(win.Tag) if yesno else None
+    except Exception:
+        _log(_exc(u"WPF"))
+    try:
         clr.AddReference("System.Windows.Forms")
         from System.Windows.Forms import (
             MessageBox, MessageBoxButtons, MessageBoxIcon,
@@ -569,9 +580,9 @@ def _folder_sig(folder, cfg):
     return (tuple(parts), sum(p[2] for p in parts), sum(p[3] for p in parts))
 
 
-def _poll_and_rename(cfg, armed_at, token=None):
+def _poll_and_rename(cfg, armed_at, token=None, skin='light'):
     """Фоновый поток: дождаться, пока ModPlus допишет папку выгрузки, и
-    переименовать. Никакого Revit API — только os.* и WinForms-диалоги.
+    переименовать. Никакого Revit API — только os.* и автономные диалоги.
     ``token`` — метка этого запуска; если в pg появился другой token,
     поток лишний и выходит."""
     bases = _bases_to_watch(cfg)
@@ -678,14 +689,16 @@ def _poll_and_rename(cfg, armed_at, token=None):
             return
 
     _log(u"poll: папка выгрузки → {}".format(chosen))
-    _do_rename(chosen, cfg)
+    _do_rename(chosen, cfg, skin)
 
 
-def _do_rename(folder, cfg):
+def _do_rename(folder, cfg, skin='light'):
+    from functools import partial
+    show_message = partial(_msgbox, skin=skin)
     try:
         plans = export_rename.plan_renames(folder, cfg)
     except ValueError as exc:
-        _msgbox(unicode(exc), tr(u"Переименование выгрузки"))
+        show_message(unicode(exc), tr(u"Переименование выгрузки"))
         return
     except Exception:
         _log(_exc(u"_do_rename: plan_renames упал"))
@@ -699,14 +712,14 @@ def _do_rename(folder, cfg):
     if not ok and not coll:
         _log(u"_do_rename: файлов с «{}» нет".format(cfg["from_token"]))
         if cfg.get("notify_nothing", False):
-            _msgbox(tr(u"Папка: {}\n\nВ выгрузке нет файлов с «{}» — "
+            show_message(tr(u"Папка: {}\n\nВ выгрузке нет файлов с «{}» — "
                     u"переименовывать нечего.").format(folder, cfg["from_token"]),
                     tr(u"Переименование выгрузки"))
         return
 
     if not ok:
         clist = u"\n".join(u"  {}".format(os.path.basename(s)) for s, _d, _ in coll[:20])
-        _msgbox(
+        show_message(
             tr(u"Папка: {}\n\nПереименовать нечего: у всех {} файла(ов) с «{}» "
             u"целевое имя «{}…» уже занято другим файлом в этой папке "
             u"(перезаписывать не стал — потеряется второй лист):\n{}\n\n"
@@ -724,7 +737,7 @@ def _do_rename(folder, cfg):
     if coll:
         msg += tr(u"\n\nПропущу {} (целевое имя занято).").format(len(coll))
 
-    if not _msgbox(msg, tr(u"Переименование выгрузки"), yesno=True):
+    if not show_message(msg, tr(u"Переименование выгрузки"), yesno=True):
         _log(u"_do_rename: пользователь отказался")
         return
 
@@ -752,7 +765,7 @@ def _do_rename(folder, cfg):
         res += tr(u"\nПропущено (имя занято): {}").format(len(coll))
     if errors:
         res += tr(u"\nОшибок: {}").format(len(errors))
-    _msgbox(res, tr(u"Переименование выгрузки"))
+    show_message(res, tr(u"Переименование выгрузки"))
 
 
 def status_text():

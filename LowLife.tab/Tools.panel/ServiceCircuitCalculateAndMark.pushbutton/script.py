@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 __title__ = u"Рассчитать и\nмаркировать цепи"
 
-from pyrevit import DB, revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import DB, revit, script, EXEC_PARAMS
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife.select_list import CommandSwitchWindow
 from lowlife.service_circuit_settings import SETTINGS, PARAMS

@@ -25,7 +25,9 @@ from Autodesk.Revit import DB
 from Autodesk.Revit.DB import Element, FilteredElementCollector, FilteredWorksetCollector, WorksetKind
 from lowlife.i18n import tr
 from Autodesk.Revit.DB.Electrical import CableTrayType
-from pyrevit import forms, script
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 
 from lowlife import cable_tray_settings
 

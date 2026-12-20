@@ -10,7 +10,9 @@ __doc__ = (
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from Autodesk.Revit.UI.Selection import ObjectType
 from lowlife import select_list
-from pyrevit import forms, revit, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 
 from lowlife import fire_boxes, tray_connection, tray_connection_core, tray_tags
 from lowlife.i18n import tr

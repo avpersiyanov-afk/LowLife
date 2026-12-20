@@ -16,7 +16,9 @@ clr.AddReference('RevitAPIUI')
 from Autodesk.Revit.DB import *
 from Autodesk.Revit.DB.Structure import StructuralType
 from System.Collections.Generic import List
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 
 from lowlife.geometry import (
     get_point, get_curve_data, point_key, points_close,

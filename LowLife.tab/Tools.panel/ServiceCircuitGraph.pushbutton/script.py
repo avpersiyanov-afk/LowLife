@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 __title__ = u"Служебный\nграф цепей"
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife.service_circuit_runtime import build_document_graph, collect_electrical_circuits
 from lowlife.service_circuit_settings import SETTINGS

@@ -15,11 +15,11 @@ clr.AddReference('WindowsBase')
 from System.Diagnostics import Process, ProcessStartInfo
 from System.Windows import Visibility
 from lowlife import ui_theme
-from lowlife.ui_theme import bitmap as _bitmap
 from lowlife import panel_themes
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
-from lowlife import about, background, cloud_io, ribbon_snow, updates, greeting_window, wordmark_wpf, xaml_i18n
+from lowlife import about, background, cloud_io, ribbon_snow, updates, greeting_window, xaml_i18n
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -41,14 +41,6 @@ def _revit_version():
 class AboutWindow(forms.WPFWindow):
     def __init__(self):
         forms.WPFWindow.__init__(self, xaml_i18n.load(os.path.join(HERE, "about.xaml")), literal_string=True)
-        self.logo_img.Source = _bitmap(os.path.join(HERE, "logo.png"))
-        try:
-            self.wordmark_img.Source = wordmark_wpf.build_image()
-        except Exception:
-            # Название шрифтом не собралось — показываем авторскую графику.
-            self.wordmark_img.Source = _bitmap(os.path.join(
-                about.extension_root(), "docs", "brand", "lowlife-wordmark.png"))
-        self.tagline_tb.Text = tr(about.TAGLINE)
         self.disciplines_tb.Text = tr(about.DISCIPLINES)
         self.revision = about.git_revision()
         self.version_tb.Text = about.version_text(revision=self.revision)
@@ -136,7 +128,7 @@ def _set_usage(value):
 
 
 window = AboutWindow()
-ui_theme.apply(window, banner=False).ShowDialog()
+ui_theme.apply(window).ShowDialog()
 enabled = bool(window.window_mode.IsChecked)
 if enabled != panel_themes.window_enabled() or enabled != (panel_themes.active_window() is not None):
     from pyrevit import HOST_APP

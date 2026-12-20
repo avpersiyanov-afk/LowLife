@@ -14,7 +14,9 @@ __doc__ = (
 )
 __author__ = "Pipers"
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife import fire_alarm_settings

@@ -20,7 +20,8 @@ from lowlife.i18n import N_, tr
 import os
 import traceback
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from System.Windows import (Thickness, DataObject, DragDrop, DragDropEffects, LogicalTreeHelper,
                             SystemParameters)
 from System.Windows.Controls import ListBoxItem, TextBlock

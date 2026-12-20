@@ -25,7 +25,9 @@ import shutil
 import traceback
 
 from Autodesk.Revit.DB import ViewType
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 from lowlife import select_list
 
 from lowlife import dwg_transfer as dt

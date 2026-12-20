@@ -78,7 +78,8 @@ def save_choice(groups, chosen):
 
 
 def choose_tag_entries(doc, view, elements):
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife import select_list
     tagged = equipment_tags.tags_by_element(doc, view)
     untagged = [el for el in elements if equipment_tags.equipment_key(el) not in tagged]

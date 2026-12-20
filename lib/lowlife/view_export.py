@@ -102,7 +102,9 @@ def _export_view(doc, view, folder, stem, format_name, options):
 
 def run(doc):
     from System.IO import Path
-    from pyrevit import DB, forms, script
+    from lowlife.dialogs import Forms
+    from pyrevit import DB, script
+    forms = Forms()
     from lowlife.select_list import SelectFromList
 
     title = tr(u"Экспорт видов", u"Export views")

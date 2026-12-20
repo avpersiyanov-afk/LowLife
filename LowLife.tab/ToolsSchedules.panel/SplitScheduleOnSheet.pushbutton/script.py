@@ -30,7 +30,9 @@ from Autodesk.Revit.DB import (
     ViewSchedule,
     XYZ,
 )
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 
 
 doc = revit.doc

@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 __title__ = u"Компоновка\nшкафа"
 
-from pyrevit import forms, revit
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 from lowlife import scs_rack
 from lowlife.i18n import tr
 

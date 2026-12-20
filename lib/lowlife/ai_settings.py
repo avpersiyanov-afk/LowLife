@@ -28,7 +28,8 @@ from lowlife.i18n import tr
 clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from System.Windows import Thickness, FontWeights, Visibility, TextWrapping
 from System.Windows.Controls import StackPanel, TextBlock, TextBox, PasswordBox, CheckBox, ComboBox

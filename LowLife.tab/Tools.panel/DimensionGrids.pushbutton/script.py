@@ -5,7 +5,9 @@ __doc__ = u"Автоматически образмеривает оси пла�
 __author__ = "Pipers"
 
 from Autodesk.Revit.DB import Element, ViewPlan
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 from lowlife import grid_dimensions, grid_dimensions_settings, select_list
 from lowlife.i18n import tr
 
