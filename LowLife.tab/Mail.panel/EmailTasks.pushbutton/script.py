@@ -23,7 +23,9 @@ import clr
 clr.AddReference("System.Windows.Forms")
 from System.Windows.Forms import Application
 
-from pyrevit import forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import script, EXEC_PARAMS
+forms = Forms()
 
 from lowlife import email_tasks_settings, email_ai, email_tasks_excel, email_tasks_run
 

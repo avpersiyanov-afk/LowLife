@@ -4,7 +4,8 @@ import os
 
 from Autodesk.Revit.UI import ExternalEvent
 from System.Windows.Controls import Button, DataGridRow, ItemsControl, StackPanel
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from lowlife import text_search, ui_theme, xaml_i18n
 from lowlife.i18n import tr

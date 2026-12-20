@@ -20,7 +20,9 @@
 from lowlife.i18n import tr
 
 try:
-    from pyrevit import forms, EXEC_PARAMS
+    from lowlife.dialogs import Forms
+    from pyrevit import EXEC_PARAMS
+    forms = Forms()
     from lowlife import family_catalog as fc
 except Exception:
     forms = None

@@ -2,7 +2,8 @@
 """Modal project mapping editor. No Revit transaction is needed."""
 
 import os
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from Autodesk.Revit.DB import FamilyInstance, FilteredElementCollector
 
 from lowlife import documentation_mapping as mapping, ui_theme, xaml_i18n

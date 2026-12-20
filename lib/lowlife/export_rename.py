@@ -49,7 +49,8 @@ from lowlife.i18n import N_, tr
 from lowlife import settings_core
 
 try:
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
 except Exception:
     forms = None
 

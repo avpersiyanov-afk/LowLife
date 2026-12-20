@@ -28,7 +28,8 @@ from Autodesk.Revit.DB import ElementId
 from lowlife.i18n import tr
 from System.Collections.Generic import List
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from lowlife.selection import list_view_categories, pick_elements_by_categories

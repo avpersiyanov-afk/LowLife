@@ -4,7 +4,9 @@ __title__ = u"Линия\n— обобщённая модель"
 __doc__ = u"Преобразует выбранные линии детализации в выбранный тип линейной обобщённой модели на 3000 мм выше отметки вида."
 __author__ = "Pipers"
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 from lowlife import select_list
 from lowlife.i18n import tr
 from lowlife.generic_model_lines import (

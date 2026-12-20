@@ -8,7 +8,8 @@ from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
                                      TextBlock, TextBox, Button, CheckBox, ComboBox,
                                      ScrollViewer, ScrollBarVisibility, GroupBox)
 from Autodesk.Revit import DB
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import text_search
 from lowlife.i18n import tr
 from lowlife.link_datums_copy import missing_rows

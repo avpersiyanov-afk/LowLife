@@ -10,7 +10,9 @@ except NameError:
 from Autodesk.Revit import DB, UI
 from System import Guid
 from System.Collections.Generic import List
-from pyrevit import forms, script
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife import fire_boxes as fb, fire_boxes_core as core
 

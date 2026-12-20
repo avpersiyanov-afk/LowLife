@@ -87,7 +87,8 @@ SETTINGS_FOLDER_NAME = "pyRevit"
 def _alert(message, **kwargs):
     """forms.alert, если pyrevit доступен; вне Revit — молча ничего."""
     try:
-        from pyrevit import forms
+        from lowlife.dialogs import Forms
+        forms = Forms()
     except Exception:
         return None
     return forms.alert(message, **kwargs)
@@ -639,7 +640,8 @@ class TextSettings(object):
             StackPanel, TextBox, Button, ComboBox
         )
 
-        from pyrevit import forms
+        from lowlife.dialogs import Forms
+        forms = Forms()
 
         from lowlife import param_autocomplete, settings_transfer
 

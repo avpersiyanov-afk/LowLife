@@ -20,7 +20,9 @@ __doc__ = (
 )
 __author__ = "Pipers"
 
-from pyrevit import revit, forms, script as pyrevit_script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script, EXEC_PARAMS
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife.manual_circuits import choose_panel_and_devices

@@ -8,7 +8,9 @@
 """
 
 from lowlife.element_ids import id_value
-from pyrevit import revit, forms, script as pyrevit_script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife.geometry import get_point

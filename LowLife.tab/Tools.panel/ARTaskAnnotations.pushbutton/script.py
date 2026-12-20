@@ -5,7 +5,9 @@ __author__ = 'Pipers'
 
 import traceback
 from Autodesk.Revit.DB import ViewPlan
-from pyrevit import revit, forms, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, EXEC_PARAMS
+forms = Forms()
 from lowlife import ar_task_annotations, ar_task_annotations_settings as config
 from lowlife.i18n import tr
 

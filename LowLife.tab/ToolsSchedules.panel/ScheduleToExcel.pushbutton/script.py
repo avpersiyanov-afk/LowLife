@@ -14,7 +14,9 @@ clr.AddReference('RevitAPI')
 clr.AddReference('RevitAPIUI')
 
 from Autodesk.Revit.DB import ViewSchedule
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife import select_list
 
 from lowlife.schedule_excel import (

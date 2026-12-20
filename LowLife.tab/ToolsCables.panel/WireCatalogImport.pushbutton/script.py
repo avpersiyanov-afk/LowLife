@@ -17,7 +17,9 @@ import clr
 clr.AddReference('RevitAPI')
 clr.AddReference('RevitAPIUI')
 
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 
 from lowlife.wire_catalog import apply_entries, table_to_entries
 from lowlife.wire_catalog_ui import choose_catalog, report_stats

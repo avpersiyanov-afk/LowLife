@@ -17,7 +17,9 @@ clr.AddReference('RevitAPI')
 clr.AddReference('RevitAPIUI')
 
 from Autodesk.Revit.DB import *
-from pyrevit import revit, forms, script as pyrevit_script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script, EXEC_PARAMS
+forms = Forms()
 
 from lowlife.params import set_param_any
 from lowlife.skud import collect_controller_devices

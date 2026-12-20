@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """Shift+клик по кнопке «Расстановка РМ, АМ, МДУ» — настройка пар расстановки."""
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife import companion_placement_settings as cps

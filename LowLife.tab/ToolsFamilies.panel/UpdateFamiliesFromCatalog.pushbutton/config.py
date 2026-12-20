@@ -8,7 +8,8 @@ import clr
 from lowlife.i18n import tr
 clr.AddReference('PresentationFramework')
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from lowlife import family_catalog as fc
 from lowlife import param_autocomplete

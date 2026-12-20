@@ -3,7 +3,9 @@ __title__ = u"Подсветить\nбез цепи"
 __author__ = "Pipers"
 __persistentengine__ = True
 
-from pyrevit import revit, forms, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, EXEC_PARAMS
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife.circuit_highlight import (

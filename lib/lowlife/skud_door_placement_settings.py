@@ -52,7 +52,8 @@ clr.AddReference('RevitAPI')
 
 from Autodesk.Revit.DB import FilteredElementCollector, Family, CategoryType
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from System.Windows import (

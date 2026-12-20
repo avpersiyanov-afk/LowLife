@@ -23,7 +23,9 @@ from lowlife.i18n import tr
 from Autodesk.Revit.DB import Element, Transaction
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from Autodesk.Revit.UI.Selection import PickBoxStyle
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 
 from lowlife import view_crop, view_crop_dialog
 

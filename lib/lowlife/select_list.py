@@ -47,7 +47,9 @@ class SelectFromList(forms.SelectFromList):
             self.select_b.Parent.Children.Remove(self.select_b)
             buttons.Children.Add(self.select_b)
             ui_theme.settings_window(self, self.Title, body, buttons, scroll=False)
-        ui_theme.apply(self)
+        else:
+            ui_theme.apply(self)
+            self.select_b.Style = self.Content.Resources['LowLife.Button.primary']
 
     @classmethod
     def show(cls, context, *args, **kwargs):

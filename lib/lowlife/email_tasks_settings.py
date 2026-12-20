@@ -23,7 +23,8 @@ from lowlife.i18n import tr
 clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from System.Windows import (
     Window, WindowStartupLocation, Thickness, FontWeights,

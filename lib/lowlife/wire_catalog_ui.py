@@ -44,7 +44,8 @@ from System.Windows.Controls import (
 )
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from lowlife import wire_catalog

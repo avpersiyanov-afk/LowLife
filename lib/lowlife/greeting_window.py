@@ -98,7 +98,7 @@ def show(uiapp=None):
         stack.Children.Add(line)
 
     border = Border()
-    border.Background = Brushes.Black
+    border.Background = Brushes.White
     border.CornerRadius = CornerRadius(24)
     border.Padding = Thickness(56, 40, 56, 40)
     border.Child = stack
@@ -142,7 +142,7 @@ def show(uiapp=None):
     win.MouseLeftButtonUp += _close
     win.KeyDown += _keys
     win.ContentRendered += _activate
-    ui_theme.apply(win).ShowDialog()
+    ui_theme.apply(win, heading=win.Title).ShowDialog()
 
 
 def _first_time_this_session():

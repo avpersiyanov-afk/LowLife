@@ -170,6 +170,27 @@
     <Setter Property="Foreground" Value="{DynamicResource LowLife.Foreground}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource LowLife.Border}"/>
   </Style>
+  <Style TargetType="DataGridRow">
+    <Setter Property="BorderThickness" Value="3,0,0,0"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Style.Triggers>
+      <Trigger Property="IsSelected" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource LowLife.Accent}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="DataGridCell">
+    <Style.Triggers>
+      <Trigger Property="IsSelected" Value="True">
+        <Setter Property="Background" Value="{DynamicResource LowLife.Selected}"/>
+        <Setter Property="Foreground" Value="{DynamicResource LowLife.Foreground}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource LowLife.Selected}"/>
+      </Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource LowLife.Accent}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
   <Style TargetType="DataGrid">
     <Setter Property="Background" Value="{DynamicResource LowLife.Surface}"/>
     <Setter Property="Foreground" Value="{DynamicResource LowLife.Foreground}"/>

@@ -14,7 +14,9 @@ from Autodesk.Revit.DB.ExtensibleStorage import (
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System import Guid, String
 from System.Collections.Generic import List
-from pyrevit import forms, script
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 
 from lowlife import access_zones_core as core, fire_boxes, fire_boxes_core as box_core, select_list
 from lowlife.i18n import tr

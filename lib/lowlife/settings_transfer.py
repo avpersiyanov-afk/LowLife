@@ -36,7 +36,8 @@ import clr
 clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from System.Windows import Thickness
 from System.Windows.Controls import Button

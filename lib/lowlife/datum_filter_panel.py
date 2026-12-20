@@ -27,7 +27,8 @@ from System.Windows.Media import Brushes
 from Autodesk.Revit.UI import (DockablePane, DockablePaneId, DockablePaneState,
                               DockPosition, IDockablePaneProvider,
                               ExternalEvent, IExternalEventHandler, ExternalEventRequest)
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import datum_filter_core as core
 from lowlife import datum_filter_revit as api
 from lowlife import datum_filter_presets as presets

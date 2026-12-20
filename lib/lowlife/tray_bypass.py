@@ -15,7 +15,9 @@ from Autodesk.Revit.UI.Selection import ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System.Collections.Generic import List
 from lowlife import select_list
-from pyrevit import forms, script
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 
 from lowlife import fire_boxes, slab_marks, tray_boxes, tray_connection_core
 from lowlife import opening_tasks_mep, tray_boxes_core

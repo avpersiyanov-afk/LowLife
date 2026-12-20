@@ -45,7 +45,9 @@ from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import ElementId
 from lowlife.i18n import tr
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 
 from lowlife.electrical_circuits import create_circuit, detect_electrical_system_type, count_electrical_connectors
 from lowlife.params import get_type_string_param, get_string_param

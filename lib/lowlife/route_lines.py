@@ -3,7 +3,8 @@
 
 from lowlife.element_ids import id_value
 from Autodesk.Revit import DB
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from lowlife.i18n import tr
 from lowlife.scs_settings import _safe_element_name, list_generic_model_symbols

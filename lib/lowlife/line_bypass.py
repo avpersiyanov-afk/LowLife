@@ -88,7 +88,9 @@ from Autodesk.Revit.Exceptions import OperationCanceledException
 from System.Collections.Generic import List
 
 from lowlife import select_list
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 
 MM_TO_FEET = 1.0 / 304.8
 

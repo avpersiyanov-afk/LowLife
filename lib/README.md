@@ -3923,8 +3923,22 @@ values bypass the second picker. The context menu keeps bulk editing. On API
 rejection the table reloads the original model values.
 
 
+## dialogs.py
+
+В командах расширения создавайте локальный объект `forms = Forms()` из
+`lowlife.dialogs`. Он оформляет `alert`, `ProgressBar` и `WarningBar` только
+для LowLife. Остальные операции, включая системный выбор файлов, передаются
+pyRevit. Для выбора из списка используйте `select_list.SelectFromList`.
+`_choices` определяет ответы, `_message` собирает окно через общую рамку.
+Подтверждение возвращает True, отмена и закрытие — False, выбор из options
+возвращает исходный текст. При exitscript сохраняется поведение pyRevit.
+Фоновый экспорт получает тему до запуска STA-потока и создаёт окно без
+владельца Revit. Если WPF недоступен, сохраняется штатный диалог.
+
 ## ui_theme.py / xaml/ui_theme.xaml
 
+Логотип из `docs/brand/lowlife-logo.png` и перевод `about.TAGLINE` загружаются
+один раз при создании шапки. Название команды помещается под ней.
 Рабочие окна, формы настроек и закрепляемая панель команд используют
 `command_page(skin)` и `xaml/command_pane.xaml`. Палитру при открытии выбирает
 `current_theme()` по теме Revit, затем Windows.

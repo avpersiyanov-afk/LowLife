@@ -22,7 +22,9 @@ __doc__ = (
 )
 __author__ = "Pipers"
 
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife.i18n import tr
 
 from Autodesk.Revit.UI.Selection import ObjectType

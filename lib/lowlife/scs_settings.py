@@ -24,7 +24,8 @@ from Autodesk.Revit.DB import (
     ElementId, FilteredElementCollector, Family, BuiltInCategory, Element, GroupType
 )
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from System.Windows import (

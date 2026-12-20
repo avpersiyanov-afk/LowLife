@@ -138,7 +138,8 @@ def custom_rules(profile=SETTINGS):
 
 
 def edit_rules(profile=SETTINGS):
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife.select_list import CommandSwitchWindow, SelectFromList
 
     rules = custom_rules(profile)

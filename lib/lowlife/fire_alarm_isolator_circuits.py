@@ -42,7 +42,9 @@ from lowlife.i18n import tr
 from Autodesk.Revit.UI.Selection import ObjectType, ISelectionFilter
 from Autodesk.Revit.Exceptions import OperationCanceledException
 
-from pyrevit import revit, forms, script as pyrevit_script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script
+forms = Forms()
 
 from lowlife.scs import safe_element_name, classify_element
 from lowlife.scs_circuits import clean_text_value, make_load_name

@@ -17,7 +17,9 @@ from lowlife.i18n import tr
 
 from Autodesk.Revit.UI.Selection import ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
-from pyrevit import revit, forms, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, EXEC_PARAMS
+forms = Forms()
 from lowlife import select_list
 
 from lowlife import equipment_tags, tray_tags, tray_tags_settings

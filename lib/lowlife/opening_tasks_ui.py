@@ -10,7 +10,9 @@ from collections import OrderedDict
 from Autodesk.Revit.DB import FilteredElementCollector, RevitLinkInstance
 from Autodesk.Revit.UI.Selection import ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
-from pyrevit import forms, revit, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife import select_list
 from lowlife import opening_tasks_core as core

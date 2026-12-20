@@ -19,7 +19,8 @@ from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
                                      ColumnDefinition, RowDefinition,
                                      ScrollViewer, ScrollBarVisibility, TreeView,
                                      TreeViewItem)
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import link_views, select_list, text_search
 from lowlife.i18n import tr
 

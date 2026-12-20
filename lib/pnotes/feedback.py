@@ -16,7 +16,8 @@ import uuid
 import traceback
 import datetime
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 import System
 from System.Windows import Visibility, Thickness, CornerRadius, FontWeights, TextWrapping
 from System.Windows.Controls import Border, StackPanel, TextBlock, TextBox

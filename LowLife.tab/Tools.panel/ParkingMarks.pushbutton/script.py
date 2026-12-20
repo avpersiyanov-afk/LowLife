@@ -8,7 +8,9 @@ __doc__ = (
 )
 __author__ = "Pipers"
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife import parking_marks, parking_marks_settings, select_list

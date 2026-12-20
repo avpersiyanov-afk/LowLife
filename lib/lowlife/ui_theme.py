@@ -75,7 +75,7 @@ def button_role(caption):
         ('danger', (u'удал', u'очист', 'delete', 'remove', 'clear')),
         ('neutral', (u'отмена', u'закрыть', u'назад', 'cancel', 'close', 'back')),
         ('transfer', (u'загруз', u'выгруз', u'импорт', u'экспорт', 'import', 'export', 'load')),
-        ('primary', (u'сохран', u'примен', u'созда', u'запуст', u'продолж', u'разобрать',
+        ('primary', (u'далее', 'next', u'сохран', u'примен', u'созда', u'запуст', u'продолж', u'разобрать',
                      u'выполн', u'выбрать', u'обрезать', u'построить', u'отправить',
                      'crop', 'build', 'send', 'save', 'apply', 'create', 'run',
                      'continue', 'select', 'analyse', 'analyze', 'ok', u'ок')),
@@ -136,18 +136,15 @@ def _decorate(root, resources, settings=False):
             TextElement.SetForeground(item, Brushes.Black)
             continue
         if isinstance(item, Button):
-            if settings:
-                item.Style = resources['Command']
-            else:
-                caption = item.Content if isinstance(item.Content, (str, unicode)) else item.Name
-                role = button_role(caption)
-                if item.IsDefault and role != 'danger':
-                    role = 'primary'
-                item.Style = resources['LowLife.Button.' + role]
-                for prop in (Control.ForegroundProperty, Control.BackgroundProperty,
-                             Control.BorderBrushProperty):
-                    if not BindingOperations.IsDataBound(item, prop):
-                        item.ClearValue(prop)
+            caption = item.Content if isinstance(item.Content, (str, unicode)) else item.Name
+            role = button_role(caption)
+            if item.IsDefault and role != 'danger':
+                role = 'primary'
+            item.Style = resources['LowLife.Button.' + role]
+            for prop in (Control.ForegroundProperty, Control.BackgroundProperty,
+                         Control.BorderBrushProperty):
+                if not BindingOperations.IsDataBound(item, prop):
+                    item.ClearValue(prop)
             if 0 < item.Height < 30:
                 item.Padding = Thickness(4, 1, 4, 1)
         elif isinstance(item, TabItem):
@@ -159,7 +156,7 @@ def _decorate(root, resources, settings=False):
             if not isinstance(item, (CheckBox, RadioButton, Label)):
                 _recolour(item, Control.BackgroundProperty, default='Surface')
                 _recolour(item, Control.BorderBrushProperty, default='Border')
-            if (isinstance(item, ListBox) and not isinstance(item, ListView)
+            if (isinstance(item, ListBox) and (not isinstance(item, ListView) or item.View is None)
                     and item.ItemContainerStyle is None and item.ItemContainerStyleSelector is None):
                 item.SetResourceReference(ListBox.ItemContainerStyleProperty, 'LowLife.ListItem')
             _recolour(item, Control.ForegroundProperty, True, 'Foreground')
@@ -221,10 +218,16 @@ def apply(surface, theme=None, heading=None, banner=True):
             surface.MaxWidth = min(surface.MaxWidth, area.Width)
         surface.MaxHeight = min(surface.MaxHeight, limit)
         if banner:
+            # Reserve the actual wrapped header height, including narrow windows.
+            from System.Windows import Size
+            header = outer.Children[0]
+            width = surface.Width if surface.Width > 0 else area.Width
+            header.Measure(Size(max(1, width - 18), area.Height))
+            extra = header.DesiredSize.Height
             if surface.Height > 0:
-                surface.Height = min(surface.Height + 58, limit)
+                surface.Height = min(surface.Height + extra, limit)
             if surface.MinHeight > 0:
-                surface.MinHeight = min(surface.MinHeight + 58, limit)
+                surface.MinHeight = min(surface.MinHeight + extra, limit)
     _decorate(body, outer.Resources)
     surface.Content = None
     card = _card(body, outer.Resources)
@@ -277,16 +280,19 @@ def _palette(resources, colours, radius):
 
 
 def command_page(skin):
-    """Build the same local XAML and wordmark for commands and settings."""
+    """Build the same local XAML and logo for commands and settings."""
     from System.Windows import Visibility
     from System.Windows.Markup import XamlReader
-    from lowlife import wordmark_wpf, xaml_i18n
+    from lowlife import about, xaml_i18n
+    from lowlife.i18n import tr
     source = xaml_i18n.load(os.path.join(os.path.dirname(__file__), 'xaml', 'command_pane.xaml'))
     for key, value in PALETTES[skin].items():
         source = source.replace('@' + key + '@', value)
     page = XamlReader.Parse(source)
+    page.FindName('tagline').Text = tr(about.TAGLINE)
     try:
-        page.FindName('brand').Source = wordmark_wpf.build_image()
+        page.FindName('brand').Source = bitmap(os.path.join(
+            about.extension_root(), 'docs', 'brand', 'lowlife-logo.png'))
     except Exception:
         page.FindName('brand').Visibility = Visibility.Collapsed
     return page
@@ -295,11 +301,10 @@ def command_page(skin):
 def _window_frame(surface, heading, theme=None, banner=True, settings=False):
     """Share command pane resources locally between dialogs and settings."""
     import clr
-    from System.Windows import TextWrapping
     from System.Windows.Controls import (
         DockPanel, Button, Expander, TextBox, PasswordBox, ComboBox,
         ComboBoxItem, CheckBox, RadioButton, DataGrid, TabItem, TabControl,
-        ListBoxItem, TreeViewItem,
+        ListBoxItem, TreeViewItem, DataGridRow, DataGridCell,
     )
     from System.Windows.Controls.Primitives import DataGridColumnHeader
     from System.Windows.Markup import XamlReader
@@ -313,18 +318,18 @@ def _window_frame(surface, heading, theme=None, banner=True, settings=False):
     page = command_page(skin)
     outer = DockPanel()
     resources = outer.Resources
-    _palette(resources, PALETTES[skin], 7)
+    _palette(resources, PALETTES[skin], 5)
     # Scope styles to the new content tree before attaching it to its host.
     # No host resources, live template replacement or ThemeChanged callbacks.
     with io.open(RESOURCE_PATH, encoding='utf-8') as stream:
         styles = XamlReader.Parse(stream.read())
     resources[_STATE_KEY] = skin
     for kind in (Hyperlink, TextBox, PasswordBox, ComboBox, ComboBoxItem, CheckBox, RadioButton,
-                 DataGrid, DataGridColumnHeader, TabItem, TabControl):
+                 DataGrid, DataGridColumnHeader, DataGridRow, DataGridCell, TabItem, TabControl):
         key = clr.GetClrType(kind)
         # A window's implicit DataGrid style can also set IsReadOnly,
         # AutoGenerateColumns, virtualization and edit permissions.
-        if kind == DataGrid and surface.Resources.Contains(key):
+        if kind in (DataGrid, DataGridRow, DataGridCell) and surface.Resources.Contains(key):
             continue
         resources[key] = styles[key]
     resources['LowLife.ListItem'] = styles[clr.GetClrType(ListBoxItem)]
@@ -335,8 +340,7 @@ def _window_frame(surface, heading, theme=None, banner=True, settings=False):
     for role in ('primary', 'danger', 'transfer', 'secondary', 'neutral'):
         key = 'LowLife.Button.' + role
         resources[key] = styles[key]
-    resources['Command'] = page.Resources['Command']
-    resources[clr.GetClrType(Button)] = resources['Command' if settings else 'LowLife.Button.secondary']
+    resources[clr.GetClrType(Button)] = resources['LowLife.Button.secondary']
     resources[clr.GetClrType(Expander)] = page.Resources['Section']
     TextElement.SetForeground(outer, page.Foreground)
     outer.Background = page.Background
@@ -348,12 +352,10 @@ def _window_frame(surface, heading, theme=None, banner=True, settings=False):
     banner = page.FindName('banner')
     title = page.FindName('count')
     title.Text = heading
-    title.FontSize = 14
-    title.TextWrapping = TextWrapping.Wrap
-    if surface.Width > 0:
-        title.MaxWidth = max(120, surface.Width - 155)
-    else:
-        title.MaxWidth = 240
+    title.FontSize = 18
+    if not heading or heading == 'LowLife':
+        from System.Windows import Visibility
+        title.Visibility = Visibility.Collapsed
     page.Content.Children.Remove(banner)
     outer.Children.Add(banner)
     return outer, page
@@ -417,8 +419,12 @@ def settings_window(surface, heading, body, buttons, intro=None, scroll=True,
         else:
             button.MinWidth = 92
             actions.Children.Add(button)
-    children[-action_count].IsCancel = True
-    children[-1].Style = resources['LowLife.Button.primary']
+    if action_count > 1 or button_role(children[-1].Content) == 'neutral':
+        children[-action_count].IsCancel = True
+    role = button_role(children[-1].Content)
+    if role not in ('danger', 'neutral'):
+        role = 'primary'
+    children[-1].Style = resources['LowLife.Button.' + role]
     children[-1].FontWeight = FontWeights.SemiBold
     footer.Child = bar
     DockPanel.SetDock(footer, Dock.Bottom)

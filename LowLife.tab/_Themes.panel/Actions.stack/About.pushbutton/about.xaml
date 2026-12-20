@@ -5,18 +5,7 @@
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
         FontFamily="Segoe UI" FontSize="13" Background="White">
     <StackPanel>
-        <Border Background="Black" Padding="20,14" CornerRadius="7,7,0,0">
-            <DockPanel>
-                <Image x:Name="logo_img" Width="54" Height="54" Margin="0,0,14,0"
-                       RenderOptions.BitmapScalingMode="HighQuality"/>
-                <Image x:Name="wordmark_img" Height="48" Stretch="Uniform" VerticalAlignment="Center"/>
-                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock x:Name="tagline_tb" Foreground="#F08C28" FontSize="16"
-                               FontWeight="SemiBold" HorizontalAlignment="Right"/>
-                    <TextBlock x:Name="disciplines_tb" Foreground="#CCCCCC" Margin="0,4,0,0"/>
-                </StackPanel>
-            </DockPanel>
-        </Border>
+        <TextBlock x:Name="disciplines_tb" Margin="20,12,20,0" Foreground="#666666"/>
         <Grid Margin="20,18,20,14">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>

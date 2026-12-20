@@ -97,7 +97,9 @@ def check(doc, elements):
 
 
 def run(uidoc):
-    from pyrevit import forms, script
+    from lowlife.dialogs import Forms
+    from pyrevit import script
+    forms = Forms()
     from lowlife import select_list
     from lowlife.route_preview import zoom_to_fit_points
     doc=uidoc.Document

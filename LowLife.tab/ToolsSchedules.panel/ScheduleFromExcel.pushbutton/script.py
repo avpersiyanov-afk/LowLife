@@ -12,7 +12,9 @@ import clr
 clr.AddReference('RevitAPI')
 clr.AddReference('RevitAPIUI')
 
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 
 from lowlife.schedule_excel import rows_to_model
 from lowlife.xlsx_io import read_xlsx
