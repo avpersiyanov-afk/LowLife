@@ -34,6 +34,7 @@ from lowlife import opening_tasks_browser as browser
 from lowlife import opening_tasks_remarks as remarks
 from lowlife import opening_tasks_parts as parts
 from lowlife import opening_tasks_journal as journal
+from lowlife import opening_tasks_review as review
 
 _WINDOWS = {}
 
@@ -84,15 +85,36 @@ class Handler(IExternalEventHandler):
                 return
             settings_form=cfg.make(w.role,w.document)
             settings=cfg.for_document(settings_form.get_settings_silent(),w.document)
+            settings['_skipped_issue_fields']=set()
             settings['opening_object_part']=w.object_part
             settings['opening_recipient']=w.role if w.role in ('KR','AR') else ('AR' if action.endswith('_ar') else 'KR')
             if action in ('place_ar','issue_ar','confirm_ar'):
                 action=action[:-3]
             if w.role=='AR' and action.startswith('ar_'):
                 action=action[3:]
+            if action=='project_code':
+                if settings.get('opening_project_param') or (w.document.ProjectInformation.Number or '').strip():
+                    forms.alert(tr(u'Шифр берётся из сведений о проекте. Выбрать другой параметр можно в настройках.',
+                                   u'Project Information supplies the code. Choose another parameter in Settings.'))
+                    return
+                code=flow.select_list.show_dropdown(None,title=tr(u'Шифр объекта',u'Project code'),
+                    prompt=tr(u'Введите общий шифр для ВИС, АР и КР. Он сохранится только в вашем профиле для этой модели.',
+                              u'Enter the shared VIS, AR and KR project code. Saved in your profile for this model only.'),
+                    default=settings['opening_project'])
+                if code and code.strip():
+                    data=parts.store().read()
+                    data.setdefault('projects',{})[w.model_uid]=code.strip()
+                    parts.store().write(data)
+                    w.refresh()
+                return
             if not settings['opening_project']:
-                raise ValueError(tr(u'Заполните шифр объекта в «Сведениях о проекте» и выберите его параметр в настройках заданий.',u'Fill the project code in Project Information and select its parameter in opening task settings.'))
+                raise ValueError(tr(u'Откройте «Настройки» и выберите параметр шифра объекта или укажите «Шифр объекта» для пустого номера проекта.',
+                                    u'In Settings choose a project code parameter or use Project code if Project Number is empty.'))
             settings_form.require(settings,['opening_project'])
+            if action=='summary':
+                from lowlife.opening_tasks_summary import show
+                show(w.document,settings['opening_project'])
+                return
             if action=='change_part':
                 flow.change_building_from_table(uidoc,rows,settings,value=w.pending_part)
                 w.refresh()
@@ -132,7 +154,9 @@ class Handler(IExternalEventHandler):
                 from lowlife.opening_tasks_views import highlight
                 highlight(uidoc,w.role,settings['opening_project'],rows)
                 return
-            if action in ('kr_plans','kr_sections'):
+            if action in ('comment','agree'):
+                flow.review_selection(w.document,w.role,settings,'agreed' if action=='agree' else action,rows)
+            elif action in ('kr_plans','kr_sections'):
                 from lowlife.opening_tasks_kr_views import build
                 from pyrevit import revit, script
                 with revit.Transaction(tr(u'Виды контроля КР',u'KR control views')):
@@ -150,7 +174,7 @@ class Handler(IExternalEventHandler):
                 from lowlife.opening_tasks_views import run
                 run()
             elif action=='place':
-                settings_form.require(settings,['opening_json_param','box_width_param','box_depth_param','box_height_param'])
+                settings_form.require(settings,['opening_json_param','opening_status_param','box_width_param','box_depth_param','box_height_param'])
                 flow.place(settings)
             elif action=='confirm':
                 settings_form.require(settings,['opening_json_param'])
@@ -173,14 +197,7 @@ class Handler(IExternalEventHandler):
                     from lowlife.route_preview import zoom_to_fit_points
                     zoom_to_fit_points(uidoc,view,[crop.Min,crop.Max],min_margin_ft=0.0)
                 elif w.role in ('KR','AR'):
-                    # Reload records before acting: cached rows must never apply stale revisions.
-                    fresh={api.core.task_key(r):r for r,link in api.incoming(w.document,settings['opening_project'],w.role)}
-                    selected=[]
-                    for row in rows:
-                        record=fresh.get(api.core.task_key(row['record']))
-                        if record != row['record']:
-                            raise ValueError(tr(u'Выпуск изменился. Обновите список и проверьте выбор.',u'Release changed. Refresh and review the selection.'))
-                        selected.append(record)
+                    selected=flow.current_records(w.document,settings['opening_project'],w.role,rows)
                     flow.kr(settings,action,selected)
                 elif action=='issue':
                     settings_form.require(settings,['opening_discipline','opening_json_param','opening_status_param'])
@@ -199,14 +216,20 @@ class Handler(IExternalEventHandler):
                 # A display failure must not prevent journaling a committed release.
                 try:
                     w.refresh()
-                except Exception:
+                except Exception as error:
                     w.rows=[]
+                    forms.alert(tr(u'Изменения записаны. Обновить список не удалось — {}',
+                                   u'Changes saved. Could not refresh the list — {}').format(unicode(error)))
                 try:
                     journal.auto_publish(w,settings)
                 except Exception:
                     pass  # Journal delivery must not interrupt the engineering workflow.
             else:
                 w.refresh()
+            if settings['_skipped_issue_fields']:
+                w.exchange_hint.Text+=tr(u' Пропущены необязательные поля выпуска — {}. Проверьте настройки.',
+                                         u' Optional issue fields skipped — {}. Check settings.').format(
+                                             u', '.join(sorted(settings['_skipped_issue_fields'])))
         except Exception as ex:
             if action=='change_part' and not w.closed:
                 try:
@@ -243,9 +266,9 @@ class TaskWindow(forms.WPFWindow):
             <TextBlock x:Name="heading" FontSize="16" FontWeight="Bold" Margin="0,0,0,8"/>
             <TabControl x:Name="actions" Grid.Row="1" Margin="0,0,0,8"/>
             <StackPanel Grid.Row="2" Margin="0,0,0,10">
-              <WrapPanel Margin="0,0,0,8">
+              <WrapPanel x:Name="project_bar" Margin="0,0,0,8">
                 <TextBlock x:Name="project_label" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                <ComboBox x:Name="part_choice" Width="180"/>
+                <ComboBox x:Name="part_choice" Width="180" Margin="0,0,12,0"/>
               </WrapPanel>
               <TextBlock x:Name="exchange_hint" TextWrapping="Wrap" Margin="0,0,0,8"/>
               <TextBox x:Name="search" Height="28" Margin="0,0,0,8"/>
@@ -293,7 +316,11 @@ class TaskWindow(forms.WPFWindow):
         purpose=tr(u'Подготовка и выдача заданий',u'Prepare and issue tasks') if role=='VIS' else tr(u'Рассмотрение и создание отверстий',u'Review and create openings')
         self.heading.Text=self.Title+u' — '+purpose+u' | '+doc.Title
         self.heading.ToolTip=tr(u'Обмен: сохраните/синхронизируйте свою модель, обновите связь смежника в Revit, затем нажмите «Обновить обмен». Данные показаны по последней загруженной версии связи.',u'Exchange: save/synchronize your model, reload the other discipline link in Revit, then click Refresh exchange. Results reflect the last loaded link version.')
-        self.exchange_hint.Text=tr(u'Обмен: сохранить модель → обновить связь смежника в Revit → «Обновить обмен». Ответы показаны по загруженной версии связи.',u'Exchange: save model → reload recipient link in Revit → Refresh exchange. Responses reflect the loaded link version.')
+        self.exchange_text=tr(u'Сохраните или синхронизируйте модель. После обновления RVT-связи нажмите «Обновить обмен».',
+                              u'Save or synchronize the model. After reloading the RVT link, click Refresh exchange.')
+        if role!='VIS':
+            from System.Windows import Visibility
+            self.part_choice.Visibility=Visibility.Collapsed
         self.filter_controls=[('remark_number',self.remark_filter,tr(u'Все замечания',u'All remarks')),
             ('object_part',self.part_filter,tr(u'Все номера корпусов',u'All building numbers')),
             ('status',self.state,tr(u'Все статусы',u'All statuses')),
@@ -307,15 +334,19 @@ class TaskWindow(forms.WPFWindow):
         self.reset.Content=tr(u'Сбросить фильтры',u'Reset filters')
         self.search.ToolTip=tr(u'Поиск по номеру, GUID, модели, уровню и размерам',u'Search number, GUID, model, level and sizes')
         self.columns=[('ObjectPart',tr(u'Номер корпуса',u'Building number'),100),('Number',tr(u'Задание',u'Task'),150),('Status',tr(u'Статус',u'Status'),170),
+            ('Result',tr(u'Ответ получателя',u'Recipient response'),205),
+            ('Discussion',tr(u'Последний комментарий',u'Latest comment'),195),
+            ('NextAction',tr(u'Что делать',u'Next action'),265),
             ('Recipient',tr(u'Получатель',u'Recipient'),90),('Discipline',tr(u'Дисциплина',u'Discipline'),95),('Model',tr(u'Модель',u'Model'),140),
             ('Level',tr(u'Уровень',u'Level'),120),('Kind',tr(u'Конструкция',u'Host'),100),
             ('Issue',tr(u'Выпуск',u'Issue'),90),('Revision',tr(u'Ревизия',u'Revision'),75),
-            ('Result',tr(u'Ответ получателя',u'Recipient response'),200),
             ('RemarkNumber',tr(u'Группа замечания',u'Remark group'),140),
             ('ReplyRevision',tr(u'Ревизия ответа',u'Reply revision'),100),
-            ('Comment',tr(u'Замечание',u'Comment'),220),('NextAction',tr(u'Что делать',u'Next action'),300),
+            ('Comment',tr(u'Замечание',u'Comment'),220),
             ('Date',tr(u'Дата выдачи',u'Issue date'),155),('Sizes',tr(u'Размеры, мм',u'Sizes, mm'),150)]
         for key,label,width in self.columns:
+            if role!='VIS' and key=='Result':
+                continue  # the receiving team's own decision is already in Status
             if key=='ObjectPart' and role=='VIS':
                 column=DataGridTemplateColumn()
                 factory=FrameworkElementFactory(clr.GetClrType(ComboBox))
@@ -357,6 +388,9 @@ class TaskWindow(forms.WPFWindow):
         self.event=ExternalEvent.Create(self.handler)
         labels=dict(manifest.actions(role))
         labels.update({
+            'project_code':tr(u'Шифр объекта',u'Project code'),
+            'comment':tr(u'Добавить комментарий',u'Add comment'),
+            'summary':tr(u'Сводка РГ и ГИП',u'Lead engineer summary'),
             'remark_show':tr(u'Показать группу',u'Show remark group'),
             'highlight':tr(u'Подсветить на виде',u'Highlight in view'),
             'refresh':tr(u'Обновить обмен',u'Refresh exchange'),
@@ -365,18 +399,21 @@ class TaskWindow(forms.WPFWindow):
             'journal_status':tr(u'Состояние отправки',u'Send status'),
             'parts_refresh':tr(u'Обновить номера корпусов',u'Refresh building numbers'),
             'journal_setup':tr(u'Подключение таблицы',u'Sheet connection')})
+        quick=('refresh','comment','summary')
         for title,actions in manifest.action_groups(role):
             tab=TabItem()
             tab.Header=tr(title)
             panel=WrapPanel()
             panel.Margin=Thickness(8,6,8,2)
             for action in actions:
-                if action=='change_part':
-                    continue  # table context action, not another toolbar button
+                if action=='change_part' or action in quick:
+                    continue
                 self.add(action,tr(labels[action]),panel)
             tab.Content=panel
             self.actions.Items.Add(tab)
         self.actions.SelectedIndex=0
+        for action in quick:
+            self.add(action,labels[action],self.project_bar)
         select_button=Button()
         select_button.Content=tr(u'Выбрать показанные',u'Select visible')
         select_button.Click+=lambda s,e:self.tasks.SelectAll()
@@ -393,17 +430,14 @@ class TaskWindow(forms.WPFWindow):
         self.Closed+=self.on_closed
         self.refresh()
         journal.retry_pending(self)
-        try:
-            parts.fetch(self,cfg.for_document(cfg.make(self.role,self.document).get_settings_silent(),self.document))
-        except Exception:
-            pass
 
     def load_parts(self):
         self.parts_updating=True
         self.part_choice.Items.Clear()
-        placeholder=tr(u'Выберите номер корпуса',u'Select building number')
-        self.part_choice.Items.Add(placeholder)
         values=parts.catalog(self.project_code)
+        self.part_choice.IsEnabled=bool(values)
+        placeholder=tr(u'Выберите номер корпуса',u'Select building number') if values else tr(u'Без корпуса',u'No building')
+        self.part_choice.Items.Add(placeholder)
         for value in list(self.building_choices):
             if value not in values:
                 self.building_choices.Remove(value)
@@ -455,11 +489,21 @@ class TaskWindow(forms.WPFWindow):
 
     def refresh(self):
         settings=cfg.for_document(cfg.make(self.role,self.document).get_settings_silent(),self.document)
+        previous_project=self.project_code
         self.project_code=settings.get('opening_project','')
         self.project_label.Text=tr(u'Объект: {}',u'Project: {}').format(self.project_code or u'—')
         self.load_parts()
+        if self.project_code and previous_project!=self.project_code and not self.parts_loading:
+            try:
+                parts.fetch(self,settings)
+            except Exception:
+                pass
         registry=store.registry(self.document)
         self.rows=[]
+        unloaded=[]
+        self.exchange_hint.Text=self.exchange_text if self.project_code else tr(
+            u'Укажите шифр объекта на вкладке «Настройки». ВИС, АР и КР должны использовать одинаковый шифр.',
+            u'Set the project code in Settings. VIS, AR and KR must use the same code.')
         if self.role=='VIS':
             found=set()
             for inst in FilteredElementCollector(self.document).OfClass(FamilyInstance):
@@ -476,7 +520,17 @@ class TaskWindow(forms.WPFWindow):
                     self.rows.append(self.row(tid,r['owner_uid'],r,settings,True))
         elif settings.get('opening_project'):
             remark_map=remarks.latest_by_task(registry,settings['opening_project'],self.role)
-            incoming=api.incoming(self.document,settings['opening_project'],self.role)
+            source_events={}
+            own_events=review.events(registry,self.project_code,self.role)
+            incoming=api.incoming(self.document,self.project_code,self.role,source_events,unloaded)
+            if not incoming:
+                self.exchange_hint.Text=tr(u'Нет заданий для этой модели. Проверьте шифр объекта, получателя и загрузку связей ВИС.',
+                                           u'No tasks for this model. Check project code, recipient and loaded VIS links.')
+            if unloaded:
+                self.exchange_hint.Text+=tr(u' Не загружено связей — {}.',u' Unloaded links — {}.').format(len(unloaded))
+                self.exchange_hint.ToolTip=u'\n'.join(unloaded)
+            else:
+                self.exchange_hint.ToolTip=None
             known={api.core.task_key(r):r for r,link in incoming}
             groups={g['id']:g for g in remark_map.values()}
             group_states={gid:remarks.group_state(g,api.core.receipts(registry,self.role),known) for gid,g in groups.items()}
@@ -486,8 +540,15 @@ class TaskWindow(forms.WPFWindow):
                 row['status']=flow.state_label(state)
                 row['record']=r
                 row['model']=link.Name
+                row.update(review.timeline(source_events,own_events,row['key']))
                 row['attention']=state not in ('accepted','withdrawn')
                 receipt=api.core.receipts(registry,self.role).get(api.core.task_key(r))
+                row['reply_revision']=unicode(receipt['revisions'].get(row['key'],'')) if receipt else ''
+                row['result']=row['status']
+                if state in ('new','changed','agreed'):
+                    row['next_action']=tr(u'Проверить и принять или вернуть с замечанием',u'Review and accept or return with a remark')
+                elif state=='withdraw_pending':
+                    row['next_action']=tr(u'Отработать отзыв',u'Process withdrawal')
                 group=remark_map.get(api.core.task_key(r))
                 row.update(remark_group_id=group['id'] if group else '',remark_number=group['number'] if group else '',
                            remark_state=remarks.state(r,receipt,group) if group else '',
@@ -523,8 +584,9 @@ class TaskWindow(forms.WPFWindow):
                                 expanded=traceback.format_exc())
                 self.remark_annotation_error=error
         for row in self.rows:
+            row.setdefault('discussion','')
             row['search_text']=u' '.join(unicode(row.get(key,'')) for key in
-                ('remark_number','object_part','number','task_id','status','result','comment','next_action','recipient','discipline','model','level','kind','issue','date','sizes'))
+                ('remark_number','object_part','number','task_id','status','result','comment','discussion','next_action','recipient','discipline','model','level','kind','issue','date','sizes'))
         self.updating=True
         for key,control,label in self.filter_controls:
             previous=control.SelectedItem
@@ -680,7 +742,7 @@ class TaskWindow(forms.WPFWindow):
         for row in visible:
             item=table.NewRow()
             item['Key']=row['key']
-            for column,key in [('ObjectPart','object_part'),('Number','number'),('Status','status'),('Recipient','recipient'),('Discipline','discipline'),('Model','model'),
+            for column,key in [('Discussion','discussion'),('ObjectPart','object_part'),('Number','number'),('Status','status'),('Recipient','recipient'),('Discipline','discipline'),('Model','model'),
                                ('Result','result'),('RemarkNumber','remark_number'),('ReplyRevision','reply_revision'),('Comment','comment'),('NextAction','next_action'),
                                ('Level','level'),('Kind','kind'),('Issue','issue'),('Revision','revision'),('Date','date'),('Sizes','sizes')]:
                 item[column]=row[key]
@@ -693,6 +755,9 @@ class TaskWindow(forms.WPFWindow):
                     self.tasks.SelectedItems.Add(item)
         finally:
             self.rendering=False
+        if self.selected_rows():
+            self.show_details()
+            return
         self.details.Text=tr(u'Всего: {}. По фильтрам: {}. Ctrl/Shift — выбор нескольких строк. Фильтры не меняют данные заданий.',
                              u'Total: {}. Filtered: {}. Ctrl/Shift selects multiple rows. Filters do not change task data.').format(len(self.rows),len(visible))
 
@@ -700,6 +765,9 @@ class TaskWindow(forms.WPFWindow):
         if event.OriginalSource!=self.tasks:
             return  # ignore SelectionChanged bubbling from a cell ComboBox
         self.queue_model_selection()
+        self.show_details()
+
+    def show_details(self):
         rows=self.selected_rows()
         if rows:
             row=rows[0]
@@ -709,6 +777,10 @@ class TaskWindow(forms.WPFWindow):
             if row.get('remark_number'):
                 self.details.Text+=tr(u'\nГруппа: {} · {}',u'\nGroup: {} · {}').format(row['remark_number'],
                     tr(u'Закрыта',u'Closed') if row.get('remark_group_state')=='closed' else tr(u'На рассмотрении',u'Open'))
+            if row.get('history'):
+                self.details.Text+=u'\n'+review.history_text(row['history'])
+        else:
+            self.details.Text=''
 
     def on_closed(self,sender,event):
         self.closed=True

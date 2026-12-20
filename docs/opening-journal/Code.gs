@@ -191,9 +191,22 @@ function validate_(s,g,previous) {
   s.issues.forEach(i=>{if (!Array.isArray(i.tasks)) fail_('INVALID_ISSUE');i.tasks.forEach(task);});
   Object.values(s.receipts).concat(s.decisions).forEach(r=>{
     if (r.project!==g.project || (r.recipient || 'KR')!==g.role ||
-        !['accepted','rejected','withdrawn'].includes(r.status) || !r.revisions) fail_('INVALID_RECEIPT');
+        !['agreed','accepted','rejected','withdrawn'].includes(r.status) || !r.revisions) fail_('INVALID_RECEIPT');
     Object.values(r.revisions).forEach(v=>{if (!Number.isInteger(v) || v<1) fail_('INVALID_RECEIPT');});
     if (r.geometry && r.geometry.host_model!==g.model) fail_('SCOPE_DENIED');
+  });
+  if (s.comments!==undefined && !Array.isArray(s.comments)) fail_('INVALID_COMMENT');
+  (s.comments || []).forEach(c=>{
+    if (!c.id || scope_(c)!==scope_(g) || !c.revisions || Object.keys(c.revisions).length!==1 ||
+        typeof c.comment!=='string' || !c.comment.trim() || !['KR','AR'].includes(c.recipient) ||
+        (g.role!=='VIS' && c.recipient!==g.role)) fail_('INVALID_COMMENT');
+    const key=Object.keys(c.revisions)[0],rev=c.revisions[key];
+    if (!Number.isInteger(rev) || rev<1 || !key.includes('/')) fail_('INVALID_COMMENT');
+    if (g.role==='VIS') {
+      const task=s.tasks[key.slice(key.indexOf('/')+1)];
+      if (!task || task.source_model+'/'+task.task_id!==key || rev>task.revision ||
+          c.recipient!==(task.recipient || 'KR')) fail_('INVALID_COMMENT');
+    }
   });
   // A stale/recovered Revit copy cannot silently erase or roll back released tasks.
   if (previous) {
@@ -204,9 +217,10 @@ function validate_(s,g,previous) {
       if ((a.recipient || 'KR')!==(b.recipient || 'KR') ||
           (a.revision===b.revision && released(a)!==released(b))) fail_('REVISION_CONFLICT');
     });
-    ['issues','decisions','confirmations'].forEach(k=>{
-      if (s[k].length<previous[k].length ||
-          JSON.stringify(s[k].slice(0,previous[k].length))!==JSON.stringify(previous[k])) fail_('REVISION_ROLLBACK');
+    ['issues','decisions','confirmations','comments'].forEach(k=>{
+      const current=s[k] || [],prior=previous[k] || [];
+      if (current.length<prior.length ||
+          JSON.stringify(current.slice(0,prior.length))!==JSON.stringify(prior)) fail_('REVISION_ROLLBACK');
     });
     Object.keys(previous.receipts).forEach(k=>{
       const a=previous.receipts[k],b=s.receipts[k];
@@ -272,7 +286,7 @@ function doPost(e) {
   } catch (ex) {
     const code=String(ex.message || '');
     const allowed=['DEPARTMENT_REQUIRED','UNAUTHORIZED','SCOPE_DENIED','INVALID_ACTION','NOT_INITIALIZED','BUSY_RETRY',
-      'PAYLOAD_TOO_LARGE','INVALID_SNAPSHOT','INVALID_TASK','INVALID_ISSUE','INVALID_RECEIPT',
+      'PAYLOAD_TOO_LARGE','INVALID_SNAPSHOT','INVALID_TASK','INVALID_ISSUE','INVALID_RECEIPT','INVALID_COMMENT',
       'INVALID_OBJECT_PART','REVISION_ROLLBACK','REVISION_CONFLICT','PUBLICATION_CONFLICT','SNAPSHOT_INCOMPLETE','SNAPSHOT_CORRUPT'];
     return output_({ok:false,error:allowed.includes(code) ? code : 'SERVER_ERROR_RETRY'});
   } finally { if (lock) lock.releaseLock(); }
@@ -323,7 +337,7 @@ function gipRows_(snapshots,answers) {
   function group(t) {
     const k=key(t);
     if (!groups[k]) groups[k]={project:t.project,discipline:t.discipline || '',role:t.recipient || 'KR',
-      part:t.object_part || '',active:0,accepted:0,remarks:0,review:0,withdrawPending:0,first:'',last:'',
+      part:t.object_part || '',active:0,accepted:0,agreed:0,confirmed:0,remarks:0,review:0,withdrawPending:0,first:'',last:'',
       lastAccept:'',lastRemark:'',lastDecision:'',completeAt:'',visPublished:'',replyPublished:''};
     return groups[k];
   }
@@ -345,7 +359,10 @@ function gipRows_(snapshots,answers) {
         const verified=current && r.status==='accepted' && a.observed && a.observed.exists && a.observed.matches;
         if (verified) {
           g.accepted++;
+          if (t.confirmation && t.confirmation.revision===t.revision && t.confirmation.opening_id===r.opening_id) g.confirmed++;
           g.completeAt=max(g.completeAt,r.at);
+        } else if (current && r.status==='agreed') {
+          g.agreed++;
         } else if (current && r.status==='rejected') {
           g.remarks++;
         }
@@ -385,7 +402,7 @@ function gipRows_(snapshots,answers) {
       g.active-g.accepted-g.remarks,g.remarks,g.review,g.withdrawPending,
       g.first,g.last,g.lastAccept,g.lastRemark,g.lastDecision,complete ? g.completeAt : '',
       g.visPublished,g.replyPublished,g.lastDecisionAuthor || '',g.lastRemarkAuthor || '',
-      String(g.lastRemarkText || '').slice(0,250),g.part];
+      String(g.lastRemarkText || '').slice(0,250),g.agreed,g.confirmed,g.part];
   });
 }
 function rebuild_(ss) {
@@ -404,7 +421,8 @@ function rebuild_(ss) {
     'Принято актуальных','Требуют рассмотрения','Замечаний','Проёмы требуют проверки','Неотработанных отзывов',
     'Первая выдача','Последняя выдача','Последнее принятие','Последнее замечание','Последнее решение',
     'Все отверстия приняты — дата','Публикация ВИС','Публикация КР/АР',
-    'Автор последнего решения','Автор последнего замечания','Последнее замечание — кратко','Номер корпуса'],gipRows_(snapshots,answers));
+    'Автор последнего решения','Автор последнего замечания','Последнее замечание — кратко',
+    'Согласовано без проёма','Подтверждено ВИС','Номер корпуса'],gipRows_(snapshots,answers));
   const overview=[];
   snapshots.forEach(({row,s})=>{
     Object.values(s.tasks).forEach(t=>{
@@ -424,6 +442,8 @@ function rebuild_(ss) {
           state='Ответ на старую ревизию';next='Получателю: принять новую ревизию';
         } else if (r.status==='rejected') {
           state='Замечание';next='ВИС: исправить бокс и перевыдать';
+        } else if (r.status==='agreed') {
+          state='Согласовано, проём не создан';next='Получателю: принять и создать проём';
         } else if (r.status==='accepted') {
           state='Принято';next='ВИС: проверить и подтвердить';
           if (t.confirmation && t.confirmation.revision===t.revision && t.confirmation.opening_id===r.opening_id) {
@@ -467,6 +487,15 @@ function rebuild_(ss) {
   }
   overview.forEach(r=>objectRow(r[0],['Текущее состояние',r[12],''].concat(r)));
   snapshots.forEach(({row,s})=>{
+    (s.comments || []).forEach(c=>{
+      const k=Object.keys(c.revisions)[0];
+      history.push([s.project,s.role,s.model,c.at,c.author,'comment',k,c.revisions[k],c.comment,'',
+        c.object_part || '',c.revit_user || c.author,c.windows_user || '']);
+      objectRow(s.project,['Комментарий '+s.role,c.at,c.author,s.project,'',c.recipient,'',k,
+        '',c.revisions[k],'','',c.comment,'','',s.role==='VIS' ? row[0] : '',s.role==='VIS' ? '' : row[0],
+        s.role==='VIS' ? '' : s.model,'','',s.role==='VIS' ? s.model_title : '',
+        c.object_part || '',c.revit_user || c.author,c.windows_user || '']);
+    });
     s.issues.forEach(i=>i.tasks.forEach(t=>{
       const g=t.geometry;
       objectRow(s.project,[t.status==='withdrawn' ? 'Отзыв' : t.revision>1 ? 'Перевыдача' : 'Выдача',

@@ -3553,13 +3553,19 @@ FIREBOX — одно свободное пространство с `firebox_wid
 После выхода из команды отключает события/updater и удаляет образец.
 Руководство: [docs/fire-enclosures.md](../docs/fire-enclosures.md).
 
-### Opening tasks (VIS → KR)
+### Opening tasks (VIS → KR / AR)
 
 `opening_tasks_core.py` — versioned issue/withdrawal snapshots, comparison, merge geometry.
 `opening_tasks_mep.py` — trays/ducts/pipes/conduits envelope adapter for `tray_boxes` geometry.
 `opening_tasks_storage.py` — JSON parameter writes and model DataStorage/Extensible Storage.
 `opening_tasks_revit.py` — draft placement, publication, native KR openings and VIS confirmations.
-`opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and two ribbon commands.
+`opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and three role windows.
+`opening_tasks_core.model_id` identifies shared models by central GUID and reuses
+`engineering_revit.profile_token` for saved standalone models.
+`opening_tasks_review.record_review` records agreement or a neutral comment.
+`events` and `timeline` join issue, decision, confirmation and comment history by source and GUID.
+`opening_tasks_revit.project_review` reads each loaded document once for
+`opening_tasks_summary`, the read-only lead engineer report.
 See [workflow](../docs/opening-tasks.md).
 
 ### opening_tasks_journal.py

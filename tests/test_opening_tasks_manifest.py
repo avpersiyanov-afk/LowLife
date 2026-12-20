@@ -11,7 +11,7 @@ def test_roles_have_disjoint_business_actions():
     vis={key for key,label in m.actions('VIS')}
     kr={key for key,label in m.actions('KR')}
     assert vis=={'place','place_ar','issue','issue_ar','confirm_ar','withdraw','confirm','remark_show','focus','control','neighbors','delete_boxes','change_part'}
-    assert kr=={'show','accept','merge','reject','remove','structures','kr_plans','kr_sections'}
+    assert kr=={'show','agree','accept','merge','reject','remove','structures','kr_plans','kr_sections'}
     assert not vis.intersection(kr)
     for key in kr:
         with pytest.raises(ValueError):m.validate_action('VIS',key)
@@ -55,7 +55,7 @@ def test_interface_reads_manifest_and_checks_both_dispatch_boundaries():
 
 def test_ar_receiving_actions_are_separate_from_kr():
     ar={key for key,label in m.actions('AR')}
-    assert ar=={'ar_show','ar_accept','ar_merge','ar_reject','ar_remove'}
+    assert ar=={'ar_show','ar_agree','ar_accept','ar_merge','ar_reject','ar_remove'}
     for role in ('VIS','KR'):
         for key in ar:
             with pytest.raises(ValueError):m.validate_action(role,key)

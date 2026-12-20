@@ -317,6 +317,27 @@ assert.equal(issuedGrant.group,'ОВиК');
 assert.equal(issuedGrant.discipline,'ОВиК');
 assert.equal(call({action:'connect',token:issuedToken}).department,'ОВиК');
 
+// Agreement is a decision, not a cut. Discussion is append-only and never a decision.
+const reviewToken='j'.repeat(64);
+grant(reviewToken,'KR','kr');
+const reviewScope={token:reviewToken,project:'P',role:'KR',model:'kr'};
+const agreed=structuredClone(kr);
+const rev=sandbox.decode_(ss,sandbox.latest_(sandbox.ledger_(ss),sandbox.scope_(scope))).tasks.a.revision;
+agreed.receipts['vis/a']={project:'P',recipient:'KR',status:'agreed',revisions:{'vis/a':rev}};
+agreed.decisions.push(agreed.receipts['vis/a']);
+agreed.comments=[{id:'one',project:'P',role:'KR',model:'kr',recipient:'KR',author:'User',
+  at:'2026-01-03T10:00:00Z',revisions:{'vis/a':rev},comment:'=1+1'}];
+const version=call({...reviewScope,action:'status'}).version;
+assert.equal(pub(agreed,version,reviewScope).version,version+1);
+assert(sheets['История'].rows.some(r=>r[5]==='comment' && r[8]==="'=1+1"));
+assert(sheets['Обзор'].rows.some(r=>r[8]==='Согласовано, проём не создан'));
+assert(sheets['ГИП'].rows.some(r=>r[21]===1 && r[5]===0));
+const edited=structuredClone(agreed);
+edited.comments[0].comment='changed';
+assert.equal(pub(edited,version+1,reviewScope).error,'REVISION_ROLLBACK');
+edited.comments[0].role='AR';
+assert.equal(pub(edited,version+1,reviewScope).error,'INVALID_COMMENT');
+
 // Repeat setup repairs missing views without losing publications or the catalog.
 const beforeSetup=JSON.stringify(sheets['Публикации'].rows);
 const beforeParts=JSON.stringify(sheets['Части объектов'].rows);
