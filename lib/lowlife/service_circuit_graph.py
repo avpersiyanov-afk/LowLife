@@ -20,6 +20,7 @@ class Graph(object):
         self.nodes = {}
         self.edges = {}
         self.neighbors = {}
+        self.terminals = {}
 
         self.index = defaultdict(list)
         self.dirty = False
@@ -31,7 +32,25 @@ class Graph(object):
                 key = edge["key"]
                 if key not in seen:
                     seen.add(key)
-                    yield edge
+                    yield self.edges[key]
+
+    def with_junction(self, point, target, t, node, key):
+        """Join just two components. Never intersect or snap to the estimate."""
+        local = Graph()
+        local.nodes = self.nodes.copy()
+        local.terminals = self.terminals
+        local.index = self.index
+        local.edges = {k: dict(e, cuts=e["cuts"].copy()) for k, e in self.edges.items()}
+        local.edges[target["key"]]["cuts"][t] = node
+        local.nodes[node] = node
+        local.edges[key] = dict(id=key, install="step", length=_distance(point, node),
+                                cuts={0.0: point, 1.0: node})
+        left, right = self.components[point], self.components[target["a"]]
+        local.components = {n: left if root == right else root
+                            for n, root in self.components.items()}
+        local.components[node] = left
+        local.dirty = True
+        return local
 
     def refresh(self):
         """Keep original edges for projection. Route only between consecutive cuts."""
@@ -86,6 +105,8 @@ def build_graph(curves, tolerance=0.01, intersections=False):
                 buckets[next(_cells(node, node))].append(node)
             ends.append(node)
         a, b = ends
+        for point in curve.get("terminals", ()):
+            graph.terminals[_key(point)] = a if point[2] == curve["p0"][2] else b
         if a == b:
             continue
         key = (a, b, curve.get("id"))
@@ -192,8 +213,11 @@ def nearest_node_with_distance(graph, point):
     return (node, _distance(node, _key(point))) if node is not None else (None, None)
 
 
-def attachment_options(graph, point, tolerance, vertical):
+def attachment_options(graph, point, tolerance, vertical, by_edge=False):
     """Project in 3D. A separate vertical allowance permits drops to devices."""
+    terminal = graph.terminals.get(_key(point))
+    if terminal in graph.components and not by_edge:
+        return {graph.components[terminal]: (terminal, _distance(point, terminal))}
     # _key rounds coordinates to six decimals in feet.
     tolerance += 0.000002
     if vertical is not None:
@@ -211,7 +235,7 @@ def attachment_options(graph, point, tolerance, vertical):
         elif horizontal_distance(point, q) > tolerance or abs(point[2]-q[2]) > vertical:
             continue
         rank = (gap, q, edge["a"], edge["b"])
-        component = graph.components[edge["a"]]
+        component = edge["key"] if by_edge else graph.components[edge["a"]]
         if component not in best or rank < best[component][0]:
             best[component] = (rank, edge, t)
     options = {}
@@ -227,6 +251,15 @@ def attachment_options(graph, point, tolerance, vertical):
     # Never move an endpoint already on a route to bypass a real break.
     exact = {key: pair for key, pair in options.items() if pair[1] < 1e-6}
     return exact or options
+
+
+def shared_run(graph, start, end, tolerance, vertical):
+    """Recover two distinct projections on one run hidden by a closer branch."""
+    left = attachment_options(graph, start, tolerance, vertical, by_edge=True)
+    right = attachment_options(graph, end, tolerance, vertical, by_edge=True)
+    pairs = [(left[k], right[k]) for k in left if k in right
+             and _distance(left[k][0], right[k][0]) > 1e-5]
+    return min(pairs, key=lambda pair: (pair[0][1] + pair[1][1], pair)) if pairs else None
 
 
 def attach_point(graph, point, tolerance=5.0, vertical=None):

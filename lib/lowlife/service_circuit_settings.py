@@ -32,10 +32,16 @@ FIELDS = [
                 [("no", N_(u"Нет")), ("yes", N_(u"Да"))]),
     NumberField("horizontal", ROUTE, N_(u"Подвод в плане, м"), default=1.5, minimum=0),
     NumberField("vertical", ROUTE, N_(u"Подвод по высоте, м"), default=3, minimum=0),
+    ChoiceField("shared_drop", ROUTE, N_(u"Оценивать общий подвод по коннекторам"),
+                [("yes", N_(u"Да")), ("no", N_(u"Нет"))]),
     TextField("shaft_family", ROUTE, N_(u"Часть имени семейства шахты"), default=u"шахт"),
     TextField("shaft_types", ROUTE, N_(u"Части имён типов шахт через запятую"),
               default=u"СС,СБ,СПЗ"),
     NumberField("shaft_clearance", ROUTE, N_(u"Допуск по высоте у торцов шахты, м"), default=0.5, minimum=0),
+    NumberField("assigned_transition", ROUTE, N_(u"Совмещение концов одной цепи между уровнями, м (0 — отключить)"),
+                default=0.15, minimum=0),
+    NumberField("junction", ROUTE, N_(u"Допуск оценочного стыка трасс, м (0 — отключить)"),
+                default=0.15, minimum=0),
     NumberField("shaft_margin", ROUTE, N_(u"Допуск до шахты, м"), default=0.15, minimum=0)]
 FIELDS.extend(TextField(PARAMS[key], WRITE, label) for key, label in OUTPUTS)
 SETTINGS = TextSettings("LowLifeServiceCircuits_settings.json", TITLE, TITLE, TITLE, FIELDS,

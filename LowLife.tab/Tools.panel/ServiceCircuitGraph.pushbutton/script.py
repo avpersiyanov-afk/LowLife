@@ -12,15 +12,18 @@ if EXEC_PARAMS.config_mode:
     SETTINGS.get_settings_interactive()
     script.exit()
 try:
-    graph = build_document_graph(revit.doc)
+    points = {}
+    circuits = collect_electrical_circuits(revit.doc, points)
+    graph = build_document_graph(revit.doc, circuits=circuits, points=points)
     networks = [("physical", graph)] + sorted(graph.networks.items())
-    circuits = collect_electrical_circuits(revit.doc)
     summary = tr(u"Цепей {} · шахт {} · с переходами {}", u"Circuits {} · shafts {} · with links {}").format(
         len(circuits), len(graph.shafts), len(graph.used_shafts))
     output = script.get_output()
     output.print_md(u"### " + summary)
+    output.print_md(tr(u"Показан общий граф. Оценочные стыки и подводы отдельных цепей проверяются при расчёте.",
+                       u"Shared graph only. Estimated junctions and drops are checked per circuit during calculation."))
     output.print_table(table_data=[[key, len(g.nodes), len(g.edges), len(set(g.components.values())),
-                                    sum(e["install"] == "shaft" for e in g.edges.values())]
+                                    sum(e["install"] in ("shaft", "shaft_clearance") for e in g.edges.values())]
                                    for key, g in networks],
                        columns=[tr(u"Сеть", u"Network"), tr(u"Вершины", u"Nodes"), tr(u"Рёбра", u"Edges"),
                                 tr(u"Компоненты", u"Components"), tr(u"Участки стояков", u"Riser edges")])

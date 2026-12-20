@@ -41,6 +41,16 @@ try:
                        u"Lengths in metres. Leads count as pipe. Horizontal and vertical limits are {} and {} m. "
                        u"Unresolved routes are skipped on write. Shift+click opens settings.").format(
                            options["horizontal"], options["vertical"]))
+    if any(row.get("junction") for row in results):
+        output.print_md(tr(u"**J перед парой ID** обозначает оценочный стык. Проверьте координаты перед записью. "
+                           u"Чтобы исключить такие стыки, задайте допуск 0 через Shift+клик.",
+                           u"**J before two IDs** marks an estimated junction. Check its coordinates before writing. "
+                           u"Set the junction tolerance to 0 via Shift+click to exclude these estimates."))
+    if any(row.get("shared_drop") for row in results):
+        output.print_md(tr(u"**D перед ID** обозначает расчётное ребро подвода к оборудованию. "
+                           u"Оценки включены в запись. Перед записью проверьте их или отключите через Shift+клик.",
+                           u"**D before an ID** denotes an estimated equipment drop edge. "
+                           u"Estimates are included in writes. Check them first or disable them with Shift+click."))
     output.print_table(table_data=rows, columns=columns)
     preview = tr(u"Оставить только отчёт", u"Report only")
     mark = tr(u"Обновить марки на плане", u"Update plan notes")
