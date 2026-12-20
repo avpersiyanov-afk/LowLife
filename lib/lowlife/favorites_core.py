@@ -63,6 +63,8 @@ def _clean_ref(raw):
         return None
     panel = _text(raw.get(u"panel"))
     path = [_text(p) for p in (raw.get(u"path") or []) if _text(p)]
+    if panel == u"ToolsFamilies" and path == [u"UpdateFamiliesFromCatalog"]:
+        path = [u"LoadFamiliesFromCatalog"]
     if not panel or not path or _excluded(panel, path):
         return None
     return {u"panel": panel, u"path": path}

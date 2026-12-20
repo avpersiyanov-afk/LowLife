@@ -75,8 +75,7 @@ def save_registry(doc, data):
     write(element, value)
 
 
-def model_id(doc):
-    return doc.ProjectInformation.UniqueId
+model_id = core.model_id
 
 
 def set_parameter(element, name, value):

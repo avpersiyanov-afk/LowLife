@@ -7,6 +7,8 @@
 `panel_ports` группирует цепи данных по панели с выделением резерва.
 `cabinet_choices` дополняет реальные типы условными габаритами из JSON.
 `access_rows` отдельно рассчитывает число патч-панелей и коммутаторов, сохраняя организаторы.
+`select_sample` отбирает фасады с патч-панелями, `read_sample` читает типы и координаты одного шкафа.
+`infer_rows` преобразует позиции в U в постоянные ряды и изменяемую секцию доступа.
 `catalog` ищет загруженные типы, `layout` рассчитывает ряды от верха и низа по юнитам,
 `plan` проверяет габариты, `build` создаёт чертёжный вид и размещает семейства и марки в транзакции вызывающего кода.
 `manage_profiles` управляет вариантами и JSON, `run` отвечает за диалоги и транзакцию. См. [инструкцию](../docs/scs-rack.md).
@@ -2436,6 +2438,25 @@ Revit, на первом `Idling`, один раз за сеанс (флаг в 
 
 Кнопка «Проверка документации» (`Tools.panel/DocumentationCheck`).
 
+- Схемы читаются один раз на чертёжный вид, индекс устройств общий для запуска.
+  SCH-101 ищет оборудование без совместимого узла. SCH-103 сравнивает количество устройств
+  и узлов по ключу сопоставления до фильтрации типов семейств.
+- В результатах поиск принимает несколько слов в любом порядке. В HTML динамика
+  фильтруется отдельно, доступны сброс и переход к ограничениям запуска.
+  Поиск и фильтры влияют на показ, экспорт сохраняет все результаты.
+- `documentation_report.result_cards` даёт окну, HTML и Excel одинаковые уровни
+  важности и действия. «Ошибка» выделяет прямые расхождения, «Проверить» требует
+  оценки проектировщика, «Недостаточно данных» указывает на пробелы в исходных данных.
+  Статус запуска критерия и динамика замечания от важности не зависят.
+- `documentation_report.grouped_indices` выбирает первую видимую строку по важности
+  после фильтрации. Номер группы относится к текущему запуску. Устройства без
+  комплекта объединяются в пределах одного вида, комплекта листа и семейства.
+  При раскрытии доступны отдельные ID. Excel всегда содержит полный список.
+- `documentation_history.check_scopes` учитывает только подтверждённые пары справочника
+  для схем. Пропущенные и неполные проверки не закрывают старые замечания.
+  При изменении критерия SCH-103 исчезнувшие записи прошлого формата помечаются
+  как непроверенные до сопоставимого запуска.
+
 - `documentation_check_settings.project_settings` ищет в папке настроек pyRevit сначала
   `LowLifeDocumentationCheck_<имя модели>.json`, затем профиль по начальному номеру проекта,
   затем общие настройки. Путь виден при запуске. Shift+клик редактирует выбранный профиль.
@@ -3340,9 +3361,12 @@ ID категории приводится к Python `int` перед сериа
 горизонтальным лотком активной модели. Для прямых сетей `route_crossing`
 обрезает ось по габариту сечений через `tray_tags_core.clip_segment`.
 Горизонтальные участки обходятся по высоте, стояки в плане.
-`plan_bypass` резервирует место для отводов с помощью
-`tray_connection_core.offset_run`. Расчётный зазор составляет 50 мм.
-Если места мало, угол или сторону можно поменять при повторном запуске.
+`automatic_routes` пробует углы 45°, 60°, 30° и 15° по порядку. Для каждого
+угла сохраняет до четырёх вариантов с наименьшей суммой смещений, выбирая
+сторону для каждой группы отдельно. Расчётный зазор составляет 50 мм.
+Общий расчёт с `plan_bypass` резервирует место через `tray_connection_core.offset_run`.
+`_build_first_valid` проводит каждую попытку в отдельной транзакции.
+После отката пробует следующий вариант, после первого успеха выделяет сегменты.
 `_replace_route` сохраняет первый участок, восстанавливает подключение
 последнего и проверяет сегменты и отводы через `documentation_registry._clashes`
 до фиксации транзакции. Проверка охватывает выбранные категории связей
@@ -3550,13 +3574,19 @@ FIREBOX — одно свободное пространство с `firebox_wid
 После выхода из команды отключает события/updater и удаляет образец.
 Руководство: [docs/fire-enclosures.md](../docs/fire-enclosures.md).
 
-### Opening tasks (VIS → KR)
+### Opening tasks (VIS → KR / AR)
 
 `opening_tasks_core.py` — versioned issue/withdrawal snapshots, comparison, merge geometry.
 `opening_tasks_mep.py` — trays/ducts/pipes/conduits envelope adapter for `tray_boxes` geometry.
 `opening_tasks_storage.py` — JSON parameter writes and model DataStorage/Extensible Storage.
 `opening_tasks_revit.py` — draft placement, publication, native KR openings and VIS confirmations.
-`opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and two ribbon commands.
+`opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and three role windows.
+`opening_tasks_core.model_id` identifies shared models by central GUID and reuses
+`engineering_revit.profile_token` for saved standalone models.
+`opening_tasks_review.record_review` records agreement or a neutral comment.
+`events` and `timeline` join issue, decision, confirmation and comment history by source and GUID.
+`opening_tasks_revit.project_review` reads each loaded document once for
+`opening_tasks_summary`, the read-only lead engineer report.
 See [workflow](../docs/opening-tasks.md).
 
 ### opening_tasks_journal.py
@@ -4106,3 +4136,9 @@ xyz_mm, clean_view_name и unique_name. Рамки — линии детализ
 engineering_checks.eligible и current_requirement отбирают утверждённые версии проверок и действующие основания. Для параметров используется documentation_check_core.parameter_rule. Catalog.components раскрывает вложенные составы, Catalog.cable выбирает правило для конкретного подключения. profile_settings читает настройки из закреплённого профиля без перезаписи JSON инструмента. Профили подключений хранятся отдельно по документам.
 
 `engineering_revit.transfer_batch` готовит изменения выбранных узлов. `apply_batch` повторно проверяет их и читает результат внутри транзакции вызывающей команды. При исключении обязателен откат.
+
+## family_catalog.py / family_library.py / family_manager.py
+
+- `family_catalog.build_matches` сопоставляет по пути метки и точному имени. `apply_loads` и `apply_updates` работают с семействами и метками Revit.
+- `family_library.snapshot`, `preview`, `compare` читают индекс, встроенное изображение и отличия RFA/TXT.
+- `family_manager.run` открывает общее окно, `execute` обрабатывает очередь с отдельной группой транзакций на семейство.

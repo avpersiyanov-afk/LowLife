@@ -288,7 +288,6 @@ THEMES = {
         (u"ToolsSchedules", u"ModelToJson"),
         (u"ToolsSchedules", u"JsonToModel"),
         (u"ToolsFamilies", u"LoadFamiliesFromCatalog"),
-        (u"ToolsFamilies", u"UpdateFamiliesFromCatalog"),
         (u"LOI", u"FillLOI"),
         (u"LOI", u"CheckLOI"),
         (u"LOI", u"FillFloor"),

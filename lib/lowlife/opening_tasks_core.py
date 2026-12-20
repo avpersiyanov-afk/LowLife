@@ -9,6 +9,19 @@ from lowlife.i18n import tr
 VERSION = 1
 
 
+def model_id(doc):
+    """ProjectInformation is copied by templates. A central GUID survives local copies."""
+    central = getattr(doc, 'WorksharingCentralGUID', None) if getattr(doc, 'IsWorkshared', False) else None
+    if central and str(central) != '00000000-0000-0000-0000-000000000000':
+        return 'central-' + str(central).lower()
+    if getattr(doc, 'PathName', None):
+        from lowlife.engineering_revit import profile_token
+        token = profile_token(doc)
+        if token:
+            return 'file-' + token
+    return doc.ProjectInformation.UniqueId
+
+
 def guid():
     return str(uuid.uuid4())
 

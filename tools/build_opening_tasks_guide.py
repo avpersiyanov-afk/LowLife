@@ -25,6 +25,8 @@ FONT_DIR = Path('/usr/share/fonts/truetype/dejavu')
 FONT = FONT_DIR / 'DejaVuSans.ttf'
 BOLD = FONT_DIR / 'DejaVuSans-Bold.ttf'
 COMMON = {'remark_show': 'Показать группу', 'refresh': 'Обновить обмен', 'journal_open': 'Открыть таблицу',
+          'project_code': 'Шифр объекта', 'journal_status': 'Состояние отправки',
+          'comment': 'Добавить комментарий', 'summary': 'Сводка РГ и ГИП',
           'settings': 'Настройки', 'parts_refresh': 'Обновить номера корпусов',
           'journal_setup': 'Подключение таблицы', 'highlight': 'Подсветить на виде'}
 
@@ -67,15 +69,19 @@ def diagram(role, tab_index, filename):
     badge(1,155)
     x,y=104,204
     for key in groups[tab_index][1]:
-        if key=='change_part':
-            continue  # available from the table context menu
+        if key in ('change_part','refresh','comment','summary'):
+            continue
         width=int(d.textlength(labels[key],font=font(17)))+34
         if x+width>1405:x,y=104,y+39
         x+=control(x,y,labels[key])
     badge(2,206)
     y=max(294,y+48)
     text(96,y,'Объект: УЧЕБНЫЙ-01',17)
-    control(360,y-4,'НЧ-1',True)
+    if role=='VIS':
+        control(360,y-4,'НЧ-1',True)
+    x=510
+    for action in ('refresh','comment','summary'):
+        x+=control(x,y-4,labels[action])
     badge(3,y-5)
     text(96,y+38,'Обмен: сохранить модель → обновить связь смежника в Revit → «Обновить обмен».',16,'#526578')
     rect((96,y+71,1408,y+103),'white')

@@ -12,7 +12,6 @@ from System.Collections.Generic import List
 from System.Windows import Visibility
 from System.Windows.Controls import DataGridRow
 from Autodesk.Revit.UI import ExternalEvent, ExternalEventRequest
-from lowlife.documentation_check_core import CAB_IDS
 from lowlife import documentation_history as history
 from lowlife import documentation_report as report_data
 from lowlife.documentation_navigation import NavigationHandler
@@ -27,7 +26,7 @@ from lowlife.link_views import safe_name
 
 
 _XAML = os.path.join(os.path.dirname(__file__), "xaml", "documentation_check_results.xaml")
-_FINDING_COLUMNS = report_data.Row._fields + ("Change", "Cause", "RowIndex")
+_FINDING_COLUMNS = report_data.Row._fields + ("Severity", "Change", "Cause", "RowIndex")
 _WINDOW = None
 _MATCH_COLUMNS = ("Kit", "Value", "Sheet", "View", "NodeId", "DeviceIds")
 
@@ -53,20 +52,22 @@ class _ResultsWindow(forms.WPFWindow):
                            for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance))
             sheet_scope = sorted((r.kit, r.sheet.UniqueId, sorted(inventory.get(r.sheet.UniqueId, ())))
                                  for r in active)
-            config = history.digest([settings, rules, links])
-            scopes = {}
-            for c in checks:
-                if c.key not in status and (active or c.key in (registry.MODEL_CHECKS | CAB_IDS)):
-                    scope = [config, [] if c.key in (registry.MODEL_CHECKS | CAB_IDS) else sheet_scope,
-                             register if c.key == "register" else None]
-                    if settings.get("designation_param") and (
-                            c.key in ("schematic", "GEN-109", "SCH-101", "SCH-103") or c.key in registry.SCHEMES):
-                        scope.append("match-by-designation")
-                    scopes[c.key] = history.digest(scope)
+            scopes = history.check_scopes([c.key for c in checks], status, settings, rules, links,
+                                          sheet_scope, register)
             self._changes, self._causes = history.track(doc, self._rows, self._locations, self._items, scopes)
         except Exception as exc:
+            self._causes = history.primary_groups(self._rows, self._locations, self._items)
             self.feedback.Text = tr(u"История недоступна · {}", u"History unavailable · {}").format(exc)
         self._ready = False
+        self._cards = report_data.result_cards(self._rows, self._items)
+        self._expanded = set()
+        self._sizes = {}
+        self.severityFilter.ItemsSource = List[String]([tr(u"Все уровни важности", u"All priorities")] +
+                                                     list(report_data.importance_levels()))
+        self.severityFilter.SelectedIndex = 0
+        self.severityFilter.SelectionChanged += self._refresh
+        self.toggleCause.Click += self._toggle_cause
+        self.goView.Click += lambda s, e: self._request("view")
         self._topics = registry.grouped(checks)
         self._status = status
         self._matches = bool(matches)
@@ -105,6 +106,7 @@ class _ResultsWindow(forms.WPFWindow):
         self.openReport.Click += lambda s, e: self._request("report")
         self.saveHtml.Click += lambda s, e: self._request("html")
         self.saveReport.Click += self._save
+        self.searchText.TextChanged += self._refresh
         self.resetFilters.Click += self._reset
         self.closeResults.Click += lambda s, e: self.Close()
         self.Closed += self._closed
@@ -125,6 +127,9 @@ class _ResultsWindow(forms.WPFWindow):
         for control, _ in self._controls:
             control.SelectedIndex = 0
         self.topics.SelectedIndex = 0
+        self._expanded.clear()
+        self.severityFilter.SelectedIndex = 0
+        self.searchText.Clear()
         self.groups.SelectedIndex = -1
         self._ready = True
         self._refresh()
@@ -137,7 +142,9 @@ class _ResultsWindow(forms.WPFWindow):
         self._checks = self._topics[self.topics.SelectedItem]
         keys = {check.key for check in self._checks}
         filters = {field: control.SelectedItem for control, field in self._controls if control.SelectedIndex > 0}
-        self._indices = [i for i in report_data.filtered_indices(self._rows, **filters) if self._rows[i].key in keys]
+        self._indices = [i for i in report_data.filtered_indices(self._rows, query=self.searchText.Text, **filters) if self._rows[i].key in keys]
+        if self.severityFilter.SelectedIndex > 0:
+            self._indices = [i for i in self._indices if self._cards[i]["rank"] == self.severityFilter.SelectedIndex-1]
         counts = Counter(self._rows[i].key for i in self._indices)
         labels = [tr(u"Все критерии · {}", u"All criteria · {}").format(len(self._indices))]
         labels.extend(u"{} · {}{}".format(check.title, counts[check.key],
@@ -158,13 +165,19 @@ class _ResultsWindow(forms.WPFWindow):
         check = self._selected_check()
         key = check.key if check else None
         indices = [i for i in self._indices if key is None or self._rows[i].key == key]
-        if self._causes:
-            indices.sort(key=lambda i: (self._causes[i], i+1 != self._causes[i]))
+        groups = report_data.grouped_indices(indices, self._causes, self._cards)
+        self._sizes = {self._causes[g[0]]: len(g) for g in groups}
+        visible = [i for g in groups for i in (g if self._causes[g[0]] in self._expanded else g[:1])]
         ui_theme.set_rows(self.findings, _FINDING_COLUMNS,
-                  (tuple(self._rows[i]) + (self._changes[i][0] if self._changes else u"",
-                                          u"#{}".format(self._causes[i]) if self._causes else u"", u"{}".format(i)) for i in indices))
-        self.shown.Text = tr(u"Показано {} из {} · Двойной щелчок открывает объект",
-                             u"Showing {} of {} · Double-click to locate an object").format(len(indices), len(self._rows))
+                          (tuple(self._rows[i]) + (self._cards[i]["severity"],
+                           self._changes[i][0] if self._changes else u"",
+                           u"#{} × {}".format(self._causes[i], self._sizes[self._causes[i]]),
+                           u"{}".format(i)) for i in visible))
+        self.shown.Text = tr(u"Групп {} · замечаний {} из {} · двойной щелчок открывает объект",
+                             u"Groups {} · findings {} of {} · double-click to locate").format(
+                                 len(groups), len(indices), len(self._rows))
+        if visible:
+            self.findings.SelectedIndex = 0
         message = self._status.get(key, u"")
         if not check:
             limited = [item.key for item in self._checks if item.key in self._status]
@@ -175,7 +188,7 @@ class _ResultsWindow(forms.WPFWindow):
         self.status.Visibility = Visibility.Visible if message else Visibility.Collapsed
         self.emptyFindings.Visibility = Visibility.Collapsed if indices or message else Visibility.Visible
         self.emptyFindings.Text = (tr(u"Нет замечаний по фильтру", u"No findings match the filters")
-                                   if any(c.SelectedIndex > 0 for c, _ in self._controls) else tr(u"Замечаний нет"))
+                                   if self.severityFilter.SelectedIndex > 0 or self.searchText.Text.strip() or any(c.SelectedIndex > 0 for c, _ in self._controls) else tr(u"Замечаний нет"))
         self.tabs.SelectedIndex = 0
         schematic = key == "schematic"
         self.matchTab.Visibility = Visibility.Visible if schematic and self._matches else Visibility.Collapsed
@@ -186,6 +199,16 @@ class _ResultsWindow(forms.WPFWindow):
                                            self._node_count, self.matches.Items.Count)
         self._update_actions()
 
+    def _toggle_cause(self, *args):
+        cause = self._causes[int(self.findings.SelectedItem["RowIndex"])]
+        self._expanded.symmetric_difference_update([cause])
+        self._on_group_changed()
+        for row in self.findings.Items:
+            if self._causes[int(row["RowIndex"])] == cause:
+                self.findings.SelectedItem = row
+                self.findings.ScrollIntoView(row)
+                break
+
     def _location(self):
         row = self.findings.SelectedItem
         if row is not None and self.tabs.SelectedIndex == 0:
@@ -193,6 +216,17 @@ class _ResultsWindow(forms.WPFWindow):
 
     def _update_actions(self, *args):
         loc = self._location()
+        self.goView.IsEnabled = bool(loc and loc.view)
+        self.toggleCause.IsEnabled = False
+        self.cardText.Text = u""
+        if loc:
+            i = int(self.findings.SelectedItem["RowIndex"])
+            cause = self._causes[i]
+            self.toggleCause.IsEnabled = self._sizes.get(cause, 0) > 1
+            self.toggleCause.Content = (tr(u"Свернуть группу", u"Collapse group") if cause in self._expanded
+                                        else tr(u"Раскрыть группу", u"Expand group"))
+            self.cardScroll.ScrollToTop()
+            self.cardText.Text = report_data.card_text(self._rows[i], self._cards[i])
         self.goElement.IsEnabled = bool(loc and (loc.target or loc.sheet or loc.view))
         self.goSheet.IsEnabled = bool(loc and loc.sheet)
         self.go3D.IsEnabled = bool(loc and loc.can_3d)
@@ -229,7 +263,7 @@ class _ResultsWindow(forms.WPFWindow):
             path = save_xlsx_path(tr(u"Замечания по документации",
                                      u"Documentation findings"))
             if path:
-                tables = report_data.tables(self.model, self._sheet_count, self._all, self._rows, self._status)
+                tables = report_data.tables(self.model, self._sheet_count, self._all, self._rows, self._status, self._cards, self._causes)
                 if self._changes:
                     tables.append(history.history_table(self._changes))
                 write_workbook(path, tables)

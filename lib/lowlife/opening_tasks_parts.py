@@ -35,7 +35,10 @@ def select(project,role,model,value):
 
 
 def require_choice(project,value):
-    if not value or value not in catalog(project):
+    choices=catalog(project)
+    if not choices and not value:
+        return ''  # RVT-only exchange, no project building catalog
+    if not value or value not in choices:
         raise ValueError(tr(u'Выберите номер корпуса из Google-справочника. Заполните лист «Части объектов» и обновите список.',
                             u'Select a building number from the Google catalog. Fill the Object parts sheet and refresh the list.'))
     return value

@@ -20,11 +20,14 @@ def evaluate(task, receipt=None, available=True, exists=True, matches=True):
             return 'modified'
     if not current:
         return 'outdated'
+    if receipt.get('status')=='agreed':
+        return 'agreed'
     return 'accepted' if receipt.get('status')=='accepted' else 'rejected' if receipt.get('status')=='rejected' else 'pending'
 
 
 def describe(state):
     labels={
+        'agreed':(tr(u'Согласовано, проём не создан',u'Agreed, opening pending'),tr(u'Получателю: принять задание и создать проём',u'Recipient: accept the task and create the opening')),
         'unavailable':(tr(u'Модель получателя недоступна',u'Recipient model unavailable'),tr(u'Загрузить связь нужной модели',u'Load the recipient model link')),
         'pending':(tr(u'Ожидает рассмотрения',u'Awaiting review'),tr(u'Получателю: обновить связь ВИС и рассмотреть',u'Recipient: reload VIS link and review')),
         'accepted':(tr(u'Принята актуальная ревизия',u'Current revision accepted'),tr(u'ВИС: проверить результат и подтвердить',u'VIS: review and confirm the result')),

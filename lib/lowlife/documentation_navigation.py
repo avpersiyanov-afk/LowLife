@@ -36,6 +36,9 @@ def resolve_item(doc, location):
 
 def navigate(uidoc, action, location):
     doc = uidoc.Document
+    if action == "view":
+        uidoc.ActiveView = resolve(doc, location.view)
+        return
     if action == "sheet":
         uidoc.ActiveView = resolve(doc, location.sheet)
         return

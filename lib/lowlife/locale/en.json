@@ -1,4 +1,8 @@
 {
+ "Раскрыть группу": "Expand group",
+ "Важность": "Priority",
+ "Открыть вид": "Open view",
+ "Поиск по ID, адресу, листу и тексту": "Search by ID, address, sheet or text",
  "Сопоставления": "Family mappings",
  "Семейства схемы и модели": "Diagram and model families",
  "Сформировать из модели": "Generate from model",
@@ -4051,6 +4055,7 @@
   "Семейства ССМГН в помещениях СУ МГН": "Accessible WC rooms with ССМГН families",
   "Совпадения": "Matches",
   "Согласованность документации": "Document consistency",
+  "Согласовать": "Agree",
   "Таблица зон оповещения на схеме": "Notification zone schedule on the diagram",
   "Токи ИВЭПР и приборов при 12/24 В, потери, резерв и 60 минут светового оповещения": "Supply and device currents at 12/24 V, losses, reserve and 60 min for visual alarms",
   "Узел схемы": "Schematic node",
@@ -4184,5 +4189,15 @@
   "Укажите целую позицию от 1.": "Enter a whole slot number starting at 1.",
   "Щит · {} [ID {}]": "Panel · {} [ID {}]",
   "↑ Выше": "↑ Move up",
-  "↓ Ниже": "↓ Move down"
+  "↓ Ниже": "↓ Move down",
+ "В проекте": "In project",
+ "Выбрать типоразмеры": "Choose types",
+ "Заменять значения параметров типов": "Overwrite type parameter values",
+ "Каталог": "Catalog",
+ "Менеджер семейств": "Family manager",
+ "Нет миниатюры": "No preview",
+ "Обновления": "Updates",
+ "Папка…": "Folder…",
+ "Переименовать по файлу": "Rename to match file",
+ "★ Избранное": "★ Favorites"
 }
