@@ -4109,3 +4109,9 @@ xyz_mm, clean_view_name и unique_name. Рамки — линии детализ
 engineering_checks.eligible и current_requirement отбирают утверждённые версии проверок и действующие основания. Для параметров используется documentation_check_core.parameter_rule. Catalog.components раскрывает вложенные составы, Catalog.cable выбирает правило для конкретного подключения. profile_settings читает настройки из закреплённого профиля без перезаписи JSON инструмента. Профили подключений хранятся отдельно по документам.
 
 `engineering_revit.transfer_batch` готовит изменения выбранных узлов. `apply_batch` повторно проверяет их и читает результат внутри транзакции вызывающей команды. При исключении обязателен откат.
+
+## family_catalog.py / family_library.py / family_manager.py
+
+- `family_catalog.build_matches` сопоставляет по пути метки и точному имени. `apply_loads` и `apply_updates` работают с семействами и метками Revit.
+- `family_library.snapshot`, `preview`, `compare` читают индекс, встроенное изображение и отличия RFA/TXT.
+- `family_manager.run` открывает общее окно, `execute` обрабатывает очередь с отдельной группой транзакций на семейство.

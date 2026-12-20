@@ -1,50 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-Обновление загружаемых семейств выбранной категории из папки-каталога
-.rfa: подбор файла по похожему имени + перезагрузка семейства с заменой
-значений параметров (overwrite parameter values).
-
-Что делает кнопка «Обновить семейства» (Tools.panel):
-1. запоминает путь к корневой папке каталога в
-   %APPDATA%\\pyRevit\\LowLifeFamilyCatalog_settings.json (тот же подход,
-   что у scs_settings.py — простой JSON, а не pyrevit.script.get_config());
-2. рекурсивно собирает все .rfa из каталога (подпапки тоже), пропуская
-   резервные копии Revit вида «Имя.0001.rfa» и папки с «архив» в имени
-   (EXCLUDED_DIR_KEYWORDS);
-3. по выбранной пользователем категории берёт загруженные в проект
-   семейства и для каждого ищет в каталоге файл с самым похожим именем
-   (коэффициент Сёренсена—Дайса по буквенным биграммам нормализованных
-   имён — без внешних зависимостей);
-4. показывает таблицу «семейство → файл каталога (N%)» с галочками, где
-   можно вручную сменить файл;
-5. для отмеченных строк копирует .rfa во временный файл, ПЕРЕИМЕНОВАННЫЙ
-   в имя семейства модели (Revit сопоставляет семейство при загрузке по
-   имени файла), и вызывает Document.LoadFamily с IFamilyLoadOptions,
-   возвращающим overwriteParameterValues = True — так значения параметров
-   типов берутся из файла каталога;
-6. если в окне включён флажок «переименовывать» и имя файла каталога
-   отличается от имени семейства модели — после загрузки семейство модели
-   переименовывается в имя файла каталога (rename_family, в транзакции).
-   Это и есть сценарий «в каталоге семейство переименовали»: LoadFamily
-   при совпадающем содержимом вернёт False (status="unchanged", НЕ ошибка),
-   а нужное изменение — само переименование.
-
-Document.LoadFamily управляет собственной транзакцией и не должен
-вызываться внутри открытой транзакции, поэтому кнопка не оборачивает
-цикл загрузки в revit.Transaction — каждая перезагрузка семейства
-является отдельным шагом отмены.
-
-После успешной загрузки в сам элемент Family пишется скрытая метка
-(ExtensibleStorage, схема SCHEMA_GUID) с датой изменения файла .rfa в
-каталоге. Кнопка «Актуальность семейств» потом сравнивает эту метку с
-текущей датой файла и показывает, какие семейства устарели. Запись метки
-идёт SetEntity — это уже требует открытой транзакции, поэтому пометка
-выполняется отдельным проходом ПОСЛЕ всех LoadFamily, внутри
-revit.Transaction (см. write_stamp).
-"""
-
-from lowlife.element_ids import id_value
-from lowlife import ui_theme
+"""Family catalog, Revit load operations and source stamps."""
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -57,6 +12,7 @@ except NameError:  # Python 3
 
 
 import os
+from lowlife.element_ids import id_value
 from lowlife.i18n import N_, tr
 import io
 import shutil
@@ -72,29 +28,19 @@ clr.AddReference('WindowsBase')
 
 from Autodesk.Revit.DB import (
     FilteredElementCollector, Family, Element, ElementId,
-    IFamilyLoadOptions, FamilySource, Transaction, StorageType
+    IFamilyLoadOptions, FamilySource, Transaction, StorageType, TransactionStatus
 )
 from Autodesk.Revit.DB.ExtensibleStorage import (
     Schema, SchemaBuilder, AccessLevel, Entity
 )
 
-from System import Guid, String
+from System import Guid, String, AppDomain
 from System.Collections.Generic import List
 
 from lowlife.dialogs import Forms
 forms = Forms()
-from lowlife import select_list
-
-from System.Windows import (
-    Window, WindowStartupLocation, Thickness,
-    FontWeights, HorizontalAlignment, VerticalAlignment, TextWrapping
-)
 from System.Windows.Controls import (
-    StackPanel, TextBlock, Button, CheckBox, Orientation, DockPanel, Dock,
-    ScrollViewer, ScrollBarVisibility,
-    DataGrid, DataGridCheckBoxColumn, DataGridTextColumn,
-    DataGridLength, DataGridLengthUnitType,
-    DataGridHeadersVisibility, DataGridGridLinesVisibility, DataGridSelectionMode
+    DataGridCheckBoxColumn, DataGridTextColumn, DataGridLength, DataGridLengthUnitType
 )
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 from System.Windows.Media import Brushes
@@ -105,14 +51,6 @@ from lowlife import settings_core
 
 SETTINGS_FILE_NAME = "LowLifeFamilyCatalog_settings.json"
 CATALOG_ROOT_KEY = "catalog_root"
-
-# Порог, при котором строка предпросмотра включается галочкой сразу.
-AUTO_CHECK_SCORE = 0.72
-
-# Ниже этой похожести имя-в-каталоге считается «не тем файлом»: подсказка
-# в таблице остаётся, но статус актуальности = «нет в каталоге» (иначе
-# дату метки сравнивали бы со случайным непохожим файлом).
-MATCH_FLOOR = 0.45
 
 # Недопустимые в имени файла символы (заменяем на "_" во временном .rfa).
 _BAD_FILENAME_CHARS = u'\\/:*?"<>|'
@@ -125,26 +63,19 @@ SCHEMA_VENDOR = "LOWLIFE"
 
 _F_MTIME_EPOCH = "catalog_mtime_epoch"   # строка float-секунд (для сравнения)
 _F_MTIME_ISO = "catalog_mtime_iso"       # "ГГГГ-ММ-ДД ЧЧ:ММ" (для человека)
-_F_CATALOG_FILE = "catalog_file"         # относительный путь файла каталога
+_F_CATALOG_FILE = "catalog_file"         # полный путь (в старых метках — относительный)
 _F_UPDATED_AT = "updated_at_iso"         # когда кнопка проставила метку
 
 # Насколько новее должен быть файл каталога, чтобы считать семейство
 # устаревшим (сек) — запас против расхождения часов/округления mtime.
-STALE_TOLERANCE_SEC = 90
+STALE_TOLERANCE_SEC = 0.001
 
 # Статусы актуальности (assess_families / MatchRow.status).
+STATUS_REVIEW = u"Проверить источник"
 STATUS_STALE = N_(u"устарело")
 STATUS_NO_STAMP = N_(u"нет метки")
 STATUS_CURRENT = N_(u"актуально")
 STATUS_NO_CATALOG = N_(u"нет в каталоге")
-
-# Сигнал «вернуться на предыдущий шаг» из окна выбора типоразмеров.
-BACK = u"__back__"
-
-
-# --------------------------------------------------------------------------
-# Хранение пути к каталогу
-# --------------------------------------------------------------------------
 
 _STORE = settings_core.JsonStore(SETTINGS_FILE_NAME, u"каталога семейств")
 _settings_file_path = _STORE.path
@@ -208,6 +139,8 @@ def stamp_loaded_family(doc, family, family_path):
     датой этого файла. Своя транзакция, всё под try. Возвращает True,
     если пометил.
     """
+    if AppDomain.CurrentDomain.GetData("LowLife.FamilyManager.Active"):
+        return False
     if family is None or not family_path:
         return False
     root = load_catalog_root()
@@ -218,7 +151,7 @@ def stamp_loaded_family(doc, family, family_path):
         rootn = os.path.normcase(os.path.abspath(root))
         if not (full == rootn or full.startswith(rootn + os.sep)):
             return False
-        rel = os.path.relpath(family_path, root)
+        rel = os.path.abspath(family_path)
     except:
         return False
 
@@ -230,11 +163,12 @@ def stamp_loaded_family(doc, family, family_path):
     t = Transaction(doc, u"Метка даты каталога (авто)")
     try:
         t.Start()
-        write_stamp(family, epoch, iso, rel)
+        if not write_stamp(family, epoch, iso, rel):
+            t.RollBack()
+            return False
         if pname:
             write_stamp_param(doc, family, iso, pname)
-        t.Commit()
-        return True
+        return t.Commit() == TransactionStatus.Committed
     except:
         try:
             if t.HasStarted() and not t.HasEnded():
@@ -389,12 +323,27 @@ def _is_backup_rfa(filename):
     return len(tail) == 4 and tail.isdigit()
 
 
+def _epoch(ticks):
+    return (int(ticks) - 621355968000000000) / 10000000.0
+
+
 def file_mtime(path):
-    """(epoch_float, "ГГГГ-ММ-ДД ЧЧ:ММ") для файла либо (None, None)."""
+    """Use the same UTC precision as the bulk directory listing."""
+    from System.IO import FileInfo
     try:
-        epoch = os.path.getmtime(path)
-    except:
-        return (None, None)
+        info = FileInfo(path)
+        if not info.Exists:
+            return None, None
+        ticks = info.LastWriteTimeUtc.Ticks
+        txt = FileInfo(os.path.splitext(path)[0] + u".txt")
+        if txt.Exists:
+            ticks = max(ticks, txt.LastWriteTimeUtc.Ticks)
+        return _file_date(_epoch(ticks))
+    except Exception:
+        return None, None
+
+
+def _file_date(epoch):
     try:
         iso = datetime.datetime.fromtimestamp(epoch).strftime("%Y-%m-%d %H:%M")
     except:
@@ -405,14 +354,14 @@ def file_mtime(path):
 class CatalogEntry(object):
     """Файл семейства из каталога."""
 
-    def __init__(self, path, root):
+    def __init__(self, path, root, cached=None):
         self.path = path
         self.name = os.path.splitext(os.path.basename(path))[0]
         try:
             self.rel = os.path.relpath(path, root)
         except:
             self.rel = os.path.basename(path)
-        self.mtime, self.mtime_iso = file_mtime(path)
+        self.mtime, self.mtime_iso = cached or file_mtime(path)
 
     def __str__(self):
         return self.rel
@@ -425,21 +374,28 @@ def scan_catalog(root):
     целиком. Список CatalogEntry.
     """
     entries = []
-    seen = set()
-
-    for dirpath, dirnames, filenames in os.walk(root):
-        # правим dirnames на месте — os.walk не зайдёт в отброшенные папки
-        dirnames[:] = [d for d in dirnames if not _is_excluded_dir(d)]
-
-        for fn in filenames:
-            if not fn.lower().endswith(".rfa") or _is_backup_rfa(fn):
+    # Directory listings include timestamps on Windows. Do not send a
+    # separate network request for every RFA and companion TXT.
+    from System.IO import DirectoryInfo, FileAttributes
+    pending = [DirectoryInfo(root)]
+    while pending:
+        folder = pending.pop()
+        files = {}
+        for item in folder.GetFileSystemInfos():
+            if item.Attributes.HasFlag(FileAttributes.Directory):
+                if not item.Attributes.HasFlag(FileAttributes.ReparsePoint) and not _is_excluded_dir(item.Name):
+                    pending.append(item)
+            elif item.Extension.lower() in (".rfa", ".txt"):
+                files[item.Name.lower()] = item
+        for name, info in files.items():
+            if not name.endswith(".rfa") or _is_backup_rfa(name):
                 continue
-            full = os.path.join(dirpath, fn)
-            key = os.path.normcase(os.path.abspath(full))
-            if key in seen:
-                continue
-            seen.add(key)
-            entries.append(CatalogEntry(full, root))
+            ticks = info.LastWriteTimeUtc.Ticks
+            txt = files.get(name[:-4] + ".txt")
+            if txt:
+                ticks = max(ticks, txt.LastWriteTimeUtc.Ticks)
+            epoch = _epoch(ticks)
+            entries.append(CatalogEntry(info.FullName, root, _file_date(epoch)))
 
     entries.sort(key=lambda e: e.rel.lower())
     return entries
@@ -503,7 +459,7 @@ def write_stamp(family, mtime_epoch, mtime_iso, catalog_file):
     try:
         schema = _get_or_create_schema()
         ent = Entity(schema)
-        ent.Set[String](_F_MTIME_EPOCH, u"{}".format(mtime_epoch if mtime_epoch is not None else u""))
+        ent.Set[String](_F_MTIME_EPOCH, u"{:.6f}".format(float(mtime_epoch)))
         ent.Set[String](_F_MTIME_ISO, mtime_iso or u"")
         ent.Set[String](_F_CATALOG_FILE, catalog_file or u"")
         ent.Set[String](_F_UPDATED_AT, datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
@@ -557,7 +513,12 @@ def check_stale_against_catalog(doc):
         if epoch is None or not rel:
             continue
         try:
-            mt = os.path.getmtime(os.path.join(root, rel))
+            path = os.path.abspath(os.path.join(root, rel))
+            if not os.path.normcase(path).startswith(os.path.normcase(root.rstrip(os.sep) + os.sep)):
+                continue
+            mt, _iso = file_mtime(path)
+            if mt is None:
+                continue
         except:
             continue
         checked += 1
@@ -571,7 +532,7 @@ def check_stale_against_catalog(doc):
 
 def find_family_by_name(doc, name):
     for fam in FilteredElementCollector(doc).OfClass(Family):
-        if _safe_element_name(fam) == name:
+        if (_safe_element_name(fam) or u"").lower() == name.lower():
             return fam
     return None
 
@@ -679,45 +640,44 @@ class MatchRow(object):
 # Порядок статусов для сортировки/отчёта: сперва то, что требует внимания.
 _STATUS_ORDER = {
     STATUS_STALE: 0,
+    STATUS_REVIEW: 1,
     STATUS_NO_STAMP: 1,
     STATUS_NO_CATALOG: 2,
     STATUS_CURRENT: 3,
 }
 
 
-def build_matches(families, entries):
-    """
-    Для каждого семейства — лучший по имени файл каталога + статус
-    актуальности по скрытой метке. Сортировка: сперва устаревшие/без
-    метки, затем по убыванию похожести и имени.
-    """
+def build_matches(families, entries, root=None):
+    """Only a saved, verified source may be selected automatically."""
+    root = root or load_catalog_root()
+    by_name = {}
+    paths = {}
+    for entry in entries:
+        paths[os.path.normcase(entry.path)] = entry
+        by_name.setdefault(entry.name.lower(), []).append(entry)
     rows = []
-
-    for fam in families:
-        fam_name = _safe_element_name(fam) or u"?"
-        best = None
-        best_score = 0.0
-
-        for e in entries:
-            sc = similarity(fam_name, e.name)
-            if sc > best_score:
-                best_score = sc
-                best = e
-
-        stamp = read_stamp(fam)
-        confident = best if best_score >= MATCH_FLOOR else None
-        status = stamp_status(stamp, confident)
-        rows.append(MatchRow(fam, fam_name, best, best_score, stamp, status))
-
-    rows.sort(key=lambda r: (
-        _STATUS_ORDER.get(r.status, 9), -r.score, r.family_name.lower()
-    ))
+    for family in families:
+        name = _safe_element_name(family) or u"?"
+        stamp = read_stamp(family)
+        source = (stamp or {}).get("file") or u""
+        saved = paths.get(os.path.normcase(os.path.join(root, source))) if source else None
+        candidates = by_name.get(name.lower(), [])
+        entry = saved or (candidates[0] if not source and len(candidates) == 1 else None)
+        verified = bool(saved and os.path.isabs(source))
+        status = stamp_status(stamp if verified else None, entry)
+        if verified and stamp.get("epoch") is not None and entry.mtime is not None and (
+                entry.mtime < stamp["epoch"] - STALE_TOLERANCE_SEC):
+            status = STATUS_REVIEW
+        if not verified and (source or len(candidates) > 1):
+            status = STATUS_REVIEW
+        row = MatchRow(family, name, entry, similarity(name, entry.name) if entry else 0,
+                       stamp, status)
+        row.candidates = candidates
+        row.verified = verified
+        rows.append(row)
+    rows.sort(key=lambda r: (_STATUS_ORDER.get(r.status, 9), r.family_name.lower()))
     return rows
 
-
-# --------------------------------------------------------------------------
-# Перезагрузка семейства с заменой параметров
-# --------------------------------------------------------------------------
 
 class OverwriteFamilyLoadOptions(IFamilyLoadOptions):
     """
@@ -872,16 +832,24 @@ def _load_rfa_into_project(doc, rfa_path, options):
         notes.append(u"FamilyDoc.LoadFamily искл: {}".format(ex))
 
     if fam is None:
+        tx = Transaction(doc, u"Загрузка семейства")
         try:
+            tx.Start()
             res = doc.LoadFamily(rfa_path, options)
             if isinstance(res, tuple):
-                if len(res) > 1 and res[1] is not None:
+                if len(res) > 1 and res[0] and res[1] is not None:
                     fam = res[1]
                 notes.append(u"doc.LoadFamily -> {}".format(bool(res[0])))
             else:
                 notes.append(u"doc.LoadFamily -> {}".format(bool(res)))
+            if fam is not None and tx.Commit() != TransactionStatus.Committed:
+                fam = None
         except Exception as ex:
+            fam = None
             notes.append(u"doc.LoadFamily искл: {}".format(ex))
+        finally:
+            if tx.HasStarted() and not tx.HasEnded():
+                tx.RollBack()
 
     return (fam, u"; ".join(notes))
 
@@ -935,13 +903,17 @@ def reload_family(doc, src_path, target_family_name, temp_dir, options):
     del OverwriteFamilyLoadOptions.trace[:]
 
     cat_types = _read_type_catalog_names(dst_txt) if os.path.isfile(dst_txt) else []
+    if os.path.isfile(dst_txt) and not cat_types:
+        return (u"error", tr(u"Пустой или нечитаемый TXT", u"Empty or unreadable TXT"), u"")
     if cat_types:
         # моделируемое семейство с .txt: LoadFamily целиком берёт только
         # прототип, поэтому грузим типы из каталога через LoadFamilySymbol
         n_ok, errs = load_catalog_symbols(
             doc, dst, target_family_name, cat_types, options
         )
-        fam = find_family_by_name(doc, target_family_name) if n_ok else None
+        if errs or n_ok != len(cat_types):
+            return (u"error", u"; ".join(errs), u"")
+        fam = find_family_by_name(doc, target_family_name)
         diag.append(u"каталог типов: {} шт{}".format(
             len(cat_types), u" (ошибки: " + u"; ".join(errs) + u")" if errs else u""
         ))
@@ -963,9 +935,8 @@ def reload_family(doc, src_path, target_family_name, temp_dir, options):
             loaded = None
     except:
         loaded = None
-    if loaded is None:
-        # ссылка для метки/переименования (даже если перезагрузка не прошла)
-        loaded = find_family_by_name(doc, target_family_name)
+    if loaded is None or existing is None or loaded.Id != existing.Id:
+        return (u"error", tr(u"Revit не подтвердил замену семейства.", u"Family replacement was not confirmed."), u"; ".join(diag))
     diag.append(u"ссылка: {}".format(u"есть" if loaded is not None else u"НЕТ"))
 
     try:
@@ -1127,243 +1098,15 @@ class _StatusRow(object):
 
     def _refresh(self):
         mr = self.mr
-        self.Status = tr(mr.status)
-        self.ModelDate = (mr.stamp or {}).get("iso") or u"—"
-        self.CatalogDate = (mr.entry.mtime_iso if mr.entry and mr.entry.mtime_iso else u"—")
-        self.CatalogFile = mr.entry.rel if mr.entry else u"—"
+        self.Status = (tr(u"Проверить источник", u"Review source") if mr.status == u"Проверить источник" else tr(mr.status))
+        self.ModelDate = (mr.stamp or {}).get("iso") or u"\u2014"
+        self.CatalogDate = (mr.entry.mtime_iso if mr.entry and mr.entry.mtime_iso else u"\u2014")
+        self.CatalogFile = mr.entry.rel if mr.entry else u"\u2014"
         self.Score = float(mr.score)
-        self.ScoreText = (u"{}%".format(int(round(mr.score * 100))) if mr.entry else u"—")
+        self.ScoreText = (u"{}%".format(int(round(mr.score * 100))) if mr.entry else u"\u2014")
 
 
-def show_status_form(rows, catalog_root, entries):
-    """
-    Единое окно каталога: информация + сортируемая таблица (семейство,
-    категория, статус зелёным/красным, даты, файл, похожесть) с галочками
-    выбора. Двойной клик по строке или кнопка «Файл…» — вручную указать
-    другой файл каталога для строки.
-
-    Возвращает (jobs, do_rename, overwrite_params) для отмеченных строк с
-    файлом в каталоге, либо None, если окно просто закрыли.
-    jobs — (family, src_path, target_family_name, display, catalog_name).
-    """
-    counts = {STATUS_STALE: 0, STATUS_NO_STAMP: 0, STATUS_NO_CATALOG: 0, STATUS_CURRENT: 0}
-    for mr in rows:
-        counts[mr.status] = counts.get(mr.status, 0) + 1
-
-    data = List[object]()
-    for mr in rows:
-        row = _StatusRow(mr)
-        row.Selected = bool(mr.entry) and mr.status in (STATUS_STALE, STATUS_NO_STAMP)
-        data.Add(row)
-
-    entry_options = sorted([EntryOption(e) for e in entries], key=lambda o: o.name.lower())
-    result = {"jobs": None, "rename": True, "overwrite": True}
-
-    win = Window()
-    win.Title = tr(u"Обновление/проверка семейств — актуальность и обновление")
-    win.Width = 1120
-    win.Height = 720
-    win.WindowStartupLocation = WindowStartupLocation.CenterScreen
-
-    outer = DockPanel()
-    outer.LastChildFill = True
-
-    header = StackPanel()
-    header.Margin = Thickness(16, 12, 16, 8)
-    DockPanel.SetDock(header, Dock.Top)
-
-    title = TextBlock()
-    title.Text = tr(u"Актуальность семейств относительно каталога")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    header.Children.Add(title)
-
-    info = TextBlock()
-    info.Text = (
-        tr(u"Каталог: {}\n"
-        u"Устарели: {}   ·   без метки: {}   ·   нет в каталоге: {}   ·   актуальны: {}\n"
-        u"Красным — требуют обновления, оранжевым — без метки, зелёным — актуальны. "
-        u"Клик по заголовку — сортировка. Двойной клик по строке или «Файл…» — "
-        u"выбрать другой файл каталога. Отметьте, что обновить, и нажмите "
-        u"«Обновить отмеченные»; чтобы просто посмотреть — закройте окно.").format(
-            catalog_root,
-            counts.get(STATUS_STALE, 0), counts.get(STATUS_NO_STAMP, 0),
-            counts.get(STATUS_NO_CATALOG, 0), counts.get(STATUS_CURRENT, 0)
-        )
-    )
-    info.FontSize = 11
-    info.Foreground = Brushes.Gray
-    info.TextWrapping = TextWrapping.Wrap
-    info.Margin = Thickness(0, 4, 0, 0)
-    header.Children.Add(info)
-
-    grid = DataGrid()
-    grid.Margin = Thickness(16, 0, 16, 0)
-    grid.AutoGenerateColumns = False
-    grid.CanUserAddRows = False
-    grid.CanUserDeleteRows = False
-    grid.CanUserResizeRows = False
-    grid.HeadersVisibility = DataGridHeadersVisibility.Column
-    grid.GridLinesVisibility = DataGridGridLinesVisibility.Horizontal
-    grid.SelectionMode = DataGridSelectionMode.Single
-    grid.IsReadOnly = False
-    grid.ItemsSource = data
-
-    grid.Columns.Add(_check_col(tr(u"Обновить")))
-    grid.Columns.Add(_text_col(tr(u"Семейство"), "FamilyName", _star(3)))
-    grid.Columns.Add(_text_col(tr(u"Категория"), "Category", _star(2)))
-    grid.Columns.Add(_text_col(tr(u"Статус"), "Status"))
-    grid.Columns.Add(_text_col(tr(u"Дата в модели"), "ModelDate"))
-    grid.Columns.Add(_text_col(tr(u"Дата в каталоге"), "CatalogDate"))
-    grid.Columns.Add(_text_col(tr(u"Файл каталога"), "CatalogFile", _star(3)))
-    grid.Columns.Add(_text_col(tr(u"Похожесть"), "ScoreText", sort_path="Score"))
-
-    _attach_row_coloring(grid, lambda it: _status_brush(it.mr.status))
-    _attach_datagrid_sorting(grid, data)
-
-    def _choose_file(row):
-        if row is None:
-            forms.alert(tr(u"Сначала выделите строку в таблице."))
-            return
-        sel = select_list.SelectFromList.show(
-            entry_options,
-            title=tr(u"Файл каталога для «{}»").format(row.mr.family_name),
-            button_name=tr(u"Выбрать"),
-            multiselect=False
-        )
-        if not sel:
-            return
-        e = sel.entry
-        row.mr.entry = e
-        row.mr.score = similarity(row.mr.family_name, e.name)
-        row.mr.status = stamp_status(row.mr.stamp, e)
-        row._refresh()
-        row.Selected = True
-        try:
-            grid.Items.Refresh()
-        except:
-            pass
-
-    grid.MouseDoubleClick += lambda s, a: _choose_file(grid.SelectedItem)
-
-    bottom = StackPanel()
-    bottom.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(bottom, Dock.Bottom)
-
-    overwrite_cb = CheckBox()
-    overwrite_cb.Content = (
-        tr(u"Заменять значения параметров типоразмеров из файла каталога "
-        u"(в браузере — «Перезаписать существующую версию и значения параметров»)")
-    )
-    overwrite_cb.IsChecked = True
-    overwrite_cb.Margin = Thickness(0, 0, 0, 6)
-    bottom.Children.Add(overwrite_cb)
-
-    rename_cb = CheckBox()
-    rename_cb.Content = (
-        tr(u"Переименовывать семейство модели по имени файла каталога, если они различаются")
-    )
-    rename_cb.IsChecked = True
-    rename_cb.Margin = Thickness(0, 0, 0, 8)
-    bottom.Children.Add(rename_cb)
-
-    buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    bottom.Children.Add(buttons)
-
-    def _select_where(pred):
-        try:
-            grid.CommitEdit()
-        except:
-            pass
-        for row in data:
-            row.Selected = pred(row)
-        grid.Items.Refresh()
-
-    file_btn = Button()
-    file_btn.Content = tr(u"Файл…")
-    file_btn.Padding = Thickness(10, 4, 10, 4)
-    file_btn.Margin = Thickness(0, 0, 8, 0)
-    file_btn.Click += lambda s, a: _choose_file(grid.SelectedItem)
-
-    sel_stale_btn = Button()
-    sel_stale_btn.Content = tr(u"Отметить требующие обновления")
-    sel_stale_btn.Padding = Thickness(10, 4, 10, 4)
-    sel_stale_btn.Margin = Thickness(0, 0, 8, 0)
-    sel_stale_btn.Click += lambda s, a: _select_where(
-        lambda r: r.mr.entry is not None and r.mr.status in (STATUS_STALE, STATUS_NO_STAMP)
-    )
-
-    sel_none_btn = Button()
-    sel_none_btn.Content = tr(u"Снять все")
-    sel_none_btn.Padding = Thickness(10, 4, 10, 4)
-    sel_none_btn.Margin = Thickness(0, 0, 8, 0)
-    sel_none_btn.Click += lambda s, a: _select_where(lambda r: False)
-
-    close_btn = Button()
-    close_btn.Content = tr(u"Закрыть")
-    close_btn.Padding = Thickness(10, 4, 10, 4)
-    close_btn.Margin = Thickness(0, 0, 8, 0)
-
-    run_btn = Button()
-    run_btn.Content = tr(u"Обновить отмеченные")
-    run_btn.Padding = Thickness(10, 4, 10, 4)
-    run_btn.FontWeight = FontWeights.Bold
-
-    def on_run(sender, args):
-        try:
-            grid.CommitEdit()
-        except:
-            pass
-        jobs = []
-        for row in data:
-            if not row.Selected or row.mr.entry is None:
-                continue
-            jobs.append((
-                row.mr.family,
-                row.mr.entry.path,
-                row.mr.family_name,
-                row.mr.entry.rel,
-                row.mr.entry.name,
-            ))
-        if not jobs:
-            forms.alert(tr(u"Не отмечено ни одного семейства с файлом в каталоге."))
-            return
-        result["jobs"] = jobs
-        result["rename"] = bool(rename_cb.IsChecked)
-        result["overwrite"] = bool(overwrite_cb.IsChecked)
-        win.Close()
-
-    def on_close(sender, args):
-        win.Close()
-
-    run_btn.Click += on_run
-    close_btn.Click += on_close
-
-    buttons.Children.Add(file_btn)
-    buttons.Children.Add(sel_stale_btn)
-    buttons.Children.Add(sel_none_btn)
-    buttons.Children.Add(close_btn)
-    buttons.Children.Add(run_btn)
-
-    outer.Children.Add(header)
-    outer.Children.Add(bottom)
-    outer.Children.Add(grid)
-
-    win.Content = outer
-    ui_theme.apply(win).ShowDialog()
-
-    if result["jobs"] is None:
-        return None
-    return (result["jobs"], result["rename"], result["overwrite"])
-
-
-# --------------------------------------------------------------------------
-# Применение обновлений (общее для обеих кнопок)
-# --------------------------------------------------------------------------
-
-def apply_updates(doc, jobs, do_rename, overwrite_params=True):
+def apply_updates(doc, jobs, do_rename, overwrite_params=False):
     """
     jobs — список (family, src_path, target_family_name, display, catalog_name).
     overwrite_params — см. OverwriteFamilyLoadOptions (True = «перезаписать и
@@ -1395,7 +1138,10 @@ def apply_updates(doc, jobs, do_rename, overwrite_params=True):
 
     try:
         for family, src_path, target_name, disp, catalog_name in jobs:
-            status, payload, note = reload_family(doc, src_path, target_name, temp_dir, options)
+            try:
+                status, payload, note = reload_family(doc, src_path, target_name, temp_dir, options)
+            except Exception as ex:
+                status, payload, note = u"error", unicode(ex), u""
             result["debug"].append(u"**{}** — {}".format(target_name, note))
             if status == u"error":
                 result["failed"].append((target_name, disp, payload))
@@ -1426,17 +1172,18 @@ def apply_updates(doc, jobs, do_rename, overwrite_params=True):
                 else:
                     result["rename_failed"].append((target_name, catalog_name, err_rn))
 
-            ok_stamp = write_stamp(fam_elem, epoch, iso, disp) if fam_elem else False
+            ok_stamp = write_stamp(fam_elem, epoch, iso, src_path) if fam_elem and epoch is not None else False
             if not ok_stamp:
                 result["stamp_failed"].append(final_name)
-            if pname and fam_elem:
+            if pname and ok_stamp:
                 write_stamp_param(doc, fam_elem, iso, pname)
 
             if status == u"loaded":
                 result["updated"].append((final_name, disp, iso))
             elif not was_renamed:
                 result["unchanged"].append((final_name, disp, iso))
-        t.Commit()
+        if t.Commit() != TransactionStatus.Committed:
+            raise RuntimeError(tr(u"Транзакция отменена", u"Transaction rolled back"))
     except:
         if t.HasStarted() and not t.HasEnded():
             t.RollBack()
@@ -1473,7 +1220,7 @@ def render_result_md(output, result):
             u"- **{}**  ←  `{}` — {}".format(n, d, e) for n, d, e in fl
         ))
     if rf:
-        output.print_md(tr(u"### Обновлены, но не переименованы ({})").format(len(rf)))
+        output.print_md(tr(u"### Откат из-за ошибки переименования ({})", u"### Rolled back after rename failure ({})").format(len(rf)))
         output.print_md(u"\n".join(
             u"- «{}»  →  «{}» — {}".format(a, b, e) for a, b, e in rf
         ))
@@ -1516,338 +1263,8 @@ class _LoadRow(object):
         self.Folder = os.path.dirname(entry.rel) or u"."
         self.InModel = bool(in_model)
         self.InModelText = tr(u"да") if in_model else tr(u"нет")
-        self.CatalogDate = entry.mtime_iso or u"—"
+        self.CatalogDate = entry.mtime_iso or u"\u2014"
         self.Selected = not in_model
-
-
-def show_load_form(entries, present_names, catalog_root):
-    """
-    Окно выбора семейств каталога для загрузки в модель. Возвращает
-    (entries, overwrite_params) — список CatalogEntry для отмеченных строк
-    и флаг замены значений параметров, — либо None, если окно закрыли.
-    Выбор типоразмеров делается всегда, отдельным окном (show_type_picker).
-    """
-    data = List[object]()
-    n_new = 0
-    for e in entries:
-        in_model = e.name in present_names
-        if not in_model:
-            n_new += 1
-        data.Add(_LoadRow(e, in_model))
-
-    result = {"entries": None, "overwrite": True}
-
-    win = Window()
-    win.Title = tr(u"Загрузка семейств из каталога")
-    win.Width = 1000
-    win.Height = 720
-    win.WindowStartupLocation = WindowStartupLocation.CenterScreen
-
-    outer = DockPanel()
-    outer.LastChildFill = True
-
-    header = StackPanel()
-    header.Margin = Thickness(16, 12, 16, 8)
-    DockPanel.SetDock(header, Dock.Top)
-
-    title = TextBlock()
-    title.Text = tr(u"Загрузить семейства из каталога в модель")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    header.Children.Add(title)
-
-    info = TextBlock()
-    info.Text = (
-        tr(u"Каталог: {}\n"
-        u"Файлов: {}   ·   новых (нет в модели): {}   ·   уже в модели: {}\n"
-        u"Зелёным — новые, серым — уже загружены (будут перезагружены с заменой "
-        u"параметров). Клик по заголовку — сортировка. Отметьте нужные и нажмите "
-        u"«Загрузить отмеченные».").format(
-            catalog_root, len(entries), n_new, len(entries) - n_new
-        )
-    )
-    info.FontSize = 11
-    info.Foreground = Brushes.Gray
-    info.TextWrapping = TextWrapping.Wrap
-    info.Margin = Thickness(0, 4, 0, 0)
-    header.Children.Add(info)
-
-    grid = DataGrid()
-    grid.Margin = Thickness(16, 0, 16, 0)
-    grid.AutoGenerateColumns = False
-    grid.CanUserAddRows = False
-    grid.CanUserDeleteRows = False
-    grid.CanUserResizeRows = False
-    grid.HeadersVisibility = DataGridHeadersVisibility.Column
-    grid.GridLinesVisibility = DataGridGridLinesVisibility.Horizontal
-    grid.SelectionMode = DataGridSelectionMode.Extended
-    grid.IsReadOnly = False
-    grid.ItemsSource = data
-
-    grid.Columns.Add(_check_col(tr(u"Загрузить")))
-    grid.Columns.Add(_text_col(tr(u"Файл"), "FileName", _star(3)))
-    grid.Columns.Add(_text_col(tr(u"Папка"), "Folder", _star(2)))
-    grid.Columns.Add(_text_col(tr(u"В модели"), "InModelText", sort_path="InModel"))
-    grid.Columns.Add(_text_col(tr(u"Дата файла"), "CatalogDate"))
-
-    _attach_row_coloring(grid, lambda it: Brushes.Gray if it.InModel else Brushes.Green)
-    _attach_datagrid_sorting(grid, data)
-
-    bottom = StackPanel()
-    bottom.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(bottom, Dock.Bottom)
-
-    overwrite_cb = CheckBox()
-    overwrite_cb.Content = (
-        tr(u"Для уже присутствующих в модели — заменять значения параметров типоразмеров "
-        u"из файла каталога (для новых семейств роли не играет)")
-    )
-    overwrite_cb.IsChecked = True
-    overwrite_cb.Margin = Thickness(0, 0, 0, 8)
-    bottom.Children.Add(overwrite_cb)
-
-    buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    bottom.Children.Add(buttons)
-
-    def _select_where(pred):
-        try:
-            grid.CommitEdit()
-        except:
-            pass
-        for row in data:
-            row.Selected = pred(row)
-        grid.Items.Refresh()
-
-    sel_new_btn = Button()
-    sel_new_btn.Content = tr(u"Отметить новые")
-    sel_new_btn.Padding = Thickness(10, 4, 10, 4)
-    sel_new_btn.Margin = Thickness(0, 0, 8, 0)
-    sel_new_btn.Click += lambda s, a: _select_where(lambda r: not r.InModel)
-
-    sel_all_btn = Button()
-    sel_all_btn.Content = tr(u"Отметить все")
-    sel_all_btn.Padding = Thickness(10, 4, 10, 4)
-    sel_all_btn.Margin = Thickness(0, 0, 8, 0)
-    sel_all_btn.Click += lambda s, a: _select_where(lambda r: True)
-
-    sel_none_btn = Button()
-    sel_none_btn.Content = tr(u"Снять все")
-    sel_none_btn.Padding = Thickness(10, 4, 10, 4)
-    sel_none_btn.Margin = Thickness(0, 0, 8, 0)
-    sel_none_btn.Click += lambda s, a: _select_where(lambda r: False)
-
-    close_btn = Button()
-    close_btn.Content = tr(u"Закрыть")
-    close_btn.Padding = Thickness(10, 4, 10, 4)
-    close_btn.Margin = Thickness(0, 0, 8, 0)
-
-    run_btn = Button()
-    run_btn.Content = tr(u"Загрузить отмеченные")
-    run_btn.Padding = Thickness(10, 4, 10, 4)
-    run_btn.FontWeight = FontWeights.Bold
-
-    def on_run(sender, args):
-        try:
-            grid.CommitEdit()
-        except:
-            pass
-        picked = [row.entry for row in data if row.Selected]
-        if not picked:
-            forms.alert(tr(u"Не отмечено ни одного семейства."))
-            return
-        result["entries"] = picked
-        result["overwrite"] = bool(overwrite_cb.IsChecked)
-        win.Close()
-
-    def on_close(sender, args):
-        win.Close()
-
-    run_btn.Click += on_run
-    close_btn.Click += on_close
-
-    buttons.Children.Add(sel_new_btn)
-    buttons.Children.Add(sel_all_btn)
-    buttons.Children.Add(sel_none_btn)
-    buttons.Children.Add(close_btn)
-    buttons.Children.Add(run_btn)
-
-    outer.Children.Add(header)
-    outer.Children.Add(bottom)
-    outer.Children.Add(grid)
-
-    win.Content = outer
-    ui_theme.apply(win).ShowDialog()
-
-    if result["entries"] is None:
-        return None
-    return (result["entries"], result["overwrite"])
-
-
-class _TypeRow(object):
-    """Строка DataGrid окна выбора типоразмеров."""
-
-    def __init__(self, entry, family_name, type_name):
-        self.entry = entry
-        self.FamilyName = family_name
-        self.TypeName = type_name
-        self.Selected = True
-
-
-def show_type_picker(type_map):
-    """
-    type_map — список (entry, [имена_типоразмеров]). Окно с галочками
-    по каждому типоразмеру каждого семейства. Возвращает:
-      {entry: set(отмеченные_имена)} — по кнопке «Загрузить отмеченные»;
-      BACK — по кнопке «← Назад» (вернуться к окну выбора файлов);
-      None — окно закрыто.
-    """
-    if not type_map:
-        return {}
-
-    data = List[object]()
-    for entry, names in type_map:
-        fam_name = os.path.splitext(os.path.basename(entry.path))[0]
-        for tn in names:
-            data.Add(_TypeRow(entry, fam_name, tn))
-
-    result = {"map": None}
-
-    win = Window()
-    win.Title = tr(u"Выбор типоразмеров для загрузки")
-    win.Width = 820
-    win.Height = 640
-    win.WindowStartupLocation = WindowStartupLocation.CenterScreen
-
-    outer = DockPanel()
-    outer.LastChildFill = True
-
-    header = StackPanel()
-    header.Margin = Thickness(16, 12, 16, 8)
-    DockPanel.SetDock(header, Dock.Top)
-
-    title = TextBlock()
-    title.Text = tr(u"Отметьте типоразмеры для загрузки в модель")
-    title.FontSize = 16
-    title.FontWeight = FontWeights.Bold
-    header.Children.Add(title)
-
-    info = TextBlock()
-    info.Text = (
-        tr(u"Семейств: {}   ·   типоразмеров всего: {}\n"
-        u"Снятые типоразмеры не загружаются. Если у семейства отмечены все "
-        u"типоразмеры — оно грузится целиком.").format(len(type_map), data.Count)
-    )
-    info.FontSize = 11
-    info.Foreground = Brushes.Gray
-    info.TextWrapping = TextWrapping.Wrap
-    info.Margin = Thickness(0, 4, 0, 0)
-    header.Children.Add(info)
-
-    grid = DataGrid()
-    grid.Margin = Thickness(16, 0, 16, 0)
-    grid.AutoGenerateColumns = False
-    grid.CanUserAddRows = False
-    grid.CanUserDeleteRows = False
-    grid.CanUserResizeRows = False
-    grid.HeadersVisibility = DataGridHeadersVisibility.Column
-    grid.GridLinesVisibility = DataGridGridLinesVisibility.Horizontal
-    grid.SelectionMode = DataGridSelectionMode.Extended
-    grid.IsReadOnly = False
-    grid.ItemsSource = data
-
-    grid.Columns.Add(_check_col(tr(u"Загрузить")))
-    grid.Columns.Add(_text_col(tr(u"Семейство"), "FamilyName", _star(2)))
-    grid.Columns.Add(_text_col(tr(u"Типоразмер"), "TypeName", _star(3)))
-
-    _attach_datagrid_sorting(grid, data)
-
-    bottom = StackPanel()
-    bottom.Margin = Thickness(16, 8, 16, 12)
-    DockPanel.SetDock(bottom, Dock.Bottom)
-
-    buttons = StackPanel()
-    buttons.Orientation = Orientation.Horizontal
-    buttons.HorizontalAlignment = HorizontalAlignment.Right
-    bottom.Children.Add(buttons)
-
-    def _select_all(val):
-        try:
-            grid.CommitEdit()
-        except:
-            pass
-        for row in data:
-            row.Selected = val
-        grid.Items.Refresh()
-
-    all_btn = Button()
-    all_btn.Content = tr(u"Отметить все")
-    all_btn.Padding = Thickness(10, 4, 10, 4)
-    all_btn.Margin = Thickness(0, 0, 8, 0)
-    all_btn.Click += lambda s, a: _select_all(True)
-
-    none_btn = Button()
-    none_btn.Content = tr(u"Снять все")
-    none_btn.Padding = Thickness(10, 4, 10, 4)
-    none_btn.Margin = Thickness(0, 0, 8, 0)
-    none_btn.Click += lambda s, a: _select_all(False)
-
-    back_btn = Button()
-    back_btn.Content = tr(u"← Назад")
-    back_btn.Padding = Thickness(10, 4, 10, 4)
-    back_btn.Margin = Thickness(0, 0, 8, 0)
-
-    close_btn = Button()
-    close_btn.Content = tr(u"Закрыть")
-    close_btn.Padding = Thickness(10, 4, 10, 4)
-    close_btn.Margin = Thickness(0, 0, 8, 0)
-
-    run_btn = Button()
-    run_btn.Content = tr(u"Загрузить отмеченные")
-    run_btn.Padding = Thickness(10, 4, 10, 4)
-    run_btn.FontWeight = FontWeights.Bold
-
-    def on_run(sender, args):
-        try:
-            grid.CommitEdit()
-        except:
-            pass
-        picked = {}
-        for row in data:
-            if row.Selected:
-                picked.setdefault(row.entry, set()).add(row.TypeName)
-        if not picked:
-            forms.alert(tr(u"Не отмечено ни одного типоразмера."))
-            return
-        result["map"] = picked
-        win.Close()
-
-    def on_back(sender, args):
-        result["map"] = BACK
-        win.Close()
-
-    def on_close(sender, args):
-        win.Close()
-
-    run_btn.Click += on_run
-    back_btn.Click += on_back
-    close_btn.Click += on_close
-
-    buttons.Children.Add(back_btn)
-    buttons.Children.Add(all_btn)
-    buttons.Children.Add(none_btn)
-    buttons.Children.Add(close_btn)
-    buttons.Children.Add(run_btn)
-
-    outer.Children.Add(header)
-    outer.Children.Add(bottom)
-    outer.Children.Add(grid)
-
-    win.Content = outer
-    ui_theme.apply(win).ShowDialog()
-
-    return result["map"]
 
 
 def _decode_type_catalog(raw):
@@ -1968,17 +1385,6 @@ def _load_symbol(doc, rfa_path, type_name, options):
     return (ok, None if ok else tr(u"LoadFamilySymbol вернул False"))
 
 
-def _family_has_symbol(doc, family_name, type_name):
-    fam = find_family_by_name(doc, family_name)
-    if fam is None:
-        return False
-    for sid in fam.GetFamilySymbolIds():
-        sym = doc.GetElement(sid)
-        if sym is not None and _safe_element_name(sym) == type_name:
-            return True
-    return False
-
-
 def _invalid_name_chars(name):
     """Символы, запрещённые Revit в именах (типов, семейств, параметров)."""
     return u"".join(sorted(set(ch for ch in name if ch in u"\\:{}[]|;<>?`~")))
@@ -2011,8 +1417,7 @@ def load_catalog_symbols(doc, rfa_path, family_name, type_names, options):
     """
     Грузит типоразмеры type_names моделируемого семейства из rfa_path (рядом
     лежит каталог .txt) через LoadFamilySymbol. Тип считается загруженным,
-    если вызов вернул True либо тип уже есть в модели (False возвращается и
-    когда тип не изменился).
+    если Revit подтвердил загрузку. При ошибке откатывается весь набор.
 
     Если ни один тип не загрузился — повтор из временной копии .rfa +
     каталога, перекодированного в UTF-16 LE (см. _write_utf16_catalog);
@@ -2032,14 +1437,15 @@ def load_catalog_symbols(doc, rfa_path, family_name, type_names, options):
         try:
             for tn in type_names:
                 ok, err = _load_symbol(doc, path, tn, options)
-                if ok or _family_has_symbol(doc, family_name, tn):
+                if ok:
                     ok_n += 1
                 else:
                     failed.append((tn, err or tr(u"тип не появился в модели")))
-            if ok_n:
-                t.Commit()
-            else:
+            if failed or not ok_n:
                 t.RollBack()
+                ok_n = 0
+            elif t.Commit() != TransactionStatus.Committed:
+                return 0, [tr(u"Транзакция отменена", u"Transaction rolled back")]
         except:
             if t.HasStarted() and not t.HasEnded():
                 t.RollBack()
@@ -2108,42 +1514,7 @@ def read_family_type_names(app, path):
     return sorted(set(names))
 
 
-def read_family_types_batch(app, load_entries):
-    """
-    Читает типоразмеры для списка файлов каталога с индикатором прогресса.
-    (entry, [имена типоразмеров]) -> type_map; entries без читаемых типов -> passthru.
-
-    На некоторых машинах pyRevit'овский forms.ProgressBar падает при
-    позиционировании окна (AttributeError на HOST_APP.uiapp.MainWindowHandle
-    — баг самого pyRevit, не наш). Такой сбой не должен обрушивать всю
-    загрузку семейств — при падении прогресс-бара дочитываем типы без него.
-    """
-    type_map = []
-    passthru = []
-    try:
-        with forms.ProgressBar(
-            title=tr(u"Чтение типоразмеров… ({value}/{max_value})")
-        ) as pb:
-            for i, e in enumerate(load_entries):
-                names = read_family_type_names(app, e.path)
-                if names:
-                    type_map.append((e, names))
-                else:
-                    passthru.append(e)
-                pb.update_progress(i + 1, len(load_entries))
-    except Exception:
-        type_map = []
-        passthru = []
-        for e in load_entries:
-            names = read_family_type_names(app, e.path)
-            if names:
-                type_map.append((e, names))
-            else:
-                passthru.append(e)
-    return type_map, passthru
-
-
-def apply_loads(doc, jobs, present_names, overwrite_params=True):
+def apply_loads(doc, jobs, present_names, overwrite_params=False):
     """
     Загружает выбранные семейства/типоразмеры из каталога в модель напрямую
     (без переименования) и ставит семейству скрытую метку даты.
@@ -2164,7 +1535,7 @@ def apply_loads(doc, jobs, present_names, overwrite_params=True):
     done = []  # (entry, family, was_present, n_types)
 
     for e, type_names in jobs:
-        was_present = e.name in present_names
+        was_present = e.name.lower() in set(n.lower() for n in present_names)
 
         # совместная модель: если семейство уже есть — одолжить его
         existing = find_family_by_name(doc, e.name)
@@ -2183,6 +1554,9 @@ def apply_loads(doc, jobs, present_names, overwrite_params=True):
             want_types = list(type_names)
         elif os.path.isfile(txt):
             want_types = _read_type_catalog_names(txt)
+            if not want_types:
+                result["failed"].append((e.name, e.rel, tr(u"Пустой или нечитаемый TXT", u"Empty or unreadable TXT")))
+                continue
 
         n_types = None
         try:
@@ -2192,7 +1566,7 @@ def apply_loads(doc, jobs, present_names, overwrite_params=True):
                 )
                 fam = find_family_by_name(doc, e.name)
                 n_types = n_ok
-                if not n_ok:
+                if n_ok != len(want_types) or errs:
                     result["failed"].append((
                         e.name, e.rel,
                         tr(u"типы из каталога не загрузились: {}").format(
@@ -2200,13 +1574,6 @@ def apply_loads(doc, jobs, present_names, overwrite_params=True):
                         )
                     ))
                     continue
-                if errs:
-                    result["failed"].append((
-                        e.name, e.rel,
-                        tr(u"загружено {} из {} типоразмеров; не загрузились: {}").format(
-                            n_ok, len(want_types), u"; ".join(errs)
-                        )
-                    ))
             else:
                 fam, _note = _load_rfa_into_project(doc, e.path, options)
                 try:
@@ -2214,16 +1581,34 @@ def apply_loads(doc, jobs, present_names, overwrite_params=True):
                         fam = None
                 except:
                     fam = None
-                if fam is None:
-                    fam = find_family_by_name(doc, e.name)
+
         except Exception as ex:
             result["failed"].append((e.name, e.rel, u"{}".format(ex)))
             continue
 
-        if fam is None and not was_present:
+        if fam is None or (existing is not None and fam.Id != existing.Id):
             result["failed"].append((e.name, e.rel, tr(u"семейство не загрузилось")))
             continue
 
+        if type_names:
+            # Clear an older whole-family stamp when mixing versions.
+            if read_stamp(fam):
+                tx = Transaction(doc, u"Сброс метки версии")
+                tx.Start()
+                try:
+                    fam.DeleteEntity(Schema.Lookup(SCHEMA_GUID))
+                    pname_partial = load_stamp_param_name()
+                    if pname_partial:
+                        write_stamp_param(doc, fam, u"", pname_partial)
+                    if tx.Commit() != TransactionStatus.Committed:
+                        raise ValueError(tr(u"Транзакция отменена", u"Transaction rolled back"))
+                finally:
+                    if tx.HasStarted() and not tx.HasEnded():
+                        tx.RollBack()
+            # A subset cannot attest the current version of the entire family.
+            bucket = "updated" if was_present else "loaded"
+            result[bucket].append((e.name, e.rel, tr(u"Выборочно, без метки", u"Subset, no stamp")))
+            continue
         done.append((e, fam, was_present, n_types))
 
     if not done:
@@ -2237,14 +1622,15 @@ def apply_loads(doc, jobs, present_names, overwrite_params=True):
         for e, fam, was_present, n_types in done:
             nm = (_safe_element_name(fam) if fam else None) or e.name
             disp = e.rel if n_types is None else tr(u"{} · типоразмеров: {}").format(e.rel, n_types)
-            ok_stamp = write_stamp(fam, e.mtime, e.mtime_iso, e.rel) if fam else False
+            ok_stamp = write_stamp(fam, e.mtime, e.mtime_iso, e.path) if fam and e.mtime is not None else False
             if not ok_stamp:
                 result["stamp_failed"].append(nm)
-            if pname and fam:
+            if pname and ok_stamp:
                 write_stamp_param(doc, fam, e.mtime_iso, pname)
             bucket = "updated" if was_present else "loaded"
             result[bucket].append((nm, disp, e.mtime_iso))
-        t.Commit()
+        if t.Commit() != TransactionStatus.Committed:
+            raise RuntimeError(tr(u"Транзакция отменена", u"Transaction rolled back"))
     except:
         if t.HasStarted() and not t.HasEnded():
             t.RollBack()
