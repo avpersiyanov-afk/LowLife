@@ -30,7 +30,7 @@
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="1.6*"/><ColumnDefinition Width="*"/>
-          <ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.7*"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <StackPanel Margin="0,0,12,0">
           <TextBlock Text="Комплект" Margin="0,0,0,4"/>
@@ -44,7 +44,11 @@
           <TextBlock Text="Этаж" Margin="0,0,0,4"/>
           <ComboBox x:Name="levelFilter" Padding="5"/>
         </StackPanel>
-        <Button Grid.Column="3" x:Name="resetFilters" Content="Сбросить фильтры" Padding="12,5" VerticalAlignment="Bottom"/>
+        <StackPanel Grid.Column="3" Margin="0,0,12,0">
+          <TextBlock Text="Поиск по ID, адресу, листу и тексту" Margin="0,0,0,4"/>
+          <TextBox x:Name="searchText" Padding="5"/>
+        </StackPanel>
+        <Button Grid.Column="4" x:Name="resetFilters" Content="Сбросить фильтры" Padding="12,5" VerticalAlignment="Bottom"/>
       </Grid>
     </StackPanel>
     <Grid Grid.Row="1">
@@ -69,6 +73,11 @@
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <StackPanel>
+          <WrapPanel Margin="0,0,0,5">
+            <ComboBox x:Name="severityFilter" MinWidth="170" Padding="4"/>
+            <Button x:Name="toggleCause" Content="Раскрыть группу" Margin="8,0" Padding="8,3"/>
+            <Button x:Name="goView" Content="Открыть вид" Padding="8,3"/>
+          </WrapPanel>
           <TextBlock x:Name="shown" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
           <TextBlock x:Name="nodeSummary" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed"/>
           <ScrollViewer MaxHeight="125" VerticalScrollBarVisibility="Auto">
@@ -78,10 +87,15 @@
         <TabControl x:Name="tabs" Grid.Row="1">
           <TabItem Header="Замечания">
             <Grid>
-              <DataGrid x:Name="findings" SelectionMode="Single" SelectionUnit="FullRow" IsReadOnly="True">
+              <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <ScrollViewer x:Name="cardScroll" Grid.Row="1" MaxHeight="158" VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="cardText" Margin="6" TextWrapping="Wrap" FontSize="14"/>
+              </ScrollViewer>
+              <DataGrid CanUserSortColumns="False" x:Name="findings" SelectionMode="Single" SelectionUnit="FullRow" IsReadOnly="True">
                 <DataGrid.Columns>
+                  <DataGridTextColumn Header="Важность" Binding="{Binding Severity}" Width="135" ElementStyle="{StaticResource WrappedCell}"/>
                   <DataGridTextColumn Header="Динамика" Binding="{Binding Change}" Width="105"/>
-                  <DataGridTextColumn Header="Группа" Binding="{Binding Cause}" Width="72"/>
+                  <DataGridTextColumn Header="Группа" Binding="{Binding Cause}" Width="104"/>
                   <DataGridTextColumn Header="ID проверки" Binding="{Binding key}" Width="112" ElementStyle="{StaticResource WrappedCell}"/>
                   <DataGridTextColumn Header="Замечание" Binding="{Binding rule}" Width="185" ElementStyle="{StaticResource WrappedCell}"/>
                   <DataGridTextColumn Header="ID элемента" Binding="{Binding element_id}" Width="100" ElementStyle="{StaticResource WrappedCell}"/>

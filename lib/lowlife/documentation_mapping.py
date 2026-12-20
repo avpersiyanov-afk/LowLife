@@ -54,6 +54,16 @@ def candidates(variants, devices, describe):
     return selected
 
 
+def devices_without_nodes(devices, count, variants, describe):
+    """Match types for SCH-101 without changing the actual SCH-103 count."""
+    if not count:
+        return devices
+    if not variants or not all(variants):
+        return []
+    allowed = [rule for options in variants for rule in options]
+    return [device for device in devices if not candidates(allowed, [device], describe)]
+
+
 def propose(nodes, devices):
     """Input tuples: set, address, designation, family, type. Count distinct addresses."""
     exact, blank, by_code = defaultdict(set), defaultdict(set), defaultdict(set)

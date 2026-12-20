@@ -25,27 +25,24 @@ class Extra(object):
         self.sch = keys & {"SCH-101", "SCH-103"}
         self.plan = keys & {"GEN-101", "GEN-103", "GEN-105", "GEN-106", "GEN-109"}
         self.levels = get_document_levels(doc) if "GEN-103" in keys else []
-        self.seen, self.visited, self.covered = set(), set(), set()
+        self.seen, self.covered = set(), set()
         self.marks, self.points, self.visible = {}, {}, defaultdict(set)
         self.nodes, self.diagrams = Counter(), set()
         self.variants = defaultdict(list)
 
-    def diagram(self, row, view, nodes):
-        if view.Id in self.visited:
-            return
-        self.visited.add(view.Id)
+    def diagram(self, nodes):
+        rules = self.settings.get("_family_rules")
         for node, kit, value, designation in nodes:
-            if self.designation and not designation:
-                for check in self.sch:
-                    self.status[check] = tr(u"Есть узлы без обозначения", u"Some nodes have no designation")
-                continue
             key = device_match_key(kit, value, designation)
-            if key:
-                self.nodes[key] += 1
-                rules = self.settings.get("_family_rules")
-                if rules and designation:
-                    self.variants[key].append(rules.get((designation,) + mapping.describe(node)))
-                self.diagrams.add(key[0])
+            if not key or (self.designation and not designation):
+                for check in self.sch:
+                    self.status[check] = tr(u"Часть узлов пропущена. Проверьте комплект, параметр сопоставления и обозначение.",
+                                            u"Some nodes were skipped. Check set, matching parameter and designation.")
+                continue
+            self.nodes[key] += 1
+            if rules and designation:
+                self.variants[key].append(rules.get((designation,) + mapping.describe(node)))
+            self.diagrams.add(key[0])
 
     def sheet(self, row, placements):
         for p in placements:
@@ -162,15 +159,8 @@ class Extra(object):
                 self.covered.update(self.sch)
                 n = self.nodes[pair]
                 detail = u" · ".join(pair)
-                variants = self.variants.get(pair)
-                missing = [] if n else devices
-                if variants and all(variants):
-                    allowed = [rule for options in variants for rule in options]
-                    compatible = mapping.candidates(allowed, devices, mapping.describe)
-                    found = set(el.Id for el in compatible)
-                    missing = [el for el in devices if el.Id not in found]
-                    n = sum(1 for options in variants if mapping.candidates(options, devices, mapping.describe))
                 if "SCH-101" in self.sch:
+                    missing = mapping.devices_without_nodes(devices, n, self.variants.get(pair), mapping.describe)
                     for el in missing:
                         self.issue("SCH-101", None, el, tr(u"Нет узла схемы", u"Diagram node missing"), detail)
                 if n != len(devices) and "SCH-103" in self.sch:

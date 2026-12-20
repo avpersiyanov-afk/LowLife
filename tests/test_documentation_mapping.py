@@ -51,3 +51,12 @@ def test_mapping_store_is_shared_by_project_and_isolated_between_projects():
     assert mapping.store_for('10-A').path() == mapping.store_for('10-B').path()
     assert mapping.store_for('10-A').path() != mapping.store_for('11-A').path()
     assert mapping.store_for('Tower').path() != mapping.store_for('House').path()
+
+
+def test_type_compatibility_and_quantities_are_independent():
+    devices = [("Reader", "R1"), ("Switch", "S1")]
+    rules = [[("Reader", "R")], [("Reader", "R")]]
+    assert mapping.devices_without_nodes(devices, 2, rules, lambda x: x) == [devices[1]]
+    assert mapping.devices_without_nodes(devices, 0, None, lambda x: x) == devices
+    assert not mapping.devices_without_nodes(devices, 1, [None], lambda x: x)
+    assert len(devices) == len(rules) == 2

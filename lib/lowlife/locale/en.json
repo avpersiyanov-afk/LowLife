@@ -1,4 +1,8 @@
 {
+ "Раскрыть группу": "Expand group",
+ "Важность": "Priority",
+ "Открыть вид": "Open view",
+ "Поиск по ID, адресу, листу и тексту": "Search by ID, address, sheet or text",
  "Сопоставления": "Family mappings",
  "Семейства схемы и модели": "Diagram and model families",
  "Сформировать из модели": "Generate from model",
