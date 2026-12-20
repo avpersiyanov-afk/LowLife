@@ -76,6 +76,8 @@ def atlas(doc, active, rows, locations, items, changes, causes, images=True, pro
     from lowlife.documentation_check import _placements
     from lowlife.sheet_graphics import sheet_transform
     from lowlife.link_views import safe_name
+    from lowlife.documentation_report import result_cards
+    cards = result_cards(rows, items)
     pages, issues = [], []
     by_sheet = defaultdict(list)
     for i, (row, loc) in enumerate(zip(rows, locations)):
@@ -83,7 +85,7 @@ def atlas(doc, active, rows, locations, items, changes, causes, images=True, pro
         issues.append(dict(sheet=loc.sheet, view=loc.view, xy=None, key=row.key, title=row.rule,
                            text=row.detail, kit=row.kit, id=row.element_id, actual=row.actual,
                            expected=row.expected, group=causes[i] if causes else i+1,
-                           change=changes[i][0] if changes else u""))
+                           change=changes[i][0] if changes else u"", **cards[i]))
     for index, row in enumerate(active):
         if progress:
             progress(index+1, len(active))
@@ -129,7 +131,16 @@ def render(title, pages, issues, status, changes):
               tr(u"Все проверки", u"All checks"), tr(u"Нет графики", u"No graphics"),
               tr(u"Только с точкой", u"With marker"), tr(u"Замечания", u"Findings"),
               tr(u"Печать листа", u"Print sheet"),
-              tr(u"Фактически", u"Actual"), tr(u"Ожидается", u"Expected")]
+              tr(u"Фактически", u"Actual"), tr(u"Ожидается", u"Expected"),
+              tr(u"Вся динамика", u"All changes"), tr(u"Сбросить", u"Reset"),
+              tr(u"Ничего не найдено. Измените фильтры.", u"No findings match these filters."),
+              tr(u"В модели", u"In model"), tr(u"На схеме", u"On diagram"),
+              tr(u"Ограничения", u"Limitations"), tr(u"Группы", u"Groups"),
+              tr(u"Схема", u"Diagram"), tr(u"Габариты на листе", u"Sheet bounds"),
+              tr(u"Графика на листе", u"Sheet graphics"), tr(u"Рамка", u"Frame"),
+              tr(u"Легенда", u"Legend"), tr(u"Обязательный вид", u"Required view"),
+              tr(u"Все уровни важности", u"All priorities"), tr(u"Что сделать", u"Action"),
+              tr(u"Показать все", u"Show all"), tr(u"Свернуть", u"Collapse")]
     data = json.dumps([title, pages, issues, status, changes, labels], ensure_ascii=False)
     with io.open(os.path.join(os.path.dirname(__file__), "documentation_atlas.html"), encoding="utf-8") as src:
         return src.read().replace("__DATA__", data.replace("<", r"\u003c"))

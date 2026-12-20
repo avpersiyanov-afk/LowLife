@@ -439,7 +439,7 @@ def _nodes(doc, view, settings):
     return result
 
 
-def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token=None, nodes=None):
+def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token, nodes, available):
     """Find model candidates for each view-specific family on a drafting view."""
     match_param = settings["audit_device_match_param"].strip()
     kit_param = settings["sheet_kit_param"]
@@ -447,11 +447,7 @@ def _node_findings(doc, row, view, settings, keys, devices, matches, kit_token=N
     checked = 0
     findings = []
     designation_param = (settings.get("designation_param") or u"").strip()
-    available = defaultdict(list)
-    if designation_param:
-        for device_key in devices:
-            available[device_key[:2]].append(device_key[2] or tr(u"пусто", u"blank"))
-    for node, kit, value, designation in (_nodes(doc, view, settings) if nodes is None else nodes):
+    for node, kit, value, designation in nodes:
         if kit_token and kit and not core.contains(kit, kit_token):
             continue
         checked += 1
@@ -642,20 +638,20 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
         explication_audit = ExplicationAudit(doc, settings)
     placement_rules = checks.intersection(("required_view", "legend", "explication"))
     needs_placements = bool(placement_rules or check_frame or check_overlap or check_graphic_overlap or explication_audit
-                            or check_rooms or check_nodes or view_rules or scoped)
-    if extra:
-        needs_placements = True
+                            or check_rooms or check_nodes or view_rules or scoped or extra)
     if not needs_placements and not sheet_rules:
         return findings, active, 0
 
     links = _room_links(doc) if check_rooms else []
     tag_token = settings.get("room_tag_token", u"").strip()
     room_results = {}
-    node_cache = {}
-    visited_schemes = set()
-    visited_registry = set()
+    scheme_checks = [("schematic", None)] if check_nodes else []
+    scheme_checks.extend((key, registry.SCHEMES[key]) for key in sorted(scoped.intersection(registry.SCHEMES)))
+    count_diagrams = bool(extra and extra.sch)
+    read_diagrams = bool(scheme_checks or count_diagrams)
+    visited = set()
     device_index = None
-    nodes_checked = 0
+    available = defaultdict(list)
     for index, row in enumerate(active):
         if progress:
             progress(index + 1, len(active))
@@ -710,34 +706,33 @@ def run(doc, rows, settings, progress=None, checks=None, custom_rules=(), schema
                     record("room_tags", _finding(
                         row, tr(u"Помещения источника не проверены", u"Rooms could not be checked"),
                         u"{} · {}".format(safe_name(view), label), view))
-            if view.ViewType == ViewType.DraftingView and (
-                    check_nodes or scoped.intersection(registry.SCHEMES) or (extra and extra.sch)):
-                if view.Id not in node_cache:
-                    node_cache[view.Id] = _nodes(doc, view, settings)
-                if extra and extra.sch:
-                    extra.diagram(row, view, node_cache[view.Id])
-            if check_nodes and view.ViewType == ViewType.DraftingView and view.Id not in visited_schemes:
-                visited_schemes.add(view.Id)
-                if device_index is None:
-                    device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param, designation_param)
-                node_findings, checked = _node_findings(
-                    doc, row, view, settings, keys, device_index, schematic_matches, nodes=node_cache[view.Id])
-                for finding in node_findings:
-                    record("schematic", finding)
-                nodes_checked += checked
-            if view.ViewType == ViewType.DraftingView:
-                for key in scoped.intersection(registry.SCHEMES):
-                    token = registry.SCHEMES[key]
-                    if not core.contains(row.kit, token) or (key, view.Id) in visited_registry:
-                        continue
-                    visited_registry.add((key, view.Id))
-                    if device_index is None:
-                        device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param, designation_param)
-                    issues, checked = _node_findings(
-                        doc, row, view, settings, [settings["designation_param"]], device_index, None, token, node_cache[view.Id])
-                    counts[key] += checked
-                    for issue in issues:
-                        record(key, issue)
+            if not read_diagrams or view.ViewType != ViewType.DraftingView:
+                continue
+            tasks = [(key, token) for key, token in scheme_checks
+                     if (not token or core.contains(row.kit, token)) and (key, view.Id) not in visited]
+            count_view = count_diagrams and ("counts", view.Id) not in visited
+            if not tasks and not count_view:
+                continue
+            nodes = _nodes(doc, view, settings)
+            if count_view:
+                visited.add(("counts", view.Id))
+                extra.diagram(nodes)
+            if tasks and nodes and device_index is None:
+                device_index = _modeled_device_index(doc, settings["sheet_kit_param"], match_param, designation_param)
+                if designation_param:
+                    for device_key in device_index:
+                        available[device_key[:2]].append(device_key[2] or tr(u"пусто", u"blank"))
+            for key, token in tasks:
+                visited.add((key, view.Id))
+                if not nodes:
+                    continue
+                issues, checked = _node_findings(
+                    doc, row, view, settings, keys if not token else (), device_index,
+                    schematic_matches if not token else None, token, nodes, available)
+                counts[key] += checked
+                for issue in issues:
+                    record(key, issue)
+    nodes_checked = counts["schematic"]
     if extra:
         extra.finish(active, device_index)
     if check_rooms and any(link.GetLinkDocument() is None

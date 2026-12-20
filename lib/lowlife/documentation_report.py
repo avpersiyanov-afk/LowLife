@@ -35,10 +35,86 @@ def criterion(check):
     return tr(_TITLES[check.key]) if check.key in _TITLES else check.title
 
 
-def filtered_indices(rows, key=None, kit=None, system=None, level=None):
+def filtered_indices(rows, key=None, kit=None, system=None, level=None, query=u""):
+    terms = (query or u"").lower().split()
     return [i for i, row in enumerate(rows)
             if (key is None or row.key == key) and (kit is None or row.kit == kit)
-            and (system is None or row.system == system) and (level is None or row.level == level)]
+            and (system is None or row.system == system) and (level is None or row.level == level)
+            and (not terms or _matches_text(row, terms))]
+
+
+def _matches_text(row, terms):
+    text = u" ".join(unicode(value) for value in row if value is not None).lower()
+    return all(term in text for term in terms)
+
+
+
+def importance_levels():
+    return (tr(u"Ошибка", u"Error"), tr(u"Проверить", u"Review"),
+            tr(u"Недостаточно данных", u"Insufficient data"))
+
+
+def finding_card(row, partial=False):
+    """Shared presentation, independent of Revit and history status."""
+    key = row.key
+    rank = 1
+    if key in ("frame", "GEN-110", "CAB-103", "SCH-103", "graphic_overlap"):
+        rank = 0
+    if partial or key == "GEN-105":
+        rank = 2
+    actions = {
+        "frame": tr(u"Переместите объект внутрь рамки листа.", u"Move the object inside the sheet frame."),
+        "overlap": tr(u"Сверьте графику в общей области видов до перемещения.", u"Inspect graphics in the shared area before moving views."),
+        "graphic_overlap": tr(u"Проверьте область вручную. Наложение не подтверждено.", u"Inspect manually. Overlap is unconfirmed.") if partial else tr(u"Разведите пересекающуюся графику на листе.", u"Separate overlapping graphics on the sheet."),
+        "GEN-105": tr(u"Сверьте принадлежность устройства и заполните комплект.", u"Check device membership and fill in the set."),
+        "GEN-012": tr(u"Проверьте видимость марки и маркировку устройства на плане.", u"Check tag visibility and tag the device on the plan."),
+        "GEN-106": tr(u"Проверьте комплект, границы вида и фильтры видимости.", u"Check set, crop and visibility filters."),
+        "GEN-109": tr(u"Сверьте марки, обозначения и типы. Устройство и подключение могут иметь один адрес.",
+                      u"Compare marks, designations and types. A connection may share the device address."),
+        "GEN-110": tr(u"Восстановите привязку марки к объекту.", u"Reattach the tag to its object."),
+        "CAB-101": tr(u"Проверьте путь цепи и расчёт длины.", u"Check circuit path and length calculation."),
+        "CAB-102": tr(u"Проверьте, нужен ли проводник для этой цепи, и назначьте его.", u"Check whether this circuit needs a conductor and assign it if required."),
+        "CAB-103": tr(u"Проверьте подключение цепи к источнику.", u"Check the circuit source connection."),
+        "SCH-101": tr(u"Сверьте комплект, адрес, обозначение и тип узла с устройством.", u"Compare set, address, designation and node type with the device."),
+        "SCH-103": tr(u"Сверьте количество узлов и устройств по адресу и обозначению.", u"Compare node and device counts by address and designation."),
+        "legend": tr(u"Проверьте требование к легенде и её размещение.", u"Check legend requirements and placement."),
+        "required_view": tr(u"Проверьте назначение листа и размещение обязательного вида.", u"Check sheet purpose and required view placement."),
+    }
+    action = actions.get(key, row.criterion)
+    if key == "schematic":
+        action = row.detail if partial else actions["SCH-101"]
+    place = u" · ".join(filter(None, [row.kit, row.number, row.sheet, row.view, row.level,
+                                      row.family, row.type_name, u"ID {}".format(row.element_id) if row.element_id else u""]))
+    return dict(rank=rank, severity=importance_levels()[rank], place=place, action=action)
+
+
+def card_text(row, card):
+    parts = [row.rule, card["place"]]
+    if row.detail not in (card["action"], row.rule):
+        parts.append(row.detail)
+    counts = row.key == "SCH-103"
+    if row.actual:
+        parts.append((tr(u"На схеме", u"On diagram") if counts else tr(u"Фактически", u"Actual")) + u" · " + row.actual)
+    if row.expected:
+        parts.append((tr(u"В модели", u"In model") if counts else tr(u"Ожидается", u"Expected")) + u" · " + row.expected)
+    parts.append(tr(u"Что сделать", u"Action") + u" · " + card["action"])
+    return u"\n".join(filter(None, parts))
+
+
+def result_cards(rows, items):
+    return [finding_card(row, (row.key == "graphic_overlap" and item.point is None) or
+                         (row.key == "schematic" and isinstance(item.field, tuple)))
+            for row, item in zip(rows, items)]
+
+
+def grouped_indices(indices, causes, cards):
+    """Select a visible representative even when the primary row is filtered out."""
+    groups = OrderedDict()
+    for i in indices:
+        groups.setdefault(causes[i], []).append(i)
+    for cause, members in groups.items():
+        members.sort(key=lambda i: (cards[i]["rank"], i+1 != cause, i))
+    return sorted(groups.values(), key=lambda ids: (cards[ids[0]]["rank"], causes[ids[0]]))
 
 
 def columns():
@@ -53,7 +129,7 @@ def columns():
     ]
 
 
-def tables(model, sheet_count, checks, rows, status):
+def tables(model, sheet_count, checks, rows, status, cards=None, causes=None):
     """Summary, all findings, per-system tabs and explicit coverage limitations."""
     from lowlife.xlsx_io import Formula
     groups = OrderedDict()
@@ -88,6 +164,14 @@ def tables(model, sheet_count, checks, rows, status):
     for name, items in groups.items():
         sheets.append((name, [header] + items, widths))
     sheets.append((tr(u"Невыполненные проверки", u"Skipped checks"), skipped, [23, 50, 95]))
+    if cards:
+        overview = [[tr(u"Группа", u"Group"), tr(u"Важность", u"Priority"), tr(u"ID элемента", u"Element ID"),
+                     tr(u"Замечание", u"Finding"), tr(u"Что сделать", u"Action")]]
+        for members in grouped_indices(range(len(rows)), causes, cards):
+            for i in members:
+                overview.append([u"#{}".format(causes[i]), cards[i]["severity"], rows[i].element_id,
+                                 rows[i].rule, cards[i]["action"]])
+        sheets.append((tr(u"Группы замечаний", u"Finding groups"), overview, [14, 26, 18, 45, 80]))
     return sheets
 
 
@@ -140,8 +224,8 @@ def snapshot(doc, checks, findings, settings):
             if not level and view is not None:
                 level = safe_name(getattr(view, "GenLevel", None))
             kit = f.kit or kit
-            expected = f.expected if f.expected is not None else title
-            actual = f.actual if f.actual is not None else f.rule
+            expected = f.expected if f.expected is not None else u""
+            actual = f.actual if f.actual is not None else u""
             rows.append(Row(key or check.key, title, system_name(check.key, kit), kit, number,
                             safe_name(f.sheet), safe_name(view), level, source, link_id, eid, family, kind,
                             unicode(expected), unicode(actual), rule, detail, sheet_id or u"", u""))

@@ -110,3 +110,55 @@ def test_node_problem_distinguishes_blank_from_absent():
     assert both[4] == ("Kit", "Address")
     assert "Kit" in both[0] and "Address" in both[0]
     assert "K-1" not in core.node_match_problem("Kit", "K-2", "Address", "", "K-1")[1]
+
+
+def test_history_scope_ignores_drafts_and_unrelated_diagram_options():
+    checks = ["schematic", "frame", "SCH-103"]
+    def scopes(rows, limits=None):
+        config = {} if rows is None else {"mapping_rows": rows}
+        return hist.check_scopes(checks, limits or {}, config, [], [], ["sheet"], None)
+
+    draft = dict(enabled=False, designation="X", node_family="Diagram", node_type="Box",
+                 model_family="Equipment", model_type="A")
+    initial = scopes(None)
+    assert scopes([draft]) == initial
+    active = dict(draft, enabled=True)
+    enabled = scopes([active])
+    assert enabled["frame"] == initial["frame"]
+    assert enabled["schematic"] != initial["schematic"]
+    assert enabled == scopes([dict(active, hits=42), draft])
+    assert "SCH-103" not in scopes([active], {"SCH-103": "incomplete"})
+
+
+def test_scopes_require_sheets_but_allow_model_only_checks():
+    scopes = hist.check_scopes(["frame", "CAB-103"], {}, {}, [], [], [], None)
+    assert set(scopes) == {"CAB-103"}
+
+
+def test_search_accepts_words_in_different_columns_and_keeps_source_indices():
+    from lowlife.documentation_report import Row, filtered_indices
+    empty = Row(*([""] * len(Row._fields)))
+    rows = [empty, empty._replace(kit="Alpha", element_id="421", detail="Box X5"), empty]
+    assert filtered_indices(rows, query="x5 421") == [1]
+    assert filtered_indices(rows, kit="Beta", query="421") == []
+    assert filtered_indices(rows, query="  ") == [0, 1, 2]
+
+
+def test_cards_distinguish_partial_geometry_and_confirmed_clash():
+    from lowlife import documentation_report as report
+    from types import SimpleNamespace as Stub
+    row = report.Row(*([""] * len(report.Row._fields)))._replace(key="graphic_overlap", element_id="101")
+    cards = report.result_cards([row, row], [Stub(point=None), Stub(point=(0, 0))])
+    assert [card["rank"] for card in cards] == [2, 0]
+    assert cards[0]["action"] != cards[1]["action"]
+    assert "101" in report.card_text(row, cards[0])
+    assert report.grouped_indices([0, 1], [1, 1], cards) == [[1, 0]]
+    assert report.grouped_indices([0], [1, 1], cards) == [[0]]
+
+
+def test_missing_device_sets_group_only_by_plan_family_and_kit():
+    from types import SimpleNamespace as Stub
+    rows = [Stub(key="GEN-105", family=family, kit=kit)
+            for family, kit in [("A", "K"), ("A", "K"), ("A", "K"), ("B", "K"), ("A", "L")]]
+    locations = [Stub(view=view, target=i) for i, view in enumerate("11211")]
+    assert hist.primary_groups(rows, locations, [None]*5) == [1, 1, 3, 4, 5]
