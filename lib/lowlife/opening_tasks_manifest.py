@@ -2,10 +2,11 @@
 """Authoritative ribbon entry points and role-specific opening task actions."""
 from lowlife.i18n import N_, tr
 
-VERSION=26
+VERSION=27
 INTERFACES={'VIS':'VISInterface','KR':'KRInterface','AR':'ARInterface'}
 INSTALL_DISCIPLINES={u'ОВиК':'VIS',u'ВК':'VIS',u'ЭОМ':'VIS',u'СС':'VIS',u'АК':'VIS',u'КР':'KR',u'АР':'AR'}
-COMMON=('highlight','refresh','settings','journal_setup','journal_open','journal_status','parts_refresh')
+COMMON=('highlight','refresh','settings','journal_setup','journal_open','journal_status','parts_refresh',
+        'comment','summary','project_code')
 ACTIONS={
     'VIS': (
         ('place',N_(u'Расставить боксы')),
@@ -23,6 +24,7 @@ ACTIONS={
         ('change_part',N_(u'Изменить номер корпуса')),
     ),
     'AR': (
+        ('ar_agree',N_(u'Согласовать')),
         ('ar_show',N_(u'Показать конструкцию АР')),
         ('ar_accept',N_(u'Принять задания АР')),
         ('ar_merge',N_(u'Объединить АР')),
@@ -30,6 +32,7 @@ ACTIONS={
         ('ar_remove',N_(u'Отработать отзыв АР')),
     ),
     'KR': (
+        ('agree',N_(u'Согласовать')),
         ('show',N_(u'Показать конструкцию')),
         ('accept',N_(u'Принять задания КР')),
         ('merge',N_(u'Объединить')),
@@ -47,16 +50,16 @@ ACTION_GROUPS={
     'VIS': ((N_(u'Задания КР'),('place','issue','confirm')),
             (N_(u'Задания АР'),('place_ar','issue_ar','confirm_ar')),
             (N_(u'Контроль'),('remark_show','highlight','focus','control','neighbors','delete_boxes','change_part','withdraw'))),
-    'KR': ((N_(u'Принятие'),('show','accept','merge','reject','remove')),
+    'KR': ((N_(u'Принятие'),('show','agree','accept','merge','reject','remove')),
            (N_(u'Виды'),('highlight','structures','kr_plans','kr_sections'))),
-    'AR': ((N_(u'Принятие'),('highlight','ar_show','ar_accept','ar_merge','ar_reject','ar_remove')),),
+    'AR': ((N_(u'Принятие'),('highlight','ar_show','ar_agree','ar_accept','ar_merge','ar_reject','ar_remove')),),
 }
 
 
 def action_groups(role):
     return ACTION_GROUPS[validate_role(role)]+(
-        (N_(u'Обмен'),('refresh','journal_open','journal_status')),
-        (N_(u'Настройки'),('settings','parts_refresh','journal_setup')))
+        (N_(u'Обмен'),('refresh','comment','summary','journal_open','journal_status')),
+        (N_(u'Настройки'),('settings','project_code','parts_refresh','journal_setup')))
 
 
 def validate_role(role):
@@ -77,7 +80,14 @@ def validate_action(role,action):
 
 
 def action_hint(action):
+    if action in ('agree','ar_agree'):
+        return tr(u'Согласовать текущую ревизию без создания проёма. Для вырезания используйте «Принять».',
+                  u'Agree to this revision without cutting an opening. Use Accept to cut it.')
     return {
+        'summary':tr(u'Все выдачи объекта в текущей модели и загруженных связях, решения и переписка.',
+                     u'All project releases, decisions and discussion from this model and its loaded links.'),
+        'comment':tr(u'Написать по выбранным заданиям без изменения решения. История видна под таблицей.',
+                     u'Comment on the selected tasks without changing the decision. History is below the table.'),
         'neighbors':tr(u'Проверить окончательные размеры боксов с запасами на пересечение соседних стен выбранных связей. Открыть отдельный список с подсветкой.',
                        u'Check final box sizes including clearances against neighboring walls in their host links. Open a separate list with highlighting.'),
         'delete_boxes':tr(u'Выбрать собственные боксы в списке и удалить из текущей модели после подтверждения ID. История выпусков сохраняется; это не отзыв задания.',

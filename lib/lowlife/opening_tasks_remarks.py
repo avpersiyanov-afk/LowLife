@@ -73,6 +73,7 @@ def state(task,receipt,group):
     if task['status']=='withdrawn':
         return 'closed' if current and receipt.get('status')=='withdrawn' else 'withdraw_pending'
     if current and receipt.get('status')=='accepted':return 'closed'
+    if current and receipt.get('status')=='agreed':return 'review'
     if current and receipt.get('status')=='rejected':return 'correction'
     return 'review' if task['revision']>group['revisions'][key] else 'correction'
 
