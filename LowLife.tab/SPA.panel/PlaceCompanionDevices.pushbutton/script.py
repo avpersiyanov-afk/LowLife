@@ -15,7 +15,9 @@ clr.AddReference('RevitAPI')
 clr.AddReference('RevitAPIUI')
 
 from Autodesk.Revit.DB import *
-from pyrevit import revit, forms, script as pyrevit_script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script
+forms = Forms()
 
 from lowlife.geometry import get_document_levels
 from lowlife.companion_placement import collect_elements_by_type_ids, place_companions_for_pair

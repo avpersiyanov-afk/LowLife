@@ -7,21 +7,26 @@
 `refs/heads/<ветка>` или `packed-refs`; detached HEAD — хеш прямо в HEAD.
 """
 
+try:
+    basestring
+except NameError:
+    basestring = str
+
 import io
-from lowlife.i18n import N_, tr
+from lowlife.i18n import N_, source_text, tr
 import os
 import re
 
 REPO_URL = u"https://github.com/avpersiyanov-afk/LowLife"
-MAIN_REF_URL = REPO_URL.replace("github.com/", "api.github.com/repos/") + "/git/ref/heads/main"
-TAGLINE = N_(u"Слаботочные системы в Revit")
+MAIN_REF_URL = REPO_URL + u".git/info/refs?service=git-upload-pack"
+TAGLINE = N_(u"Проектировать слаботочку теперь не так больно")
 DISCIPLINES = N_(u"СКС · СКУД · СОТ · СОУЭ · СПС · СПА · КНК")
 PARAMS_URL = REPO_URL + u"/blob/main/docs/parameters.md"
 # Лицензия — файл LICENSE в корне репозитория; меняя её, поправьте и раздел
 # «Лицензия» в README.md.
 LICENSE_TEXT = N_(u"MIT — предоставляется «как есть», без гарантий")
 LICENSE_URL = REPO_URL + u"/blob/main/LICENSE"
-COPYRIGHT = u"© 2026 Андрей Персиянов"
+COPYRIGHT = source_text(u"© 2026 Андрей Персиянов")
 
 # Поддерживаемые версии Revit — то же, что таблица в README.md
 # («Поддерживаемые версии Revit»); меняя одно, поправьте и другое.
@@ -39,8 +44,8 @@ def revit_support_summary():
     """Однострочный список поддерживаемых версий для окна."""
     parts = []
     for first, last, status in REVIT_SUPPORT:
-        years = u"{}".format(first) if first == last else u"{}–{}".format(first, last)
-        parts.append(u"{} — {}".format(years, tr(status)))
+        years = u"{}".format(first) if first == last else u"{}\u2013{}".format(first, last)
+        parts.append(u"{} \u2014 {}".format(years, tr(status)))
     return u"; ".join(parts)
 
 
@@ -104,6 +109,14 @@ def main_status(revision, response):
     """Compare full commit IDs. A different HEAD may also be ahead of main."""
     obj = response.get("object") if isinstance(response, dict) else None
     sha = obj.get("sha") if isinstance(obj, dict) and obj.get("type") == "commit" else None
+    # Git smart HTTP v0. The main pkt-line is 61 bytes (003d) including
+    # its length prefix and LF. Ignore HEAD, tags and similarly named refs.
+    header = u"001e# service=git-upload-pack\n0000"
+    if (isinstance(response, basestring) and response.startswith(header)
+            and response.endswith(u"0000")):
+        match = re.search(r"(?m)^003d([0-9a-fA-F]{40}) refs/heads/main\n", response[len(header):])
+        if match:
+            sha = match.group(1)
     if not revision or not re.match(r"^[0-9a-fA-F]{40}\Z", u"{}".format(revision[1])):
         return tr(u"Локальный коммит неизвестен")
     if not re.match(r"^[0-9a-fA-F]{40}\Z", u"{}".format(sha)):

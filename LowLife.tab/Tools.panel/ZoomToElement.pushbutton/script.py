@@ -20,7 +20,9 @@ clr.AddReference('RevitAPIUI')
 
 from Autodesk.Revit.DB import XYZ
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 
 from lowlife import linked_elements, select_list
 
@@ -32,7 +34,7 @@ TITLE = tr(u"Зум к элементу")
 
 
 def ask_element_by_id():
-    raw = forms.ask_for_string(
+    raw = select_list.show_dropdown(None,
         default="",
         prompt=tr(u"Введите ID элемента (модели или связи), к которому нужно приблизить вид:"),
         title=TITLE

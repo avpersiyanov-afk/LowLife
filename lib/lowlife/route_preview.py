@@ -22,7 +22,8 @@ from Autodesk.Revit.UI.Selection import ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System.Collections.Generic import List
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from lowlife.circuit_builtins import circuit_panel_name

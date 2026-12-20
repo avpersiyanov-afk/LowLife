@@ -4,7 +4,8 @@
 import os
 from collections import Counter
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from System import String
 from System.Collections.Generic import List

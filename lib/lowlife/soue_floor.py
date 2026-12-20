@@ -982,7 +982,8 @@ def run(doc, levels, tasks, settings, apartment_symbol, speakers, table, progres
 
 def ask_levels(doc, title):
     """Выбор уровней (по умолчанию отмечены все). None — отмена."""
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife import select_list
 
     levels = get_levels(doc)

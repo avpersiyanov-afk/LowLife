@@ -9,7 +9,10 @@ __doc__ = (
 
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from Autodesk.Revit.UI.Selection import ObjectType
-from pyrevit import forms, revit, script
+from lowlife import select_list
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 
 from lowlife import fire_boxes, tray_connection, tray_connection_core, tray_tags
 from lowlife.i18n import tr
@@ -47,7 +50,7 @@ def _selected_segments():
 
 
 def _angle():
-    raw = forms.ask_for_string(
+    raw = select_list.show_dropdown(None,
         default="45",
         prompt=tr(
             u"Угол наклонного участка к горизонту, градусы (2–88):",

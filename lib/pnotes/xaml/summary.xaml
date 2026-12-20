@@ -17,7 +17,7 @@
     <DockPanel Margin="14">
         <StackPanel DockPanel.Dock="Top">
             <TextBlock x:Name="txtProject" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
-            <TextBlock x:Name="txtNotice" Foreground="#B04A00" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+            <TextBlock x:Name="txtNotice" Foreground="{DynamicResource LowLife.AccentLabel}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
             <WrapPanel Margin="0,10,0,8">
                 <ComboBox x:Name="cmbStatus" Width="120"/>
                 <ComboBox x:Name="cmbType" Width="150"/>
@@ -51,10 +51,10 @@
                 <Style TargetType="DataGridRow">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding overdue}" Value="1">
-                            <Setter Property="Background" Value="#FDE7E9"/>
+                            <Setter Property="Background" Value="{DynamicResource LowLife.DangerSurface}"/>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding closed}" Value="1">
-                            <Setter Property="Foreground" Value="#9E9E9E"/>
+                            <Setter Property="Foreground" Value="{DynamicResource LowLife.Muted}"/>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding status}" Value="Не отправлено">
                             <Setter Property="FontStyle" Value="Italic"/>
@@ -81,7 +81,7 @@
                             <Setter Property="Margin" Value="2,3"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding need_answer}" Value="1">
-                                    <Setter Property="Background" Value="#FFE0B2"/>
+                                    <Setter Property="Background" Value="{DynamicResource LowLife.Editable}"/>
                                     <Setter Property="FontStyle" Value="Italic"/>
                                 </DataTrigger>
                             </Style.Triggers>

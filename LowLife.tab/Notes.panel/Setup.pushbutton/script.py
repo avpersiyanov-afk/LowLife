@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife.i18n import tr
 from pnotes import ui
 

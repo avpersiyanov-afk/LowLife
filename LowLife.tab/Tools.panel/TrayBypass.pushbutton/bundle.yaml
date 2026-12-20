@@ -1,3 +1,3 @@
 title_en: "Tray\nbypass"
-tooltip: Выберите прямой горизонтальный лоток в своей модели. Для горизонтальных сетей из связей выберите обход сверху или снизу, для стояков — слева или справа. Задайте угол отводов. Связи АР и КР пропускаются.
-tooltip_en: Select a straight horizontal tray in your model. Pass above or below horizontal services in links, or left or right of risers. Specify the bend angle. Architectural and structural links marked AR or KR are skipped.
+tooltip: Выберите прямой горизонтальный лоток в своей модели. Кнопка автоматически подберёт угол отводов и сторону обхода сетей из связей. Горизонтальные сети обходит по высоте, стояки — в плане. Связи АР и КР пропускаются.
+tooltip_en: Select a straight horizontal tray in your model. The tool automatically chooses the bend angle and passes above or below horizontal services and to either side of risers in linked models. Links marked AR or KR are skipped.

@@ -48,7 +48,8 @@ def load():
 
 def edit(doc, view):
     from Autodesk.Revit.DB import FilteredElementCollector, TextNoteType
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife import select_list, settings_transfer, equipment_tags
     from lowlife.equipment_tags import _safe_name
 

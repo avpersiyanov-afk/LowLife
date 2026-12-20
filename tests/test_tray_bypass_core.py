@@ -1,7 +1,38 @@
 import pytest
 
-from lowlife.tray_bypass_core import plan_bypass, route_crossing
+from lowlife.tray_bypass_core import automatic_routes, plan_bypass, route_crossing
 from lowlife.tray_connection_core import slope_angle_deg
+
+
+def test_automatic_routes_try_nearest_then_opposite_before_changing_angle():
+    pipe = dict(start=4, end=5, mode="vertical", vertical_min=-.2, vertical_max=.5)
+    routes = list(automatic_routes((0, 0, 0), (10, 0, 0), (0, 1, 0),
+                                   [pipe], .2, .05, .1))
+    assert [angle for angle, _ in routes[:2]] == [45, 45]
+    assert routes[0][1][2][2] < 0 < routes[1][1][2][2]
+    assert len(set(tuple(points) for _, points in routes)) == len(routes)
+    for angle, points in routes:
+        assert slope_angle_deg(points[1], points[2]) == pytest.approx(angle)
+
+
+def test_automatic_routes_skip_angles_that_do_not_fit():
+    riser = dict(start=.55, end=1, perp_min=-.2, perp_max=.2)
+    args = ((0, 0, 0), (10, 0, 0), (0, 1, 0))
+    angle, points = next(automatic_routes(*args + ([riser], .2, .05, .1)))
+    assert angle == 60
+    assert 0 < points[1][0] < points[2][0]
+    for hits in ([], [dict(riser, start=.15)]):
+        assert not list(automatic_routes(*args + (hits, .2, .05, .1)))
+
+
+def test_automatic_routes_choose_sides_independently_for_separate_groups():
+    riser = dict(start=3, end=4, perp_min=-.2, perp_max=.1)
+    other = dict(start=7, end=8, perp_min=-.1, perp_max=.2)
+    routes = [p for a, p in automatic_routes(
+        (0, 0, 0), (12, 0, 0), (0, 1, 0), [riser, other], .2, .05, .1)
+              if a == 45]
+    assert routes[0][2][1] > 0 > routes[0][6][1]
+    assert len(set((p[2][1], p[6][1]) for p in routes)) == 4
 
 
 @pytest.mark.parametrize("sign", [-1, 1])

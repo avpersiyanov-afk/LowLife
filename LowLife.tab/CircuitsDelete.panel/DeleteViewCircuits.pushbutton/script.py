@@ -18,7 +18,9 @@ __author__ = "Pipers"
 from Autodesk.Revit.DB import FilteredElementCollector, BuiltInCategory
 from lowlife.i18n import tr
 
-from pyrevit import revit, forms, script as pyrevit_script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script
+forms = Forms()
 
 doc = revit.doc
 view = doc.ActiveView

@@ -6,7 +6,9 @@ __author__ = "Pipers"
 import traceback
 from lowlife.i18n import tr
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 from lowlife import select_list
 
 from System.Collections.Generic import List

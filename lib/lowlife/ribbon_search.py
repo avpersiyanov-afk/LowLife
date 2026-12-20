@@ -24,7 +24,8 @@ import os
 import traceback
 from lowlife.i18n import tr
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from System import Object, TimeSpan
 from System.Windows import (Thickness, CornerRadius, FontWeights, TextTrimming, TextWrapping,
                             Rect)
@@ -48,12 +49,9 @@ MAX_TOOLTIP = 160
 
 _XAML = os.path.join(os.path.dirname(__file__), "xaml", "ribbon_search.xaml")
 
-_GREY = SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77))
-_ACCENT = SolidColorBrush(Color.FromRgb(0xC0, 0x66, 0x10))  # тёмный вариант оранжевого логотипа — читается на белом
-
 
 def _short(text, limit=MAX_TOOLTIP):
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + u"…"
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + u"\u2026"
 
 
 def button_row(entry):
@@ -64,7 +62,7 @@ def button_row(entry):
     title.TextTrimming = TextTrimming.CharacterEllipsis
     panel = TextBlock()
     panel.Text = ribbon_catalog.localized(entry, u"panel_title")
-    panel.Foreground = _ACCENT
+    panel.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.AccentLabel')
     panel.Margin = Thickness(12, 0, 0, 0)
     head = DockPanel()
     DockPanel.SetDock(panel, Dock.Right)
@@ -77,7 +75,7 @@ def button_row(entry):
     if tooltip:
         hint = TextBlock()
         hint.Text = _short(tooltip)
-        hint.Foreground = _GREY
+        hint.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
         hint.FontSize = 11
         hint.TextWrapping = TextWrapping.Wrap
         box.Children.Add(hint)

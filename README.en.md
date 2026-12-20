@@ -186,7 +186,7 @@ Five panels (ladder / perforated / solid / wire mesh / on the roof), each with f
 - **Line length** — total length of the selected generic models by type.
 - **Section by family** — builds a cropped section through the selected family or linear system element (tray, conduit, pipe, wall) with a view template, type and name by mask; in height — up to the next floor of the same building; for several elements — one shared section or one per element.
 - **AR level snapshot** saves selected levels of a loaded architectural link to JSON. Shift+click either AR button to set the folder and categories.
-- **Check AR changes** compares the same link with its latest snapshot, offers to create change plans and saves a new snapshot.
+- **Check AR changes** compares the same link with its latest snapshot. “HTML only” shows changes on a vector plan with walls, doors and rooms from the linked model without creating views or updating the baseline. The second option saves HTML and a new snapshot and creates plans for element changes on existing levels.
 - **Views by level** — creates plans for all (or chosen) model levels from the ticked view templates, named by a mask ({Level}, {View group and purpose}, {Floor}, {Building}, {Elevation}…); an existing view with the same name only gets the template; optionally aligns the view range. [Instructions →](docs/en/level-views.md)
 - **Linked views** — choose views for several linked models in one dialog and apply By linked view display together on the current host view. Revit 2024+. [Instructions →](docs/en/link-views.md)
 - **View range** — aligns the view range of plans (selected in the Project Browser, or the active one): bottom and depth — the plan's level, cut plane — +1200 mm (+900 mm if the next floor is less than 1400 mm away), top — the next floor −200 mm; the next floor is found by the level name pattern (same building, another floor) set in the button's settings (Shift+click).
@@ -233,8 +233,7 @@ The cable catalog is the «Electrical Circuits» key schedule whose rows the cir
 <details>
 <summary><b>Families</b></summary>
 
-- **Load families** — loads the chosen families/types from a .rfa catalog folder into the model.
-- **Update/check families** — shows how up to date the model's families are and updates them from the catalog.
+- **Family manager** — browse RFA files, select types, compare and update families. [Guide →](docs/en/families-panel.md)
 
 [Instructions →](docs/en/families-panel.md)
 </details>

@@ -12,7 +12,8 @@ from lowlife.i18n import N_, tr
 clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from lowlife import geometry, level_views, level_views_core as core, settings_transfer
@@ -285,10 +286,10 @@ def show(doc, templates, levels, settings, level_template, store):
         error = core.validate_mask(mask)
         if error:
             preview_title.Text = tr(u"Маска: ") + error
-            preview_title.Foreground = Brushes.Firebrick
+            preview_title.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Danger')
             preview.Text = u""
             return
-        preview_title.Foreground = Brushes.Black
+        preview_title.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Foreground')
         if not picked:
             preview_title.Text = tr(u"Отметьте шаблоны, для которых создавать виды.")
             preview.Text = u""

@@ -44,7 +44,9 @@ clr.AddReference('RevitAPIUI')
 from Autodesk.Revit.DB import (
     ElementId, FilteredElementCollector, ViewFamilyType, ViewFamily, ViewDrafting
 )
-from pyrevit import revit, forms, script as pyrevit_script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script, EXEC_PARAMS
+forms = Forms()
 
 try:
     from collections import OrderedDict

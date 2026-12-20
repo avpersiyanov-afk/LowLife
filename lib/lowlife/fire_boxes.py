@@ -26,7 +26,9 @@ from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System import Guid, String
 from System.Collections.Generic import List
-from pyrevit import forms, script
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 
 SCHEMA_GUID = Guid('970ca558-37ef-49a1-8e41-d4e10e7ed6d4')
 CURVE_CATS = (DB.BuiltInCategory.OST_DuctCurves, DB.BuiltInCategory.OST_CableTray)
@@ -59,7 +61,8 @@ def is_duct_type(element):
 def type_label(element):
     if element is None:
         return u''
-    name = DB.Element.Name.GetValue(element)
+    from lowlife.scs import safe_element_name
+    name = safe_element_name(element)
     family = getattr(element, 'FamilyName', u'')
     return u'{} : {} [{}]'.format(family, name, eid(element.Id))
 
@@ -953,14 +956,9 @@ def geometry_solids(element):
     return result
 
 
-def mark_targets(doc, settings, progress=None, list_trays=False):
-    """Return flag changes, or all intersecting trays paired with True in read-only list mode."""
-    from lowlife.cable_tray import find_trays_and_fittings
-    from lowlife.opening_tasks_neighbors import overlaps_volume
-    from lowlife.ss1_easy_settings import is_yes_no_param
-
+def nearby_enclosures(doc, settings, volume_provider=None):
+    """Shared recognition and broad phase. Marking requires real material solids."""
     configured = doc.GetElement(settings['box_type_uid']) if settings.get('box_type_uid') else None
-    trays = find_trays_and_fittings(doc)
     boxes = {}
     types = {}
     for cat in CURVE_CATS + FITTING_CATS:
@@ -972,6 +970,8 @@ def mark_targets(doc, settings, progress=None, list_trays=False):
                               any(token in label for token in _BOX_LABELS))
             if types[tid] or read_data(el):
                 boxes[eid(el.Id)] = el
+    if not boxes and volume_provider:
+        return boxes, {}
     if not boxes:
         raise ValueError(tr(u'Короба не найдены. Проверьте тип короба. Отметки сохранены.',
                             u'No enclosures found. Check the enclosure type. Flags are unchanged.'))
@@ -980,12 +980,19 @@ def mark_targets(doc, settings, progress=None, list_trays=False):
     curves = [el for el in boxes.values() if in_categories(el, CURVE_CATS)]
     _, fittings = resolve_route(curves)
     boxes.update(fittings)
-    cats = List[DB.BuiltInCategory]([CURVE_CATS[1], FITTING_CATS[1]])
+    cats = List[DB.BuiltInCategory]()
+    cats.Add(CURVE_CATS[1])
+    cats.Add(FITTING_CATS[1])
     tray_filter = DB.ElementMulticategoryFilter(cats)
     nearby = {}
     for key, box in boxes.items():
         bounds = box.get_BoundingBox(None)
-        volumes = geometry_solids(box)
+        if volume_provider:
+            volumes = volume_provider(box)
+            if not volumes:
+                continue
+        else:
+            volumes = geometry_solids(box)
         if bounds is None or not volumes:
             raise ValueError(tr(u'Нет геометрии короба {}.', u'Missing enclosure geometry: {}.').format(key))
         region = DB.BoundingBoxIntersectsFilter(DB.Outline(bounds.Min, bounds.Max))
@@ -994,6 +1001,17 @@ def mark_targets(doc, settings, progress=None, list_trays=False):
         for element_id in ids:
             nearby.setdefault(eid(element_id), []).extend(volumes)
 
+    return boxes, nearby
+
+
+def mark_targets(doc, settings, progress=None, list_trays=False):
+    """Return flag changes, or all intersecting trays paired with True in read-only list mode."""
+    from lowlife.cable_tray import find_trays_and_fittings
+    from lowlife.opening_tasks_neighbors import overlaps_volume
+    from lowlife.ss1_easy_settings import is_yes_no_param
+
+    trays = find_trays_and_fittings(doc)
+    boxes, nearby = nearby_enclosures(doc, settings)
     changes = []
     name = None if list_trays else settings['inside_flag_param'].strip()
     for index, element in enumerate(trays):

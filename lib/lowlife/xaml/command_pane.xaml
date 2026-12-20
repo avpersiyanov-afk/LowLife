@@ -85,13 +85,20 @@
     </Style>
   </Page.Resources>
   <DockPanel>
-    <Border x:Name="banner" DockPanel.Dock="Top" Background="#191A1D" Padding="12,10">
-      <DockPanel>
-        <TextBlock x:Name="count" DockPanel.Dock="Right" Foreground="#F08C28"
-                   VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12"/>
-        <Image x:Name="brand" Height="22" MaxWidth="98" HorizontalAlignment="Left"/>
-      </DockPanel>
-    </Border>
+    <StackPanel x:Name="banner" DockPanel.Dock="Top">
+      <Border Background="@Chrome@" BorderBrush="@Border@" BorderThickness="0,0,0,1" Padding="16,11">
+        <DockPanel>
+          <Image x:Name="brand" Width="44" Height="44" Margin="0,0,12,0"
+                 RenderOptions.BitmapScalingMode="HighQuality"/>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="LowLife" FontSize="19" FontWeight="Bold" Foreground="@AccentLabel@"/>
+            <TextBlock x:Name="tagline" Foreground="@Muted@" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <TextBlock x:Name="count" Margin="16,10,16,2" TextWrapping="Wrap"
+                 Foreground="@Foreground@" FontWeight="SemiBold" FontSize="13"/>
+    </StackPanel>
     <StackPanel DockPanel.Dock="Top" Margin="9,10,9,9">
       <Border x:Name="searchBar" CornerRadius="7" Background="@Surface@" BorderThickness="1">
         <Border.Style>

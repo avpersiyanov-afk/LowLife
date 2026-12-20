@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """Shift+клик по кнопке «Точки доступа на двери» — мнемосхема двери."""
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife import skud_door_placement_settings as sdps

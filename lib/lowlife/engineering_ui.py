@@ -18,7 +18,8 @@ STATUS = JsonStore('LowLifeEngineeringStatus.json', share=False)
 def configure(doc):
     token=adapter.profile_token(doc)
     if not token:
-        from pyrevit import forms
+        from lowlife.dialogs import Forms
+        forms = Forms()
         forms.alert(tr(u"Для привязки откройте сохранённый проект без отсоединения.",
                        u"Open a saved project without detaching to configure a connection."))
         return
@@ -98,7 +99,9 @@ def select_label_field(doc,cfg,data,tool):
 
 
 def run(doc, action, settings=False):
-    from pyrevit import forms, script
+    from lowlife.dialogs import Forms
+    from pyrevit import script
+    forms = Forms()
     from lowlife.documentation_check_settings import project_settings
     cfg=adapter.connection(doc)
     if settings:
@@ -221,7 +224,8 @@ def run(doc, action, settings=False):
             background(cfg,pending)
 
 def export_json(payload,name):
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife.cloud_io import dumps_ascii
     import os
     path=forms.save_file(file_ext='json',default_name=name)
@@ -232,7 +236,9 @@ def export_json(payload,name):
 
 def transfer_selected(doc,cfg,data):
     """Explicit forward-only command. A failed operation cancels the entire selection."""
-    from pyrevit import forms,revit,script
+    from lowlife.dialogs import Forms
+    from pyrevit import revit, script
+    forms = Forms()
     from Autodesk.Revit.DB import Transaction,TransactionStatus
     from lowlife import scs_settings,skud_settings,sot_settings,fire_alarm_settings
     from lowlife.element_ids import id_value
@@ -286,7 +292,9 @@ def transfer_selected(doc,cfg,data):
 
 
 def check_solution(doc,cfg,data):
-    from pyrevit import forms, revit, script
+    from lowlife.dialogs import Forms
+    from pyrevit import revit, script
+    forms = Forms()
     from lowlife.select_list import SelectFromList
     ctx=adapter.Context(cfg,data,'compare','scan')
     selected=list(revit.get_selection().elements)
@@ -333,7 +341,9 @@ def check_solution(doc,cfg,data):
 
 def check_cables(doc,cfg,data):
     """Report one candidate per physical connection without changing circuit parameters."""
-    from pyrevit import forms, revit, script
+    from lowlife.dialogs import Forms
+    from pyrevit import revit, script
+    forms = Forms()
     from lowlife.element_ids import id_value
     from lowlife.name_by_mask import device_circuits
     from lowlife.select_list import SelectFromList

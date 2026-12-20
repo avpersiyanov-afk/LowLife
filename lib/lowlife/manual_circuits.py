@@ -32,7 +32,9 @@ from Autodesk.Revit.DB.Electrical import ElectricalSystemType
 from Autodesk.Revit.UI.Selection import ObjectType, ISelectionFilter
 from Autodesk.Revit.Exceptions import OperationCanceledException
 
-from pyrevit import revit, forms, script as pyrevit_script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script
+forms = Forms()
 from lowlife import select_list
 
 from lowlife.circuit_builtins import panel_name

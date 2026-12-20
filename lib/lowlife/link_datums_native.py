@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """Native Copy/Monitor session; selected datums still require Revit UI picks."""
 from Autodesk.Revit import DB, UI
-from pyrevit import script, forms
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 from lowlife import link_datums, link_datums_copy
 from lowlife.i18n import tr
 

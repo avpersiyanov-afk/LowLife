@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """Проверка документации и выгрузка реестра листов."""
 
-from pyrevit import EXEC_PARAMS, forms, revit, script
+from lowlife.dialogs import Forms
+from pyrevit import EXEC_PARAMS, revit, script
+forms = Forms()
 
 from lowlife import documentation_check as audit, documentation_check_core as core
 from lowlife import documentation_registry_core as registry

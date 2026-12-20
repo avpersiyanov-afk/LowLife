@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Настроить виды связанных моделей сразу на нескольких основных видах."""
-from pyrevit import forms, revit, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife import link_views, link_views_dialog
 from lowlife.i18n import tr
 

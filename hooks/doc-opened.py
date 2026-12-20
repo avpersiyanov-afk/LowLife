@@ -8,7 +8,7 @@
 3. напоминания «Заметок по проекту» (pnotes, в конце файла).
 
 Тихий мониторинг каталога семейств: если в настройках включено «проверять
-актуальность при открытии» (Shift+клик по кнопке «Обновление/проверка семейств» →
+актуальность при открытии» (Shift+клик по кнопке «Менеджер семейств» →
 вопрос про мониторинг), быстро проверяет — не устарели ли загруженные
 семейства относительно каталога — и, если да, показывает toast.
 Ничего модального, ничего не меняет.
@@ -20,7 +20,9 @@
 from lowlife.i18n import tr
 
 try:
-    from pyrevit import forms, EXEC_PARAMS
+    from lowlife.dialogs import Forms
+    from pyrevit import EXEC_PARAMS
+    forms = Forms()
     from lowlife import family_catalog as fc
 except Exception:
     forms = None
@@ -82,7 +84,7 @@ def _run():
         msg += u"\n" + u", ".join(names[:8])
         if stale > 8:
             msg += u" …"
-    msg += tr(u"\nЗапустите «Обновление/проверка семейств» для обновления.")
+    msg += tr(u"\nОткройте «Менеджер семейств» → «Обновления».", u"\nOpen Family manager → Updates.")
 
     try:
         forms.toast(msg, title=tr(u"Каталог семейств"))

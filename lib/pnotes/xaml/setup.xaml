@@ -10,7 +10,7 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
         <Style x:Key="Hint" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#666666"/>
+            <Setter Property="Foreground" Value="{DynamicResource LowLife.Muted}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
         <Style TargetType="Button">
@@ -69,7 +69,7 @@
             <TextBlock x:Name="txtPreview" TextWrapping="Wrap" Margin="0,8,0,0"/>
             <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
                        Text="Галочка «В заметку» — значение параметра будет сохраняться с каждой заметкой (например, заказчик или стадия). Выбор действует для всей команды. Типы заметок, разделы и список сотрудников правятся на листе «Настройки» в Google Таблице."/>
-            <TextBlock x:Name="txtStatus" Foreground="#B04A00" TextWrapping="Wrap" Margin="0,8,0,0"/>
+            <TextBlock x:Name="txtStatus" Foreground="{DynamicResource LowLife.AccentLabel}" TextWrapping="Wrap" Margin="0,8,0,0"/>
             <StackPanel x:Name="settingsActions">
                 <Button x:Name="btnCancel" Content="Отмена" Margin="8,0,0,0"/>
                 <Button x:Name="btnSave" Content="Сохранить для всей команды" FontWeight="SemiBold"/>
@@ -83,7 +83,7 @@
                 <Style TargetType="DataGridRow">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding filled}" Value="0">
-                            <Setter Property="Foreground" Value="#9E9E9E"/>
+                            <Setter Property="Foreground" Value="{DynamicResource LowLife.Muted}"/>
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>

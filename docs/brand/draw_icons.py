@@ -1029,7 +1029,16 @@ def engineering(c, mode):
         c.circle((65, 65), 14, ORANGE, w=6)
 
 
+def family_manager(c):
+    c.line([(14, 70), (14, 21), (36, 21), (43, 29), (78, 29), (78, 40)])
+    c.polygon([(14, 73), (23, 40), (85, 40), (76, 73)], WHITE, BLUE)
+    c.polygon([(37, 51), (55, 42), (73, 51), (73, 70), (55, 80), (37, 70)], ORANGE, BLUE, 4)
+    c.line([(37, 51), (55, 60), (73, 51)], BLUE, 4)
+    c.line([(55, 60), (55, 79)], BLUE, 4)
+
+
 ICONS = [
+    ("ToolsFamilies.panel/LoadFamiliesFromCatalog.pushbutton", family_manager),
     ("Tools.panel/Engineering.pushbutton", lambda c: engineering(c, 0)),
     ("Tools.panel/ScanEngineering.pushbutton", lambda c: engineering(c, 1)),
     ("Tools.panel/SyncEngineering.pushbutton", lambda c: engineering(c, 2)),

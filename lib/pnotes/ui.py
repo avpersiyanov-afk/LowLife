@@ -8,7 +8,8 @@ import time
 import datetime
 import traceback
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 import clr
 clr.AddReference('System.Data')

@@ -12,7 +12,9 @@ __author__ = "Pipers"
 import traceback
 from lowlife.i18n import tr
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 
 doc = revit.doc
 uidoc = revit.uidoc

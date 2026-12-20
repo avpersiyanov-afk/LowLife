@@ -1,0 +1,198 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LowLife</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:24px 3%;max-width:1800px;background:#f2f5f8;color:#18283b;font:14px/1.45 "Segoe UI",sans-serif}
+header,nav,aside,main,.tools{display:flex;align-items:center;gap:14px}
+header{justify-content:space-between;flex-wrap:wrap}
+strong{font-size:15px;letter-spacing:1px;color:#516176}
+strong:before{content:"";display:inline-block;background:#f08c28;height:12px;width:12px;border-radius:3px;margin-right:8px}
+h1{margin:3px 0;font-size:28px}small,footer,#link{color:#566980;overflow-wrap:anywhere}
+nav{margin:18px 0}
+nav div,article,section{background:white;border:1px solid #dce3eb;border-radius:12px;overflow:hidden}
+nav div{flex:1;padding:13px 18px;font-weight:600;display:flex;align-items:center;justify-content:space-between;border-left:5px solid currentColor}
+nav b{font-size:24px}
+.added{color:#00824c;--bg:#e0f7ec}.removed{color:#ca3543;--bg:#ffeaec}.changed{color:#ae5b00;--bg:#fff0d6}
+button,select{cursor:pointer;background:white;font:600 14px "Segoe UI";color:inherit;border:1px solid #ccd7e2;border-radius:7px;padding:8px 12px;max-width:100%}
+button:hover,select:hover{background:#edf4fc}
+aside{margin-bottom:12px;flex-wrap:wrap}
+.tools{margin-left:auto;gap:6px}
+main{align-items:stretch;gap:12px;--height:clamp(420px,calc(100vh - 350px),980px)}
+article{flex:1;position:relative;background:radial-gradient(#dfe6ee .8px,transparent 1px) 0 0/18px 18px,#fff}
+svg{display:block;width:100%;height:var(--height);cursor:grab;touch-action:none}
+path{vector-effect:non-scaling-stroke;stroke-width:1;fill:none;stroke:#c6d0dc}
+.rooms{stroke:#899bad;stroke-width:1.2}
+.room{fill:#f4f8fc;fill-rule:evenodd;stroke:#c3d2e0;stroke-width:1}
+.wall{fill:#536579;stroke:#384c60;stroke-width:.65;fill-rule:evenodd}
+.door{stroke:#223c57;stroke-width:1.2}
+.roomText{fill:#183451;text-anchor:middle;paint-order:stroke;stroke:white;stroke-width:.26em;pointer-events:none;font-size:var(--font,220px)}
+.small .roomText,.hideRooms .roomText,.hideMarks .mark{display:none}
+label{cursor:pointer}input{accent-color:#24669d;vertical-align:middle}
+#source{font-size:13px;font-weight:600;color:#445970;margin-bottom:8px}
+.mark{stroke:currentColor;fill:currentColor;fill-opacity:.09;stroke-width:2.3;cursor:pointer}
+.mark.removed{stroke-dasharray:6 3}
+.mark:hover,.focus{stroke-width:4;fill-opacity:.28}
+section{width:34%;min-width:315px;height:var(--height);overflow:auto}
+section button{width:100%;text-align:left;border:0;border-bottom:1px solid #dce3eb;border-radius:0;padding:13px 16px;overflow-wrap:anywhere}
+span{display:inline-block;background:var(--bg);padding:3px 8px;border-radius:5px;margin-right:8px;font-size:12px}
+small{display:block;margin-top:6px;font-weight:400}
+.active{background:#edf4fc;box-shadow:inset 4px 0 #346ab3}
+footer{margin-top:12px}
+#notice:not(:empty){padding:10px;background:#fff0d6;margin-bottom:12px}
+[hidden]{display:none}
+@media(max-width:850px){nav,main{flex-wrap:wrap}nav div{flex:1 1 43%;padding:7px}article,section{min-width:100%}aside small{display:none}}
+</style>
+<header><div><strong>LOWLIFE</strong><h1></h1><div id="link"></div></div><b id="times"></b></header>
+<nav></nav><div id="notice"></div>
+<aside><select id="level"></select><select id="filter"></select>
+<label><input id="marks" type="checkbox" checked></label>
+<label><input id="rooms" type="checkbox" checked></label>
+<div class="tools"><button id="minus">−</button><button id="plus">+</button><button id="fit"></button></div></aside>
+<div id="source"></div>
+<main><article><svg></svg></article><section></section></main>
+<footer></footer>
+<script>
+const data=__DATA__;
+const {labels:L,pages}=data, $=s=>document.querySelector(s);
+const svg=$('svg'), list=$('section'), level=$('#level'), filter=$('#filter');
+function add(parent,tag,text,cls=''){
+  const node=document.createElement(tag);
+  node.textContent=text; node.className=cls; parent.append(node); return node;
+}
+document.title=$('h1').textContent=L.title;
+$('#link').textContent=data.link;
+$('#times').textContent=data.times.join('   →   ');
+$('#fit').textContent=L.fit;
+$('#marks').parentNode.append(L.marks);
+$('#rooms').parentNode.append(L.names);
+$('#marks').onchange=()=>svg.classList.toggle('hideMarks',!$('#marks').checked);
+$('#rooms').onchange=()=>svg.classList.toggle('hideRooms',!$('#rooms').checked);
+$('footer').textContent=L.legend;
+const kinds=['added','removed','changed'];
+for(const k of [...kinds,'levels']){
+  const card=add($('nav'),'div',L[k],k);
+  add(card,'b',k==='levels'?pages.length+' / '+data.total:
+    pages.reduce((n,p)=>n+p.items.filter(i=>i.kind===k).length,0));
+}
+pages.forEach(p=>level.add(new Option(p.name+'  ·  '+p.items.length)));
+let frame,drag;
+function view(box){
+  frame=box;
+  svg.setAttribute('viewBox',box.join(' '));
+  const scale=Math.min(svg.clientWidth/box[2],svg.clientHeight/box[3]);
+  svg.classList.toggle('small',scale<.035);
+  svg.style.setProperty('--font',Math.min(270,15/scale)+'px');
+}
+function fit(node){
+  const {x,y,width:w,height:h}=node.getBBox(), m=Math.max(w,h)*.045+200;
+  view([x-m,y-m,w+2*m,h+2*m]);
+}
+function zoom(f,x=frame[0]+frame[2]/2,y=frame[1]+frame[3]/2){
+  view([x+(frame[0]-x)*f,y+(frame[1]-y)*f,frame[2]*f,frame[3]*f]);
+}
+function point(e){
+  return new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+}
+svg.onwheel=e=>{
+  e.preventDefault(); const p=point(e); zoom(e.deltaY<0?.8:1.25,p.x,p.y);
+};
+svg.onpointerdown=e=>{
+  if(e.target.closest('.mark'))return;
+  svg.setPointerCapture(e.pointerId); drag=point(e);
+};
+svg.onpointermove=e=>{
+  if(!drag)return;
+  const p=point(e); view([frame[0]+drag.x-p.x,frame[1]+drag.y-p.y,...frame.slice(2)]);
+};
+svg.onlostpointercapture=()=>drag=null;
+$('#plus').onclick=()=>zoom(.7);
+$('#minus').onclick=()=>zoom(1/.7);
+$('#fit').onclick=()=>fit(svg);
+function path(d,cls){
+  const el=document.createElementNS(svg.namespaceURI,'path');
+  el.setAttribute('d',d); el.setAttribute('class',cls); svg.append(el); return el;
+}
+const line=pts=>'M'+pts.map(([x,y])=>x+','+(-y)).join('L');
+const outline=pts=>line(pts)+'Z';
+function underlay(plan){
+  $('#rooms').disabled=!plan || !plan.rooms.length;
+  $('#source').textContent=plan?L.plan+' · '+plan.view+(plan.skipped?'  ·  '+L.skipped+' '+plan.skipped:''):L.fallback;
+  if(!plan)return;
+  for(const room of plan.rooms)path(room.loops.map(outline).join(''),'room');
+  for(const rings of plan.walls)path(rings.map(outline).join(''),'wall');
+  for(const door of plan.doors)path(door.map(line).join(''),'door');
+  for(const room of plan.rooms){
+    const [x,y]=room.xy;
+    const lines=[room.number];
+    for(const word of room.name.split(' ').filter(Boolean)){
+      const last=lines.length-1;
+      if(!last || lines[last].length+word.length>16)lines.push(word);
+      else lines[last]+=' '+word;
+    }
+    if(!lines[0])lines.shift();
+    lines.forEach((value,i)=>{
+      const t=document.createElementNS(svg.namespaceURI,'text');
+      t.setAttribute('class','roomText');
+      t.setAttribute('x',x);t.setAttribute('y',-y);
+      t.setAttribute('dy',(i*1.14-(lines.length-1)*.57+.32)+'em');
+      t.style.fontWeight=i || !room.number?'400':'700';
+      t.textContent=value;
+      svg.append(t);
+    });
+  }
+}
+function draw(){
+  const p=pages[level.selectedIndex];
+  $('#notice').textContent=[data.warning,p.note].filter(Boolean).join(' · ');
+  svg.replaceChildren(); list.replaceChildren();
+  underlay(p.plan);
+  path(p.bounds.map(([x,y,z,r,t])=>'M'+x+' '+(-y)+'H'+r+'V'+(-t)+'H'+x+'Z').join(''),'bounds');
+  path(p.rooms.map(outline).join(''),'rooms');
+  for(const item of p.items){
+    if(filter.value!=='all' && item.kind!==filter.value)continue;
+    const row=add(list,'button','');
+    add(row,'span',L[item.kind],item.kind);
+    row.append(item.category+' · ID '+item.id);
+    if(item.delta.length)add(row,'small',item.delta.join(' · '));
+    for(const k of ['old','new']){
+      if(item[k]!=='—')add(row,'small',L[k]+'  '+item[k]);
+    }
+    const marks=item.boxes.map(([kind,pts])=>{
+      const mark=path(outline(pts),'mark '+kind);
+      mark.onclick=()=>{row.click();row.scrollIntoView({block:'nearest'})};
+      return mark;
+    });
+    row.onclick=()=>{
+      $('#marks').checked=true; $('#marks').onchange();
+      list.querySelector('.active')?.classList.remove('active');
+      svg.querySelectorAll('.focus').forEach(el=>el.classList.remove('focus'));
+      row.classList.add('active');
+      marks.forEach(el=>{el.classList.add('focus');svg.append(el)});
+      const group=document.createElementNS(svg.namespaceURI,'g');
+      svg.append(group); group.append(...marks); fit(group); zoom(3); group.replaceWith(...marks);
+    };
+  }
+  svg.querySelectorAll('.roomText').forEach(t=>svg.append(t));
+  fit(svg);
+}
+level.onchange=()=>{
+  const items=pages[level.selectedIndex].items;
+  filter.replaceChildren(new Option(L.all+' · '+items.length,'all'));
+  for(const k of kinds){
+    const n=items.filter(i=>i.kind===k).length;
+    if(n)filter.add(new Option(L[k]+' · '+n,k));
+  }
+  draw();
+};
+filter.onchange=draw;
+if(pages.length){
+  $('footer').textContent+=' '+L.coords+'. '+L.hint;
+  window.onresize=()=>view(frame);
+  level.onchange();
+}else{
+  for(const s of ['aside','main','footer'])$(s).hidden=true;
+  $('#notice').textContent=data.warning||L.empty;
+}
+</script>

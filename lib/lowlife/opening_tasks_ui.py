@@ -10,7 +10,9 @@ from collections import OrderedDict
 from Autodesk.Revit.DB import FilteredElementCollector, RevitLinkInstance
 from Autodesk.Revit.UI.Selection import ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
-from pyrevit import forms, revit, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife import select_list
 from lowlife import opening_tasks_core as core
@@ -281,7 +283,7 @@ def kr(settings, action=None, selected=None):
             revit.uidoc.ShowElements(host.Id)
         return
     if action in ('reject','reject_group'):
-        comment = forms.ask_for_string(prompt=tr(u'Причина / замечание',u'Reason / comment'))
+        comment = select_list.show_dropdown(None, prompt=tr(u'Причина / замечание',u'Reason / comment'))
         if comment:
             with revit.Transaction(tr(u'Решение получателя {}',u'Recipient decision: {}').format(settings.get('opening_recipient','KR'))):
                 api.reject(doc,selected,settings,comment,grouped=True)

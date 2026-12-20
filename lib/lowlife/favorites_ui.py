@@ -20,12 +20,13 @@ from lowlife.i18n import N_, tr
 import os
 import traceback
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from System.Windows import (Thickness, DataObject, DragDrop, DragDropEffects, LogicalTreeHelper,
                             SystemParameters)
 from System.Windows.Controls import ListBoxItem, TextBlock
 from System.Windows.Input import MouseButtonState
-from System.Windows.Media import SolidColorBrush, Color, Visual, VisualTreeHelper
+from System.Windows.Media import Visual, VisualTreeHelper
 
 from lowlife import xaml_i18n, favorites, favorites_core, ribbon_catalog, ribbon_search, select_list
 
@@ -34,13 +35,11 @@ _TOO_MANY = N_(u"Своих панелей может быть не больше
 
 _XAML = os.path.join(os.path.dirname(__file__), "xaml", "favorites_ui.xaml")
 
-_GREY = SolidColorBrush(Color.FromRgb(0x99, 0x99, 0x99))
-
 
 def _missing_row(ref):
     text = TextBlock()
     text.Text = tr(u"{} — кнопки больше нет").format(favorites_core.button_key(ref))
-    text.Foreground = _GREY
+    text.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Muted')
     text.Margin = Thickness(2, 3, 2, 3)
     item = ListBoxItem()
     item.Content = text
@@ -51,7 +50,7 @@ def ask_title(default=u"", others=(), reserved=()):
     """Название панели у пользователя (с проверкой) или None — отменил."""
     title = default
     while True:
-        title = forms.ask_for_string(default=title, prompt=tr(u"Название панели на ленте:"),
+        title = select_list.show_dropdown(None, default=title, prompt=tr(u"Название панели на ленте:"),
                                      title=tr(u"Моя панель"))
         if title is None:
             return None

@@ -11,7 +11,8 @@ XLSX_FILTER = u"Excel (*.xlsx)|*.xlsx"
 
 def save_xlsx_path(default_name):
     """Вернуть окончательный путь до чтения существующей книги и записи."""
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
 
     if default_name.lower().endswith(u".xlsx"):
         default_name = default_name[:-5]

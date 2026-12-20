@@ -2861,6 +2861,7 @@
  "Скрипт для таблицы (Code.gs)": "Sheet script (Code.gs)",
  "Скрывать на разрезе уровни других корпусов": "Hide levels from other buildings in the section",
  "Скрыть в связи": "Hide in link",
+ "Проектировать слаботочку теперь не так больно": "Making low-voltage design suck less.",
  "Слаботочные системы в Revit": "Low-voltage systems in Revit",
  "Слева и справа": "Left and right",
  "Слева и справа от семейства": "Left and right of the family",
@@ -4184,5 +4185,15 @@
   "Укажите целую позицию от 1.": "Enter a whole slot number starting at 1.",
   "Щит · {} [ID {}]": "Panel · {} [ID {}]",
   "↑ Выше": "↑ Move up",
-  "↓ Ниже": "↓ Move down"
+  "↓ Ниже": "↓ Move down",
+ "В проекте": "In project",
+ "Выбрать типоразмеры": "Choose types",
+ "Заменять значения параметров типов": "Overwrite type parameter values",
+ "Каталог": "Catalog",
+ "Менеджер семейств": "Family manager",
+ "Нет миниатюры": "No preview",
+ "Обновления": "Updates",
+ "Папка…": "Folder…",
+ "Переименовать по файлу": "Rename to match file",
+ "★ Избранное": "★ Favorites"
 }

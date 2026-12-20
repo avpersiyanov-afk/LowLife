@@ -1,23 +1,18 @@
 <!-- lowlife:i18n -->
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="О программе LowLife" Width="560" SizeToContent="Height"
+        Title="О программе LowLife" Width="920" SizeToContent="Height"
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
         FontFamily="Segoe UI" FontSize="13" Background="White">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="650">
     <StackPanel>
-        <Border Background="Black" Padding="24,22">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                <Image x:Name="logo_img" Width="72" Height="72" Margin="0,0,20,0"
-                       RenderOptions.BitmapScalingMode="HighQuality"/>
-                <Image x:Name="wordmark_img" Height="72" Stretch="Uniform"
-                       VerticalAlignment="Center"/>
-            </StackPanel>
-        </Border>
-        <StackPanel Margin="24,18,24,20">
-            <TextBlock x:Name="tagline_tb" FontSize="16" FontWeight="SemiBold"/>
-            <TextBlock x:Name="disciplines_tb" Foreground="#666666" Margin="0,4,0,14"/>
-            <Grid>
+        <TextBlock x:Name="disciplines_tb" Margin="20,12,20,0" Foreground="#666666"/>
+        <Grid Margin="20,18,20,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="36"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid Grid.Column="0" VerticalAlignment="Top">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
@@ -31,64 +26,68 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <TextBlock Grid.Row="0" Grid.Column="0" Text="Версия:" Foreground="#666666" Margin="0,0,10,4"/>
-                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,6">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Версия:" Foreground="#666666" Margin="0,0,12,9"/>
+                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,9">
                     <TextBlock x:Name="version_tb" FontFamily="Consolas" TextWrapping="Wrap"/>
                     <TextBlock x:Name="main_tb" TextWrapping="Wrap" Margin="0,2,0,0"/>
                 </StackPanel>
-                <TextBlock Grid.Row="1" Grid.Column="0" Text="Дата изменения:" Foreground="#666666" Margin="0,0,10,4"/>
-                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="change_date_tb" Margin="0,0,0,4"/>
-                <TextBlock Grid.Row="2" Grid.Column="0" Text="Ваш Revit:" Foreground="#666666" Margin="0,0,10,4"/>
-                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="revit_tb" Margin="0,0,0,4"/>
-                <TextBlock Grid.Row="3" Grid.Column="0" Text="Версии Revit:" Foreground="#666666" Margin="0,0,10,4"/>
-                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="revit_support_tb" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                <TextBlock Grid.Row="4" Grid.Column="0" Text="Параметры:" Foreground="#666666" Margin="0,0,10,4"/>
-                <TextBlock Grid.Row="4" Grid.Column="1" Margin="0,0,0,4">
-                    <Hyperlink x:Name="params_link" Foreground="#F08C28">
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Дата изменения:" Foreground="#666666" Margin="0,0,12,9"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="change_date_tb" Margin="0,0,0,9"/>
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="Ваш Revit:" Foreground="#666666" Margin="0,0,12,9"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="revit_tb" Margin="0,0,0,9"/>
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="Версии Revit:" Foreground="#666666" Margin="0,0,12,9"/>
+                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="revit_support_tb" TextWrapping="Wrap" Margin="0,0,0,9"/>
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="Параметры:" Foreground="#666666" Margin="0,0,12,9"/>
+                <TextBlock Grid.Row="4" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,0,9">
+                    <Hyperlink x:Name="params_link" Foreground="{DynamicResource LowLife.AccentLabel}">
                         <Run Text="таблица параметров по типам устройств"/>
                     </Hyperlink>
                 </TextBlock>
-                <TextBlock Grid.Row="5" Grid.Column="0" Text="Репозиторий:" Foreground="#666666" Margin="0,0,10,4"/>
-                <TextBlock Grid.Row="5" Grid.Column="1" Margin="0,0,0,4">
-                    <Hyperlink x:Name="repo_link" Foreground="#F08C28">
+                <TextBlock Grid.Row="5" Grid.Column="0" Text="Репозиторий:" Foreground="#666666" Margin="0,0,12,9"/>
+                <TextBlock Grid.Row="5" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,0,9">
+                    <Hyperlink x:Name="repo_link" Foreground="{DynamicResource LowLife.AccentLabel}">
                         <Run x:Name="repo_run"/>
                     </Hyperlink>
                 </TextBlock>
                 <TextBlock Grid.Row="6" Grid.Column="0" Text="Лицензия:" Foreground="#666666" Margin="0,0,10,0"/>
                 <TextBlock Grid.Row="6" Grid.Column="1" TextWrapping="Wrap">
-                    <Hyperlink x:Name="license_link" Foreground="#F08C28">
+                    <Hyperlink x:Name="license_link" Foreground="{DynamicResource LowLife.AccentLabel}">
                         <Run x:Name="license_run"/>
                     </Hyperlink>
                 </TextBlock>
             </Grid>
-            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                <TextBlock Text="Отображение LowLife" FontWeight="SemiBold"/>
-                <RadioButton x:Name="ribbon_mode" Content="На ленте" Margin="18,0,0,0"/>
-                <RadioButton x:Name="window_mode" Content="В отдельном окне" Margin="16,0,0,0"/>
+            <Border Grid.Column="1" Width="1" Background="{DynamicResource LowLife.Border}"/>
+            <StackPanel Grid.Column="2">
+                <WrapPanel>
+                    <TextBlock Text="Отображение LowLife" FontWeight="SemiBold"/>
+                    <RadioButton x:Name="ribbon_mode" Content="На ленте" Margin="18,0,0,0"/>
+                    <RadioButton x:Name="window_mode" Content="В отдельном окне" Margin="16,0,0,0"/>
+                </WrapPanel>
+                <TextBlock Text="Чтобы снова открыть окно, нажмите «Поиск» на панели LowLife."
+                           TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <CheckBox x:Name="auto_cb" Margin="0,10,0,0"
+                          Content="Автоматически обновлять LowLife при запуске Revit"/>
+                <CheckBox x:Name="notify_cb" Margin="0,6,0,0"
+                          Content="Уведомлять об успешном обновлении"/>
+                <DockPanel Margin="0,10,0,0">
+                    <Button x:Name="check_btn" Content="Проверить обновления" Padding="10,4"
+                            DockPanel.Dock="Right" Margin="10,0,0,0"/>
+                    <TextBlock x:Name="update_status" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+                <CheckBox x:Name="snow_cb" Margin="0,10,0,0"
+                          Content="Анимация снега на праздничных иконках"/>
+                <CheckBox x:Name="greeting_cb" Content="Показывать приветствие при запуске Revit"
+                          Margin="0,10,0,0"/>
+                <CheckBox x:Name="usage_cb" Margin="0,6,0,0">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Отправлять автору статистику запусков кнопок LowLife: какая кнопка, когда, имена пользователя Revit и Windows, имя модели, версии LowLife и Revit. Содержимое моделей не отправляется. Помогает понять, что дорабатывать в первую очередь."/>
+                </CheckBox>
             </StackPanel>
-            <TextBlock Text="Чтобы снова открыть окно, нажмите «Поиск» на панели LowLife."
-                       TextWrapping="Wrap" Margin="0,4,0,0"/>
-            <CheckBox x:Name="auto_cb" Margin="0,14,0,0"
-                      Content="Автоматически обновлять LowLife при запуске Revit"/>
-            <CheckBox x:Name="notify_cb" Margin="0,8,0,0"
-                      Content="Уведомлять об успешном обновлении"/>
-            <DockPanel Margin="0,10,0,0">
-                <Button x:Name="check_btn" Content="Проверить обновления" Padding="10,4"
-                        DockPanel.Dock="Right" Margin="10,0,0,0"/>
-                <TextBlock x:Name="update_status" TextWrapping="Wrap" VerticalAlignment="Center"/>
-            </DockPanel>
-            <CheckBox x:Name="snow_cb" Margin="0,10,0,0"
-                      Content="Анимация снега на праздничных иконках"/>
-            <CheckBox x:Name="greeting_cb" Content="Показывать приветствие при запуске Revit"
-                      Margin="0,14,0,0"/>
-            <CheckBox x:Name="usage_cb" Margin="0,8,0,0">
-                <TextBlock TextWrapping="Wrap"
-                           Text="Отправлять автору статистику запусков кнопок LowLife: какая кнопка, когда, имена пользователя Revit и Windows, имя модели, версии LowLife и Revit. Содержимое моделей не отправляется. Помогает понять, что дорабатывать в первую очередь."/>
-            </CheckBox>
-            <TextBlock x:Name="copyright_tb" Foreground="#888888" FontSize="12" Margin="0,14,0,0"/>
-            <Button Content="Закрыть" HorizontalAlignment="Right" Padding="18,5" Margin="0,18,0,0"
+        </Grid>
+        <DockPanel Margin="20,0,20,14">
+            <Button Content="Закрыть" DockPanel.Dock="Right" Padding="18,5"
                     x:Name="close_btn" IsCancel="True" IsDefault="True"/>
-        </StackPanel>
+            <TextBlock x:Name="copyright_tb" Foreground="#888888" FontSize="12" VerticalAlignment="Center"/>
+        </DockPanel>
     </StackPanel>
-    </ScrollViewer>
 </Window>

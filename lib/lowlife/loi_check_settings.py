@@ -40,7 +40,8 @@ from lowlife.i18n import tr, N_
 clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from lowlife import param_autocomplete, settings_core, settings_transfer, loi_check_core as core

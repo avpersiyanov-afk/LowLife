@@ -29,7 +29,8 @@ import clr
 clr.AddReference('PresentationFramework')
 clr.AddReference('PresentationCore')
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from System import Action
 from System.Collections.Generic import List
@@ -212,13 +213,13 @@ def show_dialog(app):
         path = state["sp_path"]
         if not path:
             fop_text.Text = tr(u"К Revit не подключён файл ФОП — выберите существующий или создайте новый.")
-            fop_text.Foreground = Brushes.Firebrick
+            fop_text.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Danger')
         elif state["create_file"]:
             fop_text.Text = tr(u"{}  (будет создан)").format(path)
-            fop_text.Foreground = Brushes.Black
+            fop_text.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Foreground')
         else:
             fop_text.Text = path
-            fop_text.Foreground = Brushes.Black
+            fop_text.SetResourceReference(TextBlock.ForegroundProperty, 'LowLife.Foreground')
 
     refresh_fop_text()
 

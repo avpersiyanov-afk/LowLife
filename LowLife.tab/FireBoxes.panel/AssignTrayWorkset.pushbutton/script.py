@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 __title__ = u'Назначить всем\nлоткам РН'
 
-from pyrevit import forms, revit, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife import cable_tray
 from lowlife.i18n import tr
 

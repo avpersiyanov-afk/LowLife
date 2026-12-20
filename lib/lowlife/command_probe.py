@@ -33,7 +33,8 @@ import io
 import datetime
 
 try:
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
 except Exception:
     forms = None
 

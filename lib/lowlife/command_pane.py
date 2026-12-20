@@ -16,7 +16,8 @@ from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEven
 from System.Windows import Thickness, TextWrapping, VerticalAlignment, Visibility
 from System.Windows.Controls import DockPanel, StackPanel, Button, Expander, TextBlock, Image
 from System.Windows.Input import Key, Keyboard, ModifierKeys
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 _NS = 'LowLife.Commands.N' + uuid.uuid4().hex
 
