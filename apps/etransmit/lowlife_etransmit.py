@@ -13,7 +13,7 @@ if not getattr(sys, 'frozen', False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
 
 from lowlife.i18n import tr
-from transfer import STORE, contents, defaults, parse_model, servers, transfer
+from transfer import STORE, TIMEOUT, WARN_AFTER, contents, defaults, parse_model, servers, transfer
 
 BG = '#f3f6fa'
 INK = '#182d42'
@@ -145,7 +145,7 @@ def browser(parent, model):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title('LowLife eTransmit')
+        root.title('LowLife eTransmit 1.2')
         root.configure(bg=BG)
         root.resizable(True, False)
         root.minsize(680, 1)
@@ -184,10 +184,28 @@ class App:
             button = ttk.Button(body, text=tr('Выбрать…', 'Browse…'), command=action)
             button.grid(row=i*2+1, column=1, padx=(10, 0), pady=(0, 14))
             self.controls.extend((entry, button))
-        tk.Label(body, bg=BG, fg=MUTED, justify='left', text=tr(
-            'Одна модель и отчёт в папке с датой. Без связей и очистки. Рабочие наборы сохраняются.',
-            'One model and report in a dated folder. No linked files or cleanup. Worksets are retained.'
-        )).grid(row=4, column=0, columnspan=2, sticky='w')
+        modes = tk.Frame(body, bg=BG)
+        modes.grid(row=4, column=0, columnspan=2, sticky='ew')
+        self.fast = tk.BooleanVar(value=True)
+        for value, label in ((True, tr('Быстрый · Revit API', 'Fast · Revit API')),
+                             (False, tr('Стандартный · eTransmit', 'Standard · eTransmit'))):
+            radio = tk.Radiobutton(modes, text=label, variable=self.fast, value=value,
+                                   fg=INK, bg=BG, activebackground=BG, selectcolor='white')
+            radio.grid(row=0, column=int(not value), sticky='w', padx=(0, 20))
+            self.controls.append(radio)
+        note = tk.StringVar()
+
+        def explain_mode(*_):
+            note.set(tr('Копия с сервера и краткий отчёт LowLife. Загрузка связей RVT и CAD отключена.',
+                        'Server copy and short LowLife report. RVT and CAD links are disabled.')
+                     if self.fast.get() else
+                     tr('Штатный eTransmit с проверкой зависимостей и подробным отчётом Autodesk.',
+                        'Autodesk eTransmit with dependency checks and a detailed Autodesk report.'))
+
+        self.fast.trace_add('write', explain_mode)
+        explain_mode()
+        tk.Label(modes, textvariable=note, bg=BG, fg=MUTED, wraplength=610, justify='left').grid(
+            row=1, column=0, columnspan=2, sticky='w', pady=(6, 0))
         self.progress = ttk.Progressbar(body, mode='indeterminate')
         self.progress.grid(row=5, column=0, columnspan=2, sticky='ew', pady=(20, 12))
         self.status = tk.StringVar(value=tr('Готово к передаче', 'Ready'))
@@ -200,7 +218,23 @@ class App:
         self.go = ttk.Button(buttons, style='Go.TButton', command=self.start,
                              text=tr('Передать модель', 'Transmit model'))
         self.go.pack(side='right')
+        self.detail = tk.StringVar()
+        self.warning = tk.StringVar()
+        for row, variable, color in ((7, self.detail, MUTED), (8, self.warning, '#964300')):
+            tk.Label(body, textvariable=variable, anchor='w', justify='left', wraplength=610,
+                     bg=BG, fg=color).grid(row=row, column=0, columnspan=2, sticky='ew')
         root.bind('<Control-Return>', lambda _: self.start() if not self.cancel else None)
+
+    def show_progress(self, seconds, label, name, idle):
+        if self.cancel and self.cancel.is_set():
+            return
+        self.status.set('{}  ·  {}:{:02}'.format(label, seconds // 60, seconds % 60))
+        self.detail.set(tr('Последний RVT в журнале — {}', 'Last RVT in journal — {}').format(name)
+                        if name else '')
+        self.warning.set(tr(
+            'Нет изменений в журнале и папке {}:{:02}. Revit может продолжать работу. Общий лимит — {} мин.',
+            'No journal or folder changes for {}:{:02}. Revit may still be working. Total timeout is {} min.'
+        ).format(idle // 60, idle % 60, TIMEOUT // 60) if idle >= WARN_AFTER else '')
 
     def pick_folder(self):
         path = filedialog.askdirectory(initialdir=self.folder.get(), parent=self.root)
@@ -227,6 +261,8 @@ class App:
             if messagebox.askyesno('LowLife eTransmit', tr(
                     'Прервать передачу и закрыть фоновый Revit?', 'Stop transfer and close background Revit?')):
                 self.cancel.set()
+                self.status.set(tr('Отмена передачи…', 'Cancelling transfer…'))
+                self.warning.set('')
                 self.go.configure(state='disabled')
             return
         model, folder = self.model.get().strip(), self.folder.get().strip()
@@ -238,18 +274,20 @@ class App:
             messagebox.showerror('LowLife eTransmit', str(exc))
             return
         self.open.pack_forget()
+        fast = self.fast.get()
         for control in self.controls:
             control.configure(state='disabled')
         self.cancel = threading.Event()
         self.go.configure(text=tr('Отменить', 'Cancel'))
         self.progress.start()
+        self.detail.set('')
+        self.warning.set('')
         self.status.set(tr('Подготовка…', 'Preparing…'))
 
         def job(events):
-            def progress(seconds, running):
-                label = tr('Передача модели', 'Transmitting') if running else tr('Запуск Revit', 'Starting Revit')
-                events.put((lambda: self.status.set('{}  ·  {}:{:02}'.format(label, seconds//60, seconds%60)), None))
-            return transfer(model, Path(folder), self.cancel, progress)
+            def progress(*snapshot):
+                events.put((lambda: self.show_progress(*snapshot), None))
+            return transfer(model, Path(folder), self.cancel, progress, fast=fast)
 
         background(self.root, job, self.done)
 
@@ -257,6 +295,8 @@ class App:
         cancelled = self.cancel.is_set()
         self.cancel = None
         self.progress.stop()
+        self.detail.set('')
+        self.warning.set('')
         self.go.configure(text=tr('Передать модель', 'Transmit model'), state='normal')
         for control in self.controls:
             control.configure(state='normal')
@@ -276,11 +316,13 @@ def check_transfer(root):
     app = App(root)
     target = Path(tempfile.mkdtemp(prefix='LL-check-', dir=Path.home() / 'Documents'))
     try:
-        model = app.model.get()
+        args = [arg for arg in sys.argv[2:] if arg != '--standard']
+        model, = args or [app.model.get()]
         host, *folders, name = parse_model(model)
         if ('Models', name) not in contents(host, folders):
             raise ValueError(model)
-        result = transfer(model, target, threading.Event(), lambda *_: None)
+        result = transfer(model, target, threading.Event(), lambda *_: None,
+                          fast='--standard' not in sys.argv)
         (target / 'success.txt').write_text(str(result), encoding='utf-8')
     except Exception as error:
         (target / 'failure.txt').write_text(str(error), encoding='utf-8')
@@ -295,7 +337,7 @@ if __name__ == '__main__':
         # Do not let Revit inherit the PyInstaller DLL search directory.
         ctypes.windll.kernel32.SetDllDirectoryW(None)
     root = tk.Tk()
-    if sys.argv[1:] == ['--check-transfer']:
+    if sys.argv[1:2] == ['--check-transfer']:
         check_transfer(root)
     else:
         App(root)
