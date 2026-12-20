@@ -233,8 +233,7 @@ The cable catalog is the «Electrical Circuits» key schedule whose rows the cir
 <details>
 <summary><b>Families</b></summary>
 
-- **Load families** — loads the chosen families/types from a .rfa catalog folder into the model.
-- **Update/check families** — shows how up to date the model's families are and updates them from the catalog.
+- **Family manager** — browse RFA files, select types, compare and update families. [Guide →](docs/en/families-panel.md)
 
 [Instructions →](docs/en/families-panel.md)
 </details>

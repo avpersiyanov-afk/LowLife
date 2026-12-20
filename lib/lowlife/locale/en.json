@@ -4181,5 +4181,15 @@
   "Укажите целую позицию от 1.": "Enter a whole slot number starting at 1.",
   "Щит · {} [ID {}]": "Panel · {} [ID {}]",
   "↑ Выше": "↑ Move up",
-  "↓ Ниже": "↓ Move down"
+  "↓ Ниже": "↓ Move down",
+ "В проекте": "In project",
+ "Выбрать типоразмеры": "Choose types",
+ "Заменять значения параметров типов": "Overwrite type parameter values",
+ "Каталог": "Catalog",
+ "Менеджер семейств": "Family manager",
+ "Нет миниатюры": "No preview",
+ "Обновления": "Updates",
+ "Папка…": "Folder…",
+ "Переименовать по файлу": "Rename to match file",
+ "★ Избранное": "★ Favorites"
 }
