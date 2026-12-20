@@ -1,8 +1,68 @@
+# -*- coding: utf-8 -*-
 import pytest
 
 from lowlife.service_circuit_graph import build_graph
 from lowlife.service_circuit_adapters import CircuitRecord
 from lowlife.service_circuit_calculator import calculate_circuit_paths
+
+
+def _junction_case(start, stop, host, margin=0.5, extra=(), pair=(7, 8), **changes):
+    from lowlife.service_circuit_calculator import retry_junctions, report_table
+    from lowlife.service_circuit_marks import mark_text, output_values
+    from lowlife.service_circuit_runtime import build_document_graph
+    c = CircuitRecord("SCS", 10, 1, [2])
+    c.network = "data"
+    first = dict(id=7, p0=(0, 0, 0), p1=(10, 0, 0), host_z=0, workset="SCS",
+                 workset_id=15, network="data", install="pipe")
+    second = dict(first, id=8, p0=start, p1=stop, host_z=host)
+    second.update(changes)
+    curves = [first, second] + [dict(first, **kw) for kw in extra]
+    points = {1: (1, 0, 0), 2: stop}
+    doc = build_document_graph(None, curves=curves, options={"shaft_margin": 0})
+    h = doc.networks["data"]
+    row = calculate_circuit_paths(h, [c], points, .01, .01)[0]
+    assert row["status"] == "no_path"
+    row["network"] = "data"
+    results = {10: row}
+    retry_junctions(doc, results, points, (.01, .01), margin)
+    assert calculate_circuit_paths(h, [c], points, .01, .01)[0]["status"] == "no_path"
+    if results[10]["status"] == "ok":
+        result = results[10]
+        assert result["junction"] == list(pair)
+        assert "J{}-{}".format(*pair) in output_values(result)["route"]
+        assert str(pair[0]) in report_table([result])[1][0][-1]
+        assert u"оценка" in mark_text(result)
+        return result["length"], result["parts"].unknown
+    if margin:
+        assert report_table([results[10]])[1][0][-1]
+
+
+def test_junction_retry_requires_one_local_connection_and_real_runs():
+    assert _junction_case((10.2, 0, 10), (15, 0, 10), 10) == pytest.approx((24, 10.2))
+    assert _junction_case((5, 0, 3), (5, 4, 3), 0) == pytest.approx((11, 3))
+    assert _junction_case((5, .04, 13), (5, 4, 13), 10) == pytest.approx((21, 13.04))
+    assert _junction_case((5, .1, 0), (5, 4, 0), 0) == pytest.approx((8, .1))
+
+
+def test_junction_at_a_split_main_counts_the_shared_node_once():
+    extra = [dict(id=9, p0=(10, 0, 0), p1=(16, 0, 0))]
+    assert _junction_case((9.995, .1, 0), (9.995, 4, 0), 0, extra=extra) == pytest.approx((13.005, .105))
+    # A short missing segment may also be the continuation of an elbow.
+    elbow = [dict(id=9, p0=(10, 0, 0), p1=(10, -5, 0))]
+    assert _junction_case((10, .1, 0), (15, .1, 0), 0, extra=elbow, pair=(8, 9)) == pytest.approx((14.1, .1))
+
+
+def test_junction_retry_rejects_ambiguous_or_unrelated_geometry():
+    for opts in (dict(margin=0), dict(workset_id=16), dict(workset="other"),
+                 dict(host_z=None), dict(margin=.1),
+                 dict(extra=[dict(id=9, p0=(1, 30, 5), p1=(2, 30, 5), host_z=5)])):
+        assert not _junction_case((10.2, 0, 10), (15, 0, 10), 10, **opts)
+    assert not _junction_case((0, 0, 10), (10, 0, 10), 10)
+    assert not _junction_case((5, .1, 0), (8, .1, 0), 0)
+    assert not _junction_case((5, .3, 0), (5, 4, 0), 0)
+    assert not _junction_case((5, .1, 3), (5, 4, 3), 0)
+    assert not _junction_case((5, .04, 13), (5, 4, 13), 10,
+                              extra=[dict(id=9, p0=(0, .08, 0), p1=(10, .08, 0))])
 
 def test_calculate_sequence_path():
     graph=build_graph([{"id":1,"p0":(0,0,0),"p1":(10,0,0),"length":10},{"id":2,"p0":(10,0,0),"p1":(20,0,0),"length":10}])
@@ -58,6 +118,7 @@ def test_coincident_snaps_do_not_replace_custom_path_with_two_leads():
     circuit.path_length = 100
     rows = calculate_circuit_paths(graph, [circuit], {1: (1, 0, 1), 2: (1, 0, 2)})
     assert rows[0]["status"] == "leads_only"
+    assert rows[0]["gap"] == [(1, 0, 0)]
     assert report_table(rows)[1][0][3:7] == ["—", "—", "—", "—"]
 
 
@@ -119,3 +180,184 @@ def test_reserve_port_never_gets_a_length():
     row = calculate_circuit_paths(graph, [c], {1: (0, 0, 0), 2: (1, 0, 0)})[0]
     assert row["status"] == "reserve"
     assert row["length"] is None
+
+
+def test_shared_nearest_endpoint_does_not_hide_run_on_same_component():
+    # A branch ends between two devices. The continuous main is within reach.
+    graph = build_graph([{"id": 8, "p0": (0, 0, 0), "p1": (0, 3, 0)},
+                         {"id": 9, "p0": (-5, 3, 0), "p1": (5, 3, 0)}])
+    c = CircuitRecord("SCS", 1, 1, [2])
+    points = {1: (-1, 0, 0), 2: (2, 0, 0)}
+    row = calculate_circuit_paths(graph, [c], points)[0]
+    assert row["length"] == 9
+    assert set(row["paths"][0].edge_ids) == {9}
+    assert row["leads"] == [6]
+    assert calculate_circuit_paths(graph, [c], points, 2)[0]["status"] == "leads_only"
+
+
+def test_exact_snap_cannot_be_moved_to_force_a_nonzero_path():
+    graph = build_graph([{"id": 8, "p0": (0, 0, 0), "p1": (0, 3, 0)},
+                         {"id": 9, "p0": (-5, 3, 0), "p1": (5, 3, 0)}])
+    c = CircuitRecord("SCS", 1, 1, [2])
+    points = {1: (0, 0, 0), 2: (2, 0, 0)}
+    assert calculate_circuit_paths(graph, [c], points)[0]["length"] is None
+
+
+def test_assigned_route_selects_control_network_and_source_inside_shaft():
+    from lowlife.service_circuit_runtime import build_document_graph
+    c = CircuitRecord("Controls", 1, 1, [2])
+    c.network = "fire"
+    c.route_ids = [7]
+    points = {1: (1, 0, 0), 2: (20, 0, 20)}
+    curves = [{"id": 7, "p0": (0, 0, 20), "p1": (20, 0, 20),
+               "network": "control", "install": "tray"}]
+    shafts = [(9, (-2, -2, -1), (2, 2, 21))]
+    graph = build_document_graph(None, options={"shaft_margin": 0, "system": "auto"},
+                                 curves=curves, shafts=shafts, circuits=[c], points=points)
+    assert c.network == "control"
+    row = calculate_circuit_paths(graph.networks[c.network], [c], points)[0]
+    assert row["length"] == pytest.approx(41)
+    assert set(row["paths"][0].edge_ids) == {7, 9}
+    assert row["parts"].unknown == pytest.approx(21)
+    points[1] = (2.1, 0, 0)
+    assert calculate_circuit_paths(graph.networks[c.network], [c], points)[0]["length"] is None
+
+
+def test_mixed_assigned_networks_and_forced_system_do_not_override_choice():
+    from lowlife.service_circuit_runtime import build_document_graph
+    curves = [{"id": i, "network": k, "p0": (0, 0, 0), "p1": (1, 0, 0)}
+              for i, k in [(7, "control"), (8, "security")]]
+    for mode, ids in [("auto", [7, 8]), ("SPS", [7])]:
+        c = CircuitRecord("SPS", 1, 1, [2])
+        c.network, c.route_ids = "fire", ids
+        build_document_graph(None, options={"shaft_margin": 0, "system": mode},
+                             curves=curves, shafts=[], circuits=[c], points={})
+        assert c.network == "fire"
+
+
+def test_vertical_transition_is_local_to_assigned_ends_and_reported():
+    from lowlife.service_circuit_calculator import calculate_assigned_transition, report_table
+    c = CircuitRecord("SPS", 1, 1, [2])
+    c.network = "fire"
+    c.route_ids = [7, 8]
+    points = {1: (0, 0, 0), 2: (20, 0, 10)}
+    lines = {7: dict(id=7, p0=points[1], p1=(10, 0, 0), workset="SPS",
+                     host_z=-1, network="fire", install="pipe"),
+             8: dict(id=8, p0=(10.1, 0, 10), p1=points[2], workset="SPS",
+                     host_z=9, network="fire", install="pipe")}
+    row = calculate_assigned_transition(c, lines, points, (2, 3), 0.2)
+    assert row["length"] == pytest.approx(30)
+    assert row["parts"].unknown == pytest.approx(10.1)
+    assert report_table([row])[1][0][-1]
+    assert not calculate_assigned_transition(c, lines, points, (2, 3), 0.05)
+    assert not calculate_assigned_transition(c, lines, points, (2, 3), 0)
+    for edit in [dict(workset="other"), dict(network="other"), dict(host_z=-1)]:
+        changed = {7: lines[7], 8: dict(lines[8], **edit)}
+        assert not calculate_assigned_transition(c, changed, points, (2, 3), 0.2)
+    c.route_ids = [7]
+    assert not calculate_assigned_transition(c, lines, points, (2, 3), 0.2)
+
+
+def test_two_possible_level_transitions_must_not_be_guessed():
+    from lowlife.service_circuit_calculator import calculate_assigned_transition
+    c = CircuitRecord("SPS", 1, 1, [2])
+    c.network, c.route_ids = "fire", [7, 8]
+    lines = {i: dict(id=i, p0=(0, 0, z), p1=(10, 0, z), workset="SPS",
+                     host_z=z, network="fire", install="pipe") for i, z in [(7, 0), (8, 10)]}
+    points = {1: (1, 0, 0), 2: (9, 0, 10)}
+    assert not calculate_assigned_transition(c, lines, points, (1, 1), 0.2)
+
+
+def test_two_shaft_sources_cannot_substitute_for_a_drawn_run():
+    from lowlife.service_circuit_risers import shaft_edges
+    lines = [dict(id=7, p0=(0, 0, 20), p1=(20, 0, 20), install="tray")]
+    points = {1: (0, 0, 0), 2: (0, 0, 10)}
+    links = shaft_edges(lines, [(9, (-2, -2, -1), (2, 2, 21))], 0,
+                        sources=list(points.values()))
+    graph = build_graph(lines + links)
+    row = calculate_circuit_paths(graph, [CircuitRecord("SCS", 1, 1, [2])], points)[0]
+    assert row["length"] is None
+
+
+def test_verified_shared_vertical_drop_counts_only_interval_and_flags_estimate():
+    from lowlife.service_circuit_calculator import calculate_shared_drop, report_table
+    from lowlife.service_circuit_marks import mark_text, output_values
+    graph = build_graph([dict(id=12, p0=(0, 0, 0), p1=(10, 0, 0), install="tray")])
+    c = CircuitRecord("Controls", 45, 1, [2])
+    points = {1: (3, 1, -2), 2: (3, 1, -6)}
+    original = calculate_circuit_paths(graph, [c], points)[0]
+    assert original["status"] == "leads_only"
+    row = calculate_shared_drop(graph, original, points)
+    assert row["length"] == 4
+    assert row["parts"].pipe == 4 and row["parts"].tray == 0
+    assert row["paths"][0].node_ids == [(3, 1, -2), (3, 1, -6)]
+    assert row["leads"] == [0]
+    assert row["shared_drop"] == [12]
+    _, table, summary = report_table([row])
+    assert "12" in table[0][-1]
+    assert table[0][13] == u"(0.91, 0.30, -0.61) → (0.91, 0.30, -1.83)"
+    assert u"подвод" in summary
+    assert "D" in output_values(row)["route"]
+    assert u"подвод" in mark_text(row)
+    assert original["length"] is None and len(graph.edges) == 1
+
+
+def test_branch_of_overlapping_leads_follows_drops_and_respects_ring():
+    from lowlife.service_circuit_calculator import calculate_shared_drop
+    graph = build_graph([dict(id=4, p0=(0, 0, 0), p1=(10, 0, 0))])
+    points = {1: (2, 1, -1), 2: (2, 3, -2)}
+    c = CircuitRecord("SPS", 1, 1, [2], "sequence", True)
+    row = calculate_shared_drop(graph, calculate_circuit_paths(graph, [c], points)[0], points)
+    assert [p.length for p in row["paths"]] == [5, 5]
+    assert row["length"] == 10
+
+
+def test_aligned_devices_share_a_branch_even_if_the_junction_is_offset():
+    from lowlife.service_circuit_calculator import calculate_shared_drop
+    g = build_graph([dict(id=4, p0=(0, 0, 0), p1=(0, 5, 0))])
+    c = CircuitRecord("Controls", 2, 1, [2])
+    pts = {1: (1, -0.5, 1), 2: (3, -0.5, 2)}
+    original = calculate_circuit_paths(g, [c], pts)[0]
+    row = calculate_shared_drop(g, original, pts)
+    assert row["length"] == 5
+    assert row["paths"][0].node_ids == [(1, -0.5, 1), (1, -0.5, 0),
+                                       (3, -0.5, 0), (3, -0.5, 2)]
+    pts[2] = (-3, -0.5, 2)
+    assert not calculate_shared_drop(g, calculate_circuit_paths(g, [c], pts)[0], pts)
+
+
+def test_shared_anchor_without_shared_segment_never_creates_a_cable():
+    from lowlife.service_circuit_calculator import calculate_shared_drop
+    g = build_graph([dict(id=4, p0=(0, 0, 0), p1=(10, 0, 0))])
+    c = CircuitRecord("Controls", 2, 1, [2])
+    for pair in [((1, -1, 1), (1, 1, 1)), ((1, 1, 1), (1, 1, 1)),
+                 ((-1, 1, 1), (-2, 2, 2)), ((2, 1, 1), (2, 8, 1))]:
+        pts = {1: pair[0], 2: pair[1]}
+        row = calculate_circuit_paths(g, [c], pts)[0]
+        assert not calculate_shared_drop(g, row, pts)
+    c.route_ids = [4]
+    pts = {1: (1, 1, 1), 2: (1, 1, 2)}
+    assert not calculate_shared_drop(g, calculate_circuit_paths(g, [c], pts)[0], pts)
+
+
+def test_native_network_retry_cannot_override_assigned_or_completed_routes():
+    from lowlife.service_circuit_calculator import retry_system_network
+    c = CircuitRecord("Controls", 45, 1, [2])
+    c.network = "fire"
+    graph = build_graph([])
+    graph.networks = {"control": build_graph([dict(id=8, p0=(0, 0, 0), p1=(5, 0, 0))])}
+    points = {1: (1, 0, 0), 2: (4, 0, 0)}
+    failed = dict(circuit=c, status="off_route", network="fire")
+    rows = {45: failed}
+    c.route_ids = [7]
+    retry_system_network(graph, rows, points, (2, 2))
+    assert rows[45] is failed
+    c.route_ids = []
+    retry_system_network(graph, rows, points, (2, 2))
+    assert rows[45]["network"] == "control"
+    assert rows[45]["length"] == pytest.approx(3)
+    from lowlife.service_circuit_calculator import report_table
+    assert report_table([rows[45]])[1][0][-1]
+    complete = rows[45]
+    retry_system_network(graph, rows, points, (2, 2))
+    assert rows[45] is complete
