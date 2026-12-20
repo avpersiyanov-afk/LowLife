@@ -12,14 +12,13 @@ import re
 from Autodesk.Revit import DB
 from Autodesk.Revit.DB.Electrical import CableTray, CableTrayType
 from Autodesk.Revit.UI.Selection import ObjectType
-from Autodesk.Revit.Exceptions import OperationCanceledException
+from Autodesk.Revit.Exceptions import OperationCanceledException, RegenerationFailedException
 from System.Collections.Generic import List
-from lowlife import select_list
 from lowlife.dialogs import Forms
 from pyrevit import script
 forms = Forms()
 
-from lowlife import fire_boxes, slab_marks, tray_boxes, tray_connection_core
+from lowlife import fire_boxes, slab_marks, tray_boxes
 from lowlife import opening_tasks_mep, tray_boxes_core
 from lowlife import tray_bypass_core as core
 from lowlife.i18n import tr
@@ -179,44 +178,6 @@ def _pick_tray(uidoc):
     return uidoc.Document.GetElement(reference)
 
 
-def _ask_bypass_sides(crossings):
-    vertical_side = None
-    horizontal_side = None
-    if any(item.get("mode") == "vertical" for item in crossings):
-        above = forms.alert(
-            tr(u"\u041e\u0431\u043e\u0439\u0442\u0438 \u0433\u043e\u0440\u0438\u0437\u043e\u043d\u0442\u0430\u043b\u044c\u043d\u044b\u0435 \u0441\u0435\u0442\u0438 \u0441\u0432\u0435\u0440\u0445\u0443?\n\n\u0414\u0430 \u2014 \u0441\u0432\u0435\u0440\u0445\u0443, \u041d\u0435\u0442 \u2014 \u0441\u043d\u0438\u0437\u0443.",
-               u"Bypass horizontal services above?\n\nYes for above, No for below."),
-            yes=True, no=True)
-        vertical_side = 1 if above else -1
-    if any(item.get("mode") != "vertical" for item in crossings):
-        left = forms.alert(
-            tr(u"\u041e\u0431\u0445\u043e\u0434\u0438\u0442\u044c \u0441\u043b\u0435\u0432\u0430 \u0438\u043b\u0438 \u0441\u043f\u0440\u0430\u0432\u0430 \u043e\u0442 \u043f\u0435\u0440\u0435\u0441\u0435\u0447\u0435\u043d\u0438\u044f?\n\n"
-               u"\u0414\u0430 \u2014 \u0441\u043b\u0435\u0432\u0430, \u041d\u0435\u0442 \u2014 \u0441\u043f\u0440\u0430\u0432\u0430, \u0435\u0441\u043b\u0438 \u0441\u043c\u043e\u0442\u0440\u0435\u0442\u044c \u043e\u0442 \u043d\u0430\u0447\u0430\u043b\u0430 \u043b\u043e\u0442\u043a\u0430 \u043a \u0435\u0433\u043e \u043a\u043e\u043d\u0446\u0443.",
-               u"Should the tray bypass go to the left of the crossing?\n\n"
-               u"Yes means left, No means right, looking from the tray start to its end."),
-            yes=True, no=True)
-        horizontal_side = 1 if left else -1
-    return vertical_side, horizontal_side
-
-def _ask_connection_angle():
-    raw = select_list.show_dropdown(None,
-        default="45",
-        prompt=tr(
-            u"\u0423\u0433\u043e\u043b \u043e\u0442\u0432\u043e\u0434\u043e\u0432 \u043a \u043e\u0441\u0438 \u043b\u043e\u0442\u043a\u0430, \u0433\u0440\u0430\u0434\u0443\u0441\u044b (2\u201388)",
-            u"Bend angle relative to the tray axis, degrees (2\u201388)"
-        ),
-        title=tr(u"\u0421\u043e\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u0435 \u043b\u043e\u0442\u043a\u043e\u0432",
-                  u"Connect trays")
-    )
-    if raw is None:
-        return None
-    try:
-        return tray_connection_core.parse_angle(raw)
-    except ValueError as exc:
-        forms.alert(tr(u"\u041d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u0443\u0433\u043e\u043b: {}",
-                       u"Invalid angle: {}").format(exc), exitscript=True)
-
-
 def _create_segments(doc, tray, points):
     tray_type = doc.GetElement(tray.GetTypeId())
     if not isinstance(tray_type, CableTrayType):
@@ -273,11 +234,59 @@ def _replace_route(doc, tray, points):
     for element in created + fittings:
         clash = next(_clashes(element, links, cache, notes, category_filter=categories), None)
         if clash:
-            raise ValueError(tr(u"\u041e\u0431\u0445\u043e\u0434 \u043f\u0435\u0440\u0435\u0441\u0435\u043a\u0430\u0435\u0442 {}. \u0418\u0437\u043c\u0435\u043d\u0438\u0442\u0435 \u0441\u0442\u043e\u0440\u043e\u043d\u0443 \u0438\u043b\u0438 \u0443\u0433\u043e\u043b.",
-                                u"Bypass intersects {}. Change the side or angle.").format(clash))
+            raise ValueError(tr(u"Обход пересекает {}.",
+                                u"Bypass intersects {}.").format(clash))
         if notes:
             raise ValueError(next(iter(notes)))
     return created
+
+
+class _RejectFailedRoute(DB.IFailuresPreprocessor):
+    """Reject invalid fittings at commit without asking Revit to repair them."""
+    def PreprocessFailures(self, accessor):
+        if accessor.GetSeverity() == DB.FailureSeverity.Error:
+            return DB.FailureProcessingResult.ProceedWithRollBack
+        return DB.FailureProcessingResult.Continue
+
+
+def _build_first_valid(doc, tray_id, routes):
+    last_error = None
+    for angle, route in routes:
+        tx = DB.Transaction(doc, tr(u"Обход коммуникации лотком",
+                                    u"Bypass cable tray communication"))
+        try:
+            if tx.Start() != DB.TransactionStatus.Started:
+                raise RuntimeError(tr(u"Не удалось начать транзакцию.", u"Cannot start transaction."))
+            options = tx.GetFailureHandlingOptions()
+            options.SetClearAfterRollback(True)
+            options.SetFailuresPreprocessor(_RejectFailedRoute())
+            tx.SetFailureHandlingOptions(options)
+            try:
+                created = _replace_route(doc, doc.GetElement(tray_id), route)
+                status = tx.Commit()
+            except (OperationCanceledException, RegenerationFailedException):
+                raise
+            except Exception as exc:
+                last_error = unicode(exc)
+                if tx.GetStatus() == DB.TransactionStatus.Started:
+                    tx.RollBack()
+            else:
+                if status == DB.TransactionStatus.Committed:
+                    return created
+                last_error = tr(u"Revit отклонил отводы.", u"Revit rejected the bends.")
+            if tx.GetStatus() != DB.TransactionStatus.RolledBack:
+                raise RuntimeError(tr(u"Revit не завершил транзакцию.",
+                                      u"Revit has not finished the transaction."))
+        finally:
+            if tx.GetStatus() == DB.TransactionStatus.Started:
+                tx.RollBack()
+            tx.Dispose()
+        script.get_logger().debug("Bypass %s deg: %s", angle, last_error)
+    if last_error is None:
+        raise ValueError(tr(u"Для отводов не хватает места между препятствиями или у конца лотка.",
+                            u"Insufficient room for bends between obstacles or near a tray end."))
+    raise ValueError(tr(u"Подходящий обход не найден. Последняя причина отказа — {}",
+                        u"No suitable bypass found. Last failure was {}").format(last_error))
 
 
 def run_tray_bypass(doc, uidoc):
@@ -298,35 +307,14 @@ def run_tray_bypass(doc, uidoc):
                        u"No linked engineering communication crosses the tray."),
                     exitscript=True)
         return
-    vertical_side, horizontal_side = _ask_bypass_sides(crossings)
     curve = tray.Location.Curve
-    start, end = curve.GetEndPoint(0), curve.GetEndPoint(1)
-    side = _side_vector(tray)
-    angle = _ask_connection_angle()
-    if angle is None:
-        return
-    route = core.plan_bypass(
-        fire_boxes.coords(start), fire_boxes.coords(end),
-        fire_boxes.coords(side), crossings, tray.Width / 2.0,
-        CLEARANCE_MM / FT_TO_MM, tray_half_height=tray.Height / 2.0,
-        vertical_side=vertical_side,
-        horizontal_side=horizontal_side, angle_deg=angle,
+    routes = core.automatic_routes(
+        fire_boxes.coords(curve.GetEndPoint(0)), fire_boxes.coords(curve.GetEndPoint(1)),
+        fire_boxes.coords(_side_vector(tray)), crossings, tray.Width / 2.0,
+        CLEARANCE_MM / FT_TO_MM, tray.Height / 2.0,
         tolerance=doc.Application.ShortCurveTolerance)
-    transaction = DB.Transaction(doc, tr(u"\u041e\u0431\u0445\u043e\u0434 \u043a\u043e\u043c\u043c\u0443\u043d\u0438\u043a\u0430\u0446\u0438\u0438 \u043b\u043e\u0442\u043a\u043e\u043c",
-                                         u"Bypass cable tray communication"))
-    transaction.Start()
-    try:
-        created = _replace_route(doc, tray, route)
-        if transaction.Commit() != DB.TransactionStatus.Committed:
-            raise ValueError(tr(u"Revit \u043d\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u0438\u043b \u043e\u0431\u0445\u043e\u0434.",
-                                u"Revit rolled back the bypass."))
-    except Exception:
-        if transaction.GetStatus() == DB.TransactionStatus.Started:
-            transaction.RollBack()
-        raise
+    created = _build_first_valid(doc, tray.Id, routes)
     uidoc.Selection.SetElementIds(List[DB.ElementId]([element.Id for element in created]))
-    forms.alert(tr(u"\u041e\u0431\u0445\u043e\u0434 \u043f\u043e\u0441\u0442\u0440\u043e\u0435\u043d. \u0421\u0435\u0433\u043c\u0435\u043d\u0442\u043e\u0432 \u043b\u043e\u0442\u043a\u0430: {}.",
-                   u"Bypass created. Tray segments: {}.").format(len(created)))
 
 
 def run(doc, uidoc):
