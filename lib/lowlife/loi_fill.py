@@ -100,7 +100,7 @@ def _iter_solids(geometry_element):
     return solids
 
 
-def get_element_solids(el, extra_transform=None):
+def get_element_solids(el, extra_transform=None, strict=False):
     """
     Все твёрдые тела элемента (Volume > 0), в координатах его собственного
     документа. extra_transform (например RevitLinkInstance.GetTotalTransform())
@@ -129,6 +129,8 @@ def get_element_solids(el, extra_transform=None):
         try:
             transformed.append(SolidUtils.CreateTransformed(solid, extra_transform))
         except:
+            if strict:
+                raise
             transformed.append(solid)
     return transformed
 

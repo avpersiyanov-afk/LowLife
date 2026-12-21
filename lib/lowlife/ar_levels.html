@@ -32,6 +32,8 @@ path{vector-effect:non-scaling-stroke;stroke-width:1;fill:none;stroke:#c6d0dc}
 label{cursor:pointer}input{accent-color:#24669d;vertical-align:middle}
 #source{font-size:13px;font-weight:600;color:#445970;margin-bottom:8px}
 .mark{stroke:currentColor;fill:currentColor;fill-opacity:.09;stroke-width:2.3;cursor:pointer}
+.device{color:#086db7;--bg:#daefff}
+.route{color:#783bb2;--bg:#f0e2ff;stroke-dasharray:8 3}
 .mark.removed{stroke-dasharray:6 3}
 .mark:hover,.focus{stroke-width:4;fill-opacity:.28}
 section{width:34%;min-width:315px;height:var(--height);overflow:auto}
@@ -143,6 +145,24 @@ function underlay(plan){
     });
   }
 }
+const impact=data.impact;
+const identity=r=>JSON.stringify([r.doc,r.link,r.uid]);
+const count=rows=>new Set(rows.map(identity)).size;
+let systems,statuses,layer,total;
+if(impact){
+  const bar=$('aside');
+  systems=add(bar,'select','');
+  statuses=add(bar,'select','');
+  systems.add(new Option(L.systems,''));
+  statuses.add(new Option(L.statuses,''));
+  for(const key of new Set(impact.rows.map(r=>r.system)))systems.add(new Option(L[key],key));
+  for(const key of ['collision','review'])statuses.add(new Option(L[key],key));
+  const label=add(bar,'label','');
+  layer=add(label,'input','');
+  layer.type='checkbox';layer.checked=true;
+  total=add(label,'b','');
+  systems.onchange=statuses.onchange=layer.onchange=draw;
+}
 function draw(){
   const p=pages[level.selectedIndex];
   $('#notice').textContent=[data.warning,p.note].filter(Boolean).join(' · ');
@@ -150,17 +170,45 @@ function draw(){
   underlay(p.plan);
   path(p.bounds.map(([x,y,z,r,t])=>'M'+x+' '+(-y)+'H'+r+'V'+(-t)+'H'+x+'Z').join(''),'bounds');
   path(p.rooms.map(outline).join(''),'rooms');
-  for(const item of p.items){
-    if(filter.value!=='all' && item.kind!==filter.value)continue;
+  const display=[];
+  if(impact){
+    const visible=impact.rows.filter(r=>r.level===p.level &&
+      (filter.value==='all'||p.items[r.change].kind===filter.value) &&
+      (!systems.value||systems.value===r.system) &&
+      (!statuses.value||r.reasons.some(k=>(k==='collision'?k:'review')===statuses.value)));
+    total.textContent=L.ss+' · '+count(visible)+' / '+count(impact.rows);
+    if(impact.skipped)$('#notice').textContent+=' '+L.skipped+' '+impact.skipped;
+    const related=new Set(visible.map(r=>r.change));
+    p.items.forEach((v,i)=>{if((!systems.value&&!statuses.value)||related.has(i))display.push(v)});
+    if(layer.checked)for(const r of visible){
+      const kind=r.route?'route':'device';
+      const reasons=r.reasons.map(k=>L[k]);
+      if(r.reasons.some(k=>k!=='collision')&&!r.reasons.includes('review'))reasons.unshift(L.review);
+      display.push({ss:r,kind,id:r.id,category:r.name,delta:reasons,
+        old:L.arch+' ID '+p.items[r.change].id,new:r.linkId||'—',boxes:[[kind,r.axis.length?r.axis:r.points]]});
+    }
+  }else for(const item of p.items)display.push(item);
+  for(const item of display){
+    if(!item.ss && filter.value!=='all' && item.kind!==filter.value)continue;
     const row=add(list,'button','');
-    add(row,'span',L[item.kind],item.kind);
+    add(row,'span',item.ss?L[item.ss.system]:L[item.kind],item.kind);
     row.append(item.category+' · ID '+item.id);
     if(item.delta.length)add(row,'small',item.delta.join(' · '));
-    for(const k of ['old','new']){
+    if(item.ss){
+      const r=item.ss;
+      add(row,'small',item.old+(r.linkId?' · '+L.instance+' ID '+r.linkId:''));
+      row.title=[r.doc,r.link,r.uid].join(' / ');
+      const copy=add(list,'button',L.copy+' '+r.id);
+      copy.onclick=async()=>{
+        try{await navigator.clipboard.writeText(r.id)}
+        catch(e){window.prompt(L.copy,r.id)}
+      };
+    }else for(const k of ['old','new']){
       if(item[k]!=='—')add(row,'small',L[k]+'  '+item[k]);
     }
     const marks=item.boxes.map(([kind,pts])=>{
-      const mark=path(outline(pts),'mark '+kind);
+      const mark=path(item.ss?.axis.length?line(pts):outline(pts),'mark '+kind);
+      if(item.ss?.axis.length)mark.style.fill='none';
       mark.onclick=()=>{row.click();row.scrollIntoView({block:'nearest'})};
       return mark;
     });

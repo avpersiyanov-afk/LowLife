@@ -304,12 +304,20 @@ def run(doc, uidoc, compare):
         action = forms.alert(message, options=[preview, normal])
         if action not in (preview, normal):
             return
+        analyze = changes and forms.alert(
+            tr(u"Проверить оборудование и трассы СС в проекте и загруженных связях?",
+               u"Check low-voltage devices and routes in the project and loaded links?"),
+            yes=True, no=True)
+        impact = None
         html_path = os.path.splitext(path)[0] + '.html'
         try:
             from lowlife import ar_plan
             with forms.WarningBar(title=tr(u"Чтение планов АР…", u"Reading AR floor plans…")):
                 plans = ar_plan.collect(link, set(changes).union(level_changes), current.get('room_number_param'))
-                save(html_path, before, current, changes, plans)
+                if analyze:
+                    from lowlife import ar_impact
+                    impact = ar_impact.analyze(doc, link, changes, before, current)
+                save(html_path, before, current, changes, plans, impact)
         except Exception as exc:
             script.get_logger().error("AR HTML failed", exc_info=True)
             forms.alert(tr(u"Не удалось сохранить HTML. Исходный снимок сохранён без изменений.\n{}",
@@ -320,6 +328,23 @@ def run(doc, uidoc, compare):
                 os.startfile(html_path)
             except OSError as exc:
                 forms.alert(u"{}\n{}".format(html_path, exc))
+        if impact and impact['rows']:
+            out = script.get_output()
+            targets = sorted(set((r['linkId'], r['id']) for r in impact['rows']))
+            out.print_table([[out.linkify(DB.ElementId(int(instance or eid))), eid]
+                             for instance, eid in targets],
+                            columns=[tr(u"Элемент или экземпляр связи", u"Element or link instance"), "ID"])
+            linked = {u"{} · {} / {}".format(r['name'], r['linkId'], r['id']): r
+                      for r in impact['rows'] if r['linkId']}
+            if linked and forms.alert(tr(u"Выделить элемент СС в связи?", u"Select a linked device or route?"),
+                                      yes=True, no=True):
+                from lowlife.linked_elements import Item, select_items
+                choice = SelectFromList.show(sorted(linked), title=tr(u"Элементы СС", u"Low voltage"))
+                if choice:
+                    target = linked[choice]
+                    instance = doc.GetElement(target['link'])
+                    source_doc = instance.GetLinkDocument()
+                    select_items(uidoc, [Item(source_doc.GetElement(target['uid']), source_doc, instance)])
         if action == preview:
             return
     if plannable:

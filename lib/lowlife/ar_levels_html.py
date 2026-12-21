@@ -6,7 +6,7 @@ from lowlife.documentation_html import render_template
 from lowlife.i18n import tr
 
 
-def render(before, current, changes, plans=None):
+def render(before, current, changes, plans=None, impact=None):
     labels = dict(
         title=tr(u"Изменения АР", u"AR changes"),
         added=tr(u"Добавлено", u"Added"), removed=tr(u"Удалено", u"Removed"),
@@ -22,6 +22,20 @@ def render(before, current, changes, plans=None):
         fallback=tr(u"План недоступен. Показана схема по снимку.", u"Plan unavailable. Showing snapshot bounds."),
         marks=tr(u"Подсветка", u"Highlights"), names=tr(u"Помещения", u"Rooms"),
         coords=tr(u"Центр XY, низ Z и размеры XYZ в мм", u"XY centre, bottom Z and XYZ dimensions in mm"))
+    if impact is not None:
+        from lowlife.ar_impact import SYSTEMS
+        labels.update(dict((key, tr(value, key)) for key, value in SYSTEMS.items()))
+        labels.update(arch=tr(u"АР", u"AR"), instance=tr(u"Связь", u"Link"),
+                      ss=tr(u"Элементы СС", u"Low voltage"),
+                      systems=tr(u"Все системы", u"All systems"),
+                      statuses=tr(u"Все статусы", u"All statuses"),
+                      collision=tr(u"Коллизия", u"Collision"),
+                      review=tr(u"Требуется проверка", u"Review required"),
+                      history=tr(u"Прежнее положение", u"Previous position"),
+                      support=tr(u"Изменение основания", u"Host changed"),
+                      room=tr(u"Граница помещения", u"Room boundary"),
+                      unknown=tr(u"Не определено", u"Unclassified"),
+                      copy=tr(u"Копировать ID", u"Copy ID"))
     fields = dict(box=tr(u"Габариты и положение", u"Bounds and position"),
                   location=tr(u"Расположение", u"Location"), type=tr(u"Тип", u"Type"),
                   type_id=tr(u"ID типа", u"Type ID"), name=tr(u"Имя", u"Name"),
@@ -50,16 +64,16 @@ def render(before, current, changes, plans=None):
         if uid in levels:
             note = u" \u2192 ".join(u"{} \u00b7 {} {}".format(s['level_names'].get(uid, u"\u2014"),
                                 s.get('level_z_mm', {}).get(uid, u"\u2014"), labels['mm']) for s in (before, current))
-        pages.append(dict(name=current['level_names'].get(uid) or before['level_names'][uid],
+        pages.append(dict(level=uid, name=current['level_names'].get(uid) or before['level_names'][uid],
                           items=items, rooms=rooms, bounds=bounds, note=note, plan=plan))
     moved = 'link_frame_mm' in before and before['link_frame_mm'] != current.get('link_frame_mm')
     warning = tr(u"Изменено положение связи АР.", u"The AR link placement changed.") if moved else u""
-    return render_template('ar_levels.html', dict(labels=labels, pages=pages, warning=warning,
+    return render_template('ar_levels.html', dict(labels=labels, impact=impact, pages=pages, warning=warning,
                            link=current.get('link_name', ''), times=[before['time'], current['time']],
                            total=len(current['levels'])))
 
 
-def save(path, before, current, changes, plans=None):
-    html = render(before, current, changes, plans)
+def save(path, before, current, changes, plans=None, impact=None):
+    html = render(before, current, changes, plans, impact)
     with io.open(path, 'w', encoding='utf-8') as out:
         out.write(html)
