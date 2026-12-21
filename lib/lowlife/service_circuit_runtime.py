@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from lowlife.element_ids import id_value
 from lowlife.service_circuit_graph import build_graph
-from lowlife.service_circuit_adapters import CircuitRecord, element_point, collect_element_points
+from lowlife.service_circuit_adapters import CircuitRecord, element_point, collect_element_points, SCS_NETWORK
 
 
 SYSTEM_NETWORKS = {"SCS": "data", "SKUD": "security", "SPS": "fire", "SOUE": "call",
@@ -25,10 +25,10 @@ def route_family(family, system, families, siblings):
                 return next((v for v in families.values() if v[0] == key), None)
 
 
-def collect_route_curves(doc, shafts=None, options=None):
-    from Autodesk.Revit.DB import FilteredElementCollector, BuiltInCategory, LocationCurve
+def collect_route_curves(doc, shafts=None, options=None, shaft_names=None):
+    from Autodesk.Revit.DB import FilteredElementCollector, BuiltInCategory, LocationCurve, Level
     from lowlife.fire_boxes import connectors, coords
-    from lowlife.geometry import get_curve_data
+    from lowlife.geometry import get_curve_data, get_element_level
     from lowlife import route_lines_settings as settings
     from lowlife.scs import safe_element_name, get_workset_name
     from lowlife.service_circuit_adapters import infer_system
@@ -51,10 +51,13 @@ def collect_route_curves(doc, shafts=None, options=None):
         family = symbol.FamilyName.lower()
         if shafts is not None and options and options.get("shaft_family") and options["shaft_family"].lower() in family:
             from lowlife.service_circuit_risers import shaft_matches_type
-            if shaft_matches_type(safe_element_name(symbol), [v.strip() for v in options["shaft_types"].split(",")]):
+            name = safe_element_name(symbol)
+            if shaft_matches_type(name, [v.strip() for v in options["shaft_types"].split(",")]):
                 box = el.get_BoundingBox(None)
                 if box:
                     shafts.append((id_value(el.Id), coords(box.Min), coords(box.Max)))
+                    if shaft_names is not None:
+                        shaft_names[id_value(el.Id)] = name
             continue
         if not isinstance(el.Location, LocationCurve):
             continue
@@ -75,10 +78,14 @@ def collect_route_curves(doc, shafts=None, options=None):
         if start is None or end is None:
             continue
         a, b = curve.GetEndPoint(0), curve.GetEndPoint(1)
+        # A line hosted on a level can have an invalid LevelId. Conversely,
+        # a placement plane on a linked face is not a storey.
+        level = el.Host if isinstance(el.Host, Level) else get_element_level(doc, el)
         curves.append({"id": id_value(el.Id), "p0": coords(start),
                        "p1": coords(end), "length": curve.Length,
                        "workset": system or id_value(el.WorksetId),
                        "workset_id": id_value(el.WorksetId),
+                       "level_id": id_value(level.Id) if level else None,
                        "host_z": a.Z if abs(a.Z-b.Z) < 1e-6 else None,
                        "install": role, "network": key})
     for category, install in ((BuiltInCategory.OST_CableTray, "tray"),
@@ -111,6 +118,8 @@ def collect_route_curves(doc, shafts=None, options=None):
 def collect_electrical_circuits(doc, points=None):
     from Autodesk.Revit.DB import FilteredElementCollector, BuiltInCategory
     from lowlife.scs import get_workset_name
+    from lowlife.geometry import get_element_level
+    levels = {}
     records = []
     generic = int(BuiltInCategory.OST_GenericModel)
     equipment = int(BuiltInCategory.OST_ElectricalEquipment)
@@ -131,20 +140,29 @@ def collect_electrical_circuits(doc, points=None):
                 source = panels[0]
         source_id = id_value(source.Id) if source is not None else None
         devices = [e for e in elements if id_value(e.Id) != source_id]
-        if points is not None:
-            for element in [source] + devices:
-                if element is not None and id_value(element.Id) not in points:
-                    points[id_value(element.Id)] = element_point(element)
         record = CircuitRecord(str(circuit.SystemType), id_value(circuit.Id), source_id,
                                [id_value(e.Id) for e in devices])
         record.workset = get_workset_name(circuit)
+        record.workset_id = id_value(circuit.WorksetId)
+        for element in [source] + devices:
+            if element is None:
+                continue
+            key = id_value(element.Id)
+            if points is not None and key not in points:
+                points[key] = element_point(element)
+            if key not in levels:
+                level = get_element_level(doc, element)
+                levels[key] = id_value(level.Id) if level else None
+            record.level_ids[key] = levels[key]
+            if key != source_id:
+                record.device_worksets[key] = id_value(element.WorksetId)
         record.route_ids = route_ids
         record.number = circuit.CircuitNumber or ""
         records.append(record)
     return records
 
 
-def verified_drop_ports(doc, circuit, points):
+def verified_drop_ports(doc, circuit, points, inside=False):
     """Confirm a unique load port and an unambiguous panel origin on one level."""
     from Autodesk.Revit.DB import ElementId
     from lowlife.fire_boxes import connectors, coords
@@ -159,6 +177,17 @@ def verified_drop_ports(doc, circuit, points):
     source = points[circuit.source_id]
     target = points[circuit.device_ids[0]]
     try:
+        if inside:
+            from Autodesk.Revit.DB import BuiltInCategory, Outline
+            if (circuit.network != SCS_NETWORK or not panel.Category or
+                    id_value(panel.Category.Id) != int(BuiltInCategory.OST_ElectricalEquipment)):
+                return False
+            outer, inner = panel.get_BoundingBox(None), load.get_BoundingBox(None)
+            if not outer or not inner:
+                return False
+            bounds = Outline(outer.Min, outer.Max)
+            if not (bounds.Contains(inner.Min, 1e-6) and bounds.Contains(inner.Max, 1e-6)):
+                return False
         origins = [coords(con.Origin) for con in connectors(panel)]
         ports = [coords(con.Origin) for con in connectors(load)
                  if any(id_value(ref.Owner.Id) == circuit.circuit_id for ref in con.AllRefs)]
@@ -170,16 +199,18 @@ def verified_drop_ports(doc, circuit, points):
 
 
 def build_document_graph(doc, tolerance=0.01, options=None, circuits=(), points=None,
-                         curves=None, shafts=None):
+                         curves=None, shafts=None, shaft_names=None):
     from lowlife.service_circuit_settings import SETTINGS
     from collections import defaultdict
-    from lowlife.service_circuit_risers import shaft_edges, offset_edges
+    from lowlife.service_circuit_risers import shaft_edges, offset_edges, shaft_matches_type
     from lowlife.scs_circuits import FT_TO_M
     options = options or SETTINGS.get_settings_silent()
     if shafts is None:
         shafts = []
+    if shaft_names is None:
+        shaft_names = {}
     if curves is None:
-        curves = collect_route_curves(doc, shafts, options)
+        curves = collect_route_curves(doc, shafts, options, shaft_names)
     networks = defaultdict(list)
     by_id = {}
     for curve in curves:
@@ -187,6 +218,10 @@ def build_document_graph(doc, tolerance=0.01, options=None, circuits=(), points=
         if curve.get("network"):
             by_id[curve["id"]] = curve
     sources = defaultdict(set)
+    scs = [e for e in networks.get("data", ()) if e.get("workset") == "SCS"]
+    if scs:
+        # Separate before splitting crossings or constructing shaft edges.
+        networks[SCS_NETWORK] = scs
     for circuit in circuits:
         assigned = set(by_id[i]["network"] for i in circuit.route_ids if i in by_id)
         if len(assigned) == 1 and options.get("system") == "auto":
@@ -194,15 +229,22 @@ def build_document_graph(doc, tolerance=0.01, options=None, circuits=(), points=
             point = points.get(circuit.source_id) if points else None
             if point is not None:
                 sources[circuit.network].add(tuple(point))
+        elif (scs and circuit.network == "data" and circuit.system_kind == "SCS"
+              and not circuit.route_ids):
+            circuit.network = SCS_NETWORK
     used = set()
+    exclusions = [v.strip() for v in (options.get("scs_excluded_shafts") or "").split(",") if v.strip()]
+    excluded = {i for i, name in shaft_names.items() if scs and shaft_matches_type(name, exclusions)}
     for network, curves in networks.items():
-        links = shaft_edges(curves, shafts, options["shaft_margin"] / FT_TO_M,
+        allowed = [s for s in shafts if s[0] not in excluded] if network == SCS_NETWORK else shafts
+        links = shaft_edges(curves, allowed, options["shaft_margin"] / FT_TO_M,
                             options.get("shaft_clearance", 0.0) / FT_TO_M, sources[network])
         used.update(link["id"] for link in links)
         curves.extend(offset_edges(curves))
         curves.extend(links)
     graph = build_graph(networks.pop(None, []), tolerance)
     graph.shafts = shafts
+    graph.scs_excluded_shafts = excluded
     graph.used_shafts = used
     graph.networks = {key: build_graph(curves, tolerance, intersections=True) for key, curves in networks.items()}
     graph.route_lines = by_id

@@ -4,6 +4,7 @@ try:
 except NameError:
     unicode = str
 ALIASES = {u"СКС":"SCS",u"SCS":"SCS",u"СКУД":"SKUD",u"SKUD":"SKUD",u"СПС":"SPS",u"SPS":"SPS",u"СОУЭ":"SOUE",u"SOUE":"SOUE"}
+SCS_NETWORK = "data/SCS"
 def normalize_system_kind(value):
     value = unicode(value or u"").strip().upper()
     return ALIASES.get(value, value)
@@ -51,9 +52,17 @@ class CircuitRecord(object):
         self.order_error = False
         self.reserve = False
         self.workset = None
+        self.workset_id = None
+        self.level_ids = {}
+        self.device_worksets = {}
         self.network = None
         self.route_ids = []
+        self.via = u""
         self.number = ""
+
+    def attachment_scope(self, key):
+        if self.network == SCS_NETWORK:
+            return self.level_ids.get(key), self.device_worksets.get(key), self.workset_id
 
 
 def adapt_revit_circuits(doc, system_kind="SCS", points=None):

@@ -6,6 +6,103 @@ from lowlife.service_circuit_adapters import CircuitRecord
 from lowlife.service_circuit_calculator import calculate_circuit_paths
 
 
+def test_scs_shaft_exclusion_is_configurable_and_does_not_change_other_networks():
+    from lowlife.service_circuit_runtime import build_document_graph
+    from lowlife.service_circuit_adapters import SCS_NETWORK
+    line = dict(id=1, network="data", workset="SCS", p0=(-3, 0, 0), p1=(0, 0, 0), install="tray")
+    curves = [line, dict(line, id=2, p0=(0, 0, 12), p1=(3, 0, 12))]
+    shafts = [(99, (-1, -1, -1), (1, 1, 14))]
+    for exclude, count in [(u"СПЗ", 2), (u"", 1)]:
+        graph = build_document_graph(None, curves=curves, shafts=shafts,
+                                     shaft_names={99: u"Test_СПЗ"},
+                                     options={"shaft_margin": 0, "scs_excluded_shafts": exclude})
+        assert len(set(graph.networks[SCS_NETWORK].components.values())) == count
+        assert len(set(graph.networks["data"].components.values())) == 1
+
+
+def test_scs_prefers_host_level_on_both_ends_and_ignores_foreign_system():
+    from lowlife.service_circuit_runtime import build_document_graph
+    c = CircuitRecord("SCS", 1, 10, [11])
+    c.network = "data"
+    c.workset_id = 12
+    c.level_ids = {10: 5, 11: 5}
+    line = dict(id=1, network="data", workset="SCS", workset_id=12, level_id=5,
+                p0=(0, 0, 9), p1=(20, 0, 9), host_z=0, install="tray")
+    curves = [line, dict(line, id=2, level_id=4, host_z=-10, p0=(0, 0, -1), p1=(20, 0, -1)),
+              dict(line, id=3, workset="other", p0=(0, 0, .1), p1=(20, 0, .1)),
+              dict(line, id=4, workset_id=13, p0=(0, 0, 2), p1=(20, 0, 2))]
+    points = {10: (1, 0, 0), 11: (18, 0, 0)}
+    other = CircuitRecord("SCS", 2, 10, [11])
+    other.network, other.workset_id, other.level_ids = "data", 13, c.level_ids
+    graph = build_document_graph(None, curves=curves, options={"shaft_margin": 0},
+                                 circuits=[c, other], points=points)
+    assert other.network == c.network != "data"
+    h = graph.networks[c.network]
+    assert 3 not in [e["id"] for e in h.edges.values()]
+    for group in ([c, other], [other, c]):
+        rows = calculate_circuit_paths(h, group, points)
+        assert {r["circuit"].circuit_id: r["length"] for r in rows} == {1: 35, 2: 21}
+    assert calculate_circuit_paths(h, [c], points, 1, .5)[0]["status"] == "off_route"
+
+
+def test_scs_device_can_use_its_own_workset_without_moving_the_cabinet():
+    from lowlife.service_circuit_adapters import SCS_NETWORK
+    c = CircuitRecord("SCS", 1, 10, [11])
+    c.network, c.workset_id = SCS_NETWORK, 12
+    c.level_ids = {10: 5, 11: 5}
+    c.device_worksets = {11: 13}
+    h = build_graph([
+        dict(id=1, p0=(0, 0, 2), p1=(10, 0, 2), level_id=5, workset_id=12),
+        dict(id=2, p0=(10, 0, 2), p1=(10, 2, 2), level_id=5, workset_id=13),
+        dict(id=3, p0=(10, 2, 2), p1=(0, 2, 2), level_id=5, workset_id=13)])
+    row = calculate_circuit_paths(h, [c], {10: (1, .5, 0), 11: (4, 1.5, 0)})[0]
+    assert row["paths"][0].edge_ids == [1, 2, 3]
+    assert row["length"] == 22
+
+
+def test_isolated_device_stub_does_not_hide_connected_circuit_workset():
+    from lowlife.service_circuit_adapters import SCS_NETWORK
+    c = CircuitRecord("SCS", 1, 10, [11])
+    c.network, c.workset_id = SCS_NETWORK, 12
+    c.level_ids = {10: 5, 11: 5}
+    c.device_worksets = {11: 13}
+    h = build_graph([
+        dict(id=1, p0=(0, 0, 2), p1=(20, 0, 2), level_id=5, workset_id=12),
+        dict(id=2, p0=(19, 1, 1), p1=(20, 1, 1), level_id=5, workset_id=13)])
+    row = calculate_circuit_paths(h, [c], {10: (1, 0, 0), 11: (20, 1, 0)})[0]
+    assert row["length"] == 24
+
+
+def test_linked_face_is_not_an_intermediate_storey_for_a_vertical_junction():
+    from lowlife.service_circuit_risers import junction_candidates
+    first = dict(id=1, p0=(0, 0, 0), p1=(10, 0, 0), host_z=0, level_id=4,
+                 workset="SCS", workset_id=7, network="data", install="pipe")
+    second = dict(first, id=2, p0=(10, 0, 12), p1=(20, 0, 12), host_z=12, level_id=6)
+    face = dict(first, id=3, p0=(100, 0, 4), p1=(110, 0, 4), host_z=4, level_id=None)
+    for level, count in [(None, 1), (5, 0)]:
+        lines = [first, second, dict(face, level_id=level)]
+        assert len(junction_candidates(build_graph(lines), {e["id"]: e for e in lines}, "SCS", .5)) == count
+
+
+def test_internal_scs_connector_branches_from_the_verified_cabinet_drop():
+    from lowlife.service_circuit_calculator import calculate_shared_drop, report_table
+    from lowlife.service_circuit_adapters import SCS_NETWORK
+    h = build_graph([dict(id=70, p0=(0, 0, 9), p1=(12, 0, 9), install="tray")])
+    c = CircuitRecord("SCS", 1, 10, [11])
+    c.network = SCS_NETWORK
+    pts = {10: (2, .5, 0), 11: (3, 3, 2)}
+    original = calculate_circuit_paths(h, [c], pts)[0]
+    assert original["status"] == "ok" and original["length"] > 15
+    assert not calculate_shared_drop(h, original, pts)
+    row = calculate_shared_drop(h, original, pts, inside=True)
+    assert row["length"] == pytest.approx(5.5)
+    assert row["shared_drop"] == [70]
+    assert row["paths"][0].node_ids == [(2, .5, 0), (2, .5, 2), (3, .5, 2), (3, 3, 2)]
+    assert u"шкафа" in report_table([row])[1][0][-1]
+    c.route_ids = [70]
+    assert not calculate_shared_drop(h, original, pts, inside=True)
+
+
 def _junction_case(start, stop, host, margin=0.5, extra=(), pair=(7, 8), **changes):
     from lowlife.service_circuit_calculator import retry_junctions, report_table
     from lowlife.service_circuit_marks import mark_text, output_values
@@ -361,3 +458,78 @@ def test_native_network_retry_cannot_override_assigned_or_completed_routes():
     complete = rows[45]
     retry_system_network(graph, rows, points, (2, 2))
     assert rows[45] is complete
+
+
+def test_scs_stock_uses_vertical_coefficient_for_drops_and_keeps_raw_graph():
+    from lowlife import service_circuit_lengths as lengths
+    from lowlife.service_circuit_marks import output_values, mark_text
+    from lowlife.service_circuit_calculator import report_table
+    c = CircuitRecord("SCS", 1, 10, [11])
+    points = {10: (-1, 0, -2), 11: (10, 4, 6)}
+    graph = build_graph([
+        dict(id=1, p0=(0, 0, 0), p1=(10, 0, 0), install="tray"),
+        dict(id=2, p0=(10, 0, 0), p1=(10, 0, 3), install="step"),
+        dict(id=3, p0=(10, 0, 3), p1=(10, 4, 3), install="pipe_open")])
+    row = calculate_circuit_paths(graph, [c], points)[0]
+    assert row["length"] == 23
+    assert row.get("lead_vertical") == [5]
+    for _ in range(2):
+        lengths.apply_scs_stock(row, (1.1, 1.15, 1.2))
+    values = output_values(row)
+    assert values["tray"] == 11
+    assert values["pipe_open"] == pytest.approx(4.6)
+    assert values["unknown"] == pytest.approx(3.6)
+    assert values["pipe"] == pytest.approx(7.15)
+    assert values["total"] == pytest.approx(26.35)
+    assert row["parts"].total == 23
+    columns, rows, summary = report_table([row])
+    assert len(columns) == len(rows[0])
+    assert rows[0][3] == "8.03" and "7.01" in rows[0]
+    assert "8.03" in mark_text(row)
+
+
+def test_stock_is_only_for_routed_scs_and_finite_factors():
+    from lowlife import service_circuit_lengths as lengths
+    assert hasattr(lengths, "apply_scs_stock")
+    row = dict(status="ok", circuit=CircuitRecord("SPS", 1, 2, [3]))
+    lengths.apply_scs_stock(row, (1.1, 1.2, 1.3))
+    assert "adjusted" not in row
+    row.update(status="reserve", circuit=CircuitRecord("SCS", 1, 2, [3]))
+    lengths.apply_scs_stock(row, (1.1, 1.2, 1.3))
+    assert "adjusted" not in row
+    row.update(status="ok")
+    for bad in (0.9, float("inf"), float("nan")):
+        with pytest.raises(ValueError):
+            lengths.apply_scs_stock(row, (bad, 1, 1))
+
+
+def test_scs_mandatory_points_follow_graph_without_changing_other_circuits():
+    g = build_graph([dict(id=i, p0=p, p1=q, install="tray") for i, p, q in [
+        (1, (0, 0, 0), (10, 0, 0)), (2, (0, 0, 0), (0, 6, 0)),
+        (3, (0, 6, 0), (10, 6, 0)), (4, (10, 6, 0), (10, 0, 0))]])
+    cs = [CircuitRecord("SCS", i, 1, [2]) for i in range(6)]
+    for c, via in zip(cs, ("3", "", "42", "3@2", "2@1, 3@1", "wrong")):
+        c.via = via
+    rows = calculate_circuit_paths(g, cs, {1: (0, 0, -1), 2: (10, 0, -1)})
+    assert rows[0]["length"] == rows[4]["length"] == 24
+    assert rows[1]["length"] == 12
+    assert sum(rows[0]["leads"]) == 2
+    assert all(rows[i]["status"] == "via" and rows[i]["length"] is None for i in (2, 3, 5))
+    assert all(1 not in p.edge_ids for p in rows[0]["paths"])
+    assert len(g.nodes) == 4
+
+
+def test_scs_reports_offset_height_and_blocks_disconnected_waypoint():
+    from lowlife.service_circuit_calculator import report_table
+    g = build_graph([
+        dict(id=1, p0=(0, 0, 0), p1=(5, 0, 0), install="tray"),
+        dict(id=2, p0=(5, 0, 0), p1=(5, 0, 10), install="step"),
+        dict(id=2, p0=(5, 0, 10), p1=(10, 0, 10), install="pipe"),
+        dict(id=3, p0=(55, 0, 10), p1=(65, 0, 10), install="pipe")])
+    cs = [CircuitRecord("SCS", i, 1, [2]) for i in range(3)]
+    cs[0].via = "3"
+    cs[1].via = "2"
+    rows = calculate_circuit_paths(g, cs, {1: (0, 0, 0), 2: (10, 0, 10)})
+    assert rows[0]["status"] == "via"
+    assert rows[1]["length"] == rows[2]["length"] == 20
+    assert "3.05" in report_table(rows)[1][2][-1]

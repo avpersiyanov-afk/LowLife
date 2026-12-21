@@ -22,3 +22,24 @@ def classify_lengths(parts, unknown_as="pipe"):
             if unknown_as == "pipe":
                 pipe += length
     return LengthBreakdown(total, tray, pipe, pipe_open, unknown, box)
+
+
+def apply_scs_stock(row, factors):
+    """Apply spare length once, preserving the raw graph and lead lengths."""
+    if row["status"] != "ok" or row["circuit"].system_kind != "SCS":
+        return
+    if not all(1.0 <= k < float("inf") for k in factors):
+        from lowlife.i18n import tr
+        raise ValueError(tr(u"Проверьте коэффициенты запаса СКС. Минимум 1.",
+                            u"Check SCS spare length factors. Minimum 1."))
+    tray, pipe, vertical = factors
+    weighted = []
+    for path, lead, dz in zip(row["paths"], row["leads"], row["lead_vertical"]):
+        for (length, kind), a, b in zip(path.parts, path.node_ids, path.node_ids[1:]):
+            # Only split the measured length, never add height to a slope twice.
+            rise = min(length, abs(b[2] - a[2]))
+            factor = pipe if kind in ("pipe", "pipe_open") else tray
+            weighted.append(((length - rise) * factor + rise * vertical, kind))
+        weighted.append(((lead - dz) * pipe + dz * vertical, "pipe"))
+    row["adjusted"] = classify_lengths(weighted, unknown_as=None)
+    row["factors"] = factors

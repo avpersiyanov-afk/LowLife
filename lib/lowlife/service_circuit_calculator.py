@@ -3,30 +3,40 @@ from lowlife.scs_circuits import FT_TO_M, find_closest_pair_between_sets
 from lowlife.service_circuit_graph import attachment_options, shared_run, _distance
 from lowlife.service_circuit_lengths import classify_lengths
 from lowlife.service_circuit_routes import route_sequence
+from lowlife.service_circuit_adapters import SCS_NETWORK
 
 
 def calculate_circuit_paths(graph, circuits, point_by_id, snap_tolerance=1.5 / FT_TO_M,
                             vertical_tolerance=3.0 / FT_TO_M):
-    # Project once per element before searching. All paths see the same cuts.
+    # A cabinet may serve several circuit worksets. Cache by element and scope.
     circuits = list(circuits)
-    snaps = {}
+    cache = {}
     for circuit in circuits:
         for key in [circuit.source_id] + circuit.device_ids:
             point = point_by_id.get(key)
-            if point is not None and key not in snaps:
-                snaps[key] = attachment_options(graph, point, snap_tolerance, vertical_tolerance)
+            scope = circuit.attachment_scope(key)
+            if point is not None and (key, scope) not in cache:
+                cache[key, scope] = attachment_options(graph, point, snap_tolerance, vertical_tolerance,
+                                                       scope=scope)
 
     gaps = {}
     members = {}
     results = []
     for circuit in circuits:
         ids = [circuit.source_id] + circuit.device_ids
+        snaps = {i: cache[i, circuit.attachment_scope(i)] for i in ids if point_by_id.get(i) is not None}
         row = {"circuit": circuit, "paths": [], "length": None,
                "status": "missing_endpoint", "failed": [i for i in ids if i not in snaps]}
         results.append(row)
         if circuit.reserve:
             row.update(status="reserve", failed=circuit.device_ids)
             continue
+        network, via = graph, []
+        if circuit.via:
+            network, via = graph.with_waypoints(circuit.via)
+            if not network or len(circuit.device_ids) != 1 or circuit.system_kind != "SCS":
+                row["status"] = "via"
+                continue
         if circuit.order_error:
             row.update(status="order", failed=circuit.device_ids)
             continue
@@ -45,6 +55,7 @@ def calculate_circuit_paths(graph, circuits, point_by_id, snap_tolerance=1.5 / F
             pairs = [(ids[0], device) for device in ids[1:]]
         total = 0.0
         row["leads"] = []
+        row["lead_vertical"] = []
         for start, end in pairs:
             common = set(snaps[start]).intersection(snaps[end])
             if not common:
@@ -68,17 +79,26 @@ def calculate_circuit_paths(graph, circuits, point_by_id, snap_tolerance=1.5 / F
             component = min(common, key=lambda k: (snaps[start][k][1] + snaps[end][k][1], k))
             a, drop_a = snaps[start][component]
             b, drop_b = snaps[end][component]
-            if len(ids) == 2 and a == b and min(drop_a, drop_b) >= 1e-6:
+            if not via and len(ids) == 2 and a == b and min(drop_a, drop_b) >= 1e-6:
                 alternative = shared_run(graph, point_by_id[start], point_by_id[end],
-                                         snap_tolerance, vertical_tolerance)
+                                         snap_tolerance, vertical_tolerance,
+                                         circuit.attachment_scope(start), circuit.attachment_scope(end))
                 if alternative:
                     (a, drop_a), (b, drop_b) = alternative
-            row["leads"].append(drop_a + drop_b)
-            paths, length = route_sequence(graph, a, [b])
+            paths, length = route_sequence(network, a, via + [b])
+            # Waypoints are on the graph. Only the two actual terminals have leads.
+            leads = [0.0] * len(paths)
+            heights = [0.0] * len(paths)
+            leads[0] = drop_a
+            leads[-1] += drop_b
+            heights[0] = abs(point_by_id[start][2] - a[2])
+            heights[-1] += abs(point_by_id[end][2] - b[2])
+            row["leads"].extend(leads)
+            row["lead_vertical"].extend(heights)
             row["paths"].extend(paths)
             if length is None:
                 row["failed"] = [start, end]
-                row["status"] = "no_path"
+                row["status"] = "via" if via else "no_path"
                 break
             total += length + drop_a + drop_b
         else:
@@ -142,13 +162,17 @@ def calculate_assigned_transition(circuit, lines, points, limits, margin):
     return None
 
 
-def calculate_shared_drop(graph, row, points):
+def calculate_shared_drop(graph, row, points, inside=False):
     """Split overlapping leads at the branch, only for a verified terminal pair."""
     from lowlife.service_circuit_graph import build_graph
     from lowlife.tray_connection_core import horizontal_distance
     c = row["circuit"]
-    if (row["status"] != "leads_only" or len(c.device_ids) != 1 or c.route_ids
-            or not row["paths"] or any(p.edge_ids for p in row["paths"])):
+    if len(c.device_ids) != 1 or c.route_ids or c.via or not row["paths"]:
+        return None
+    if inside:
+        if c.network != SCS_NETWORK or row["status"] != "ok" or row.get("junction"):
+            return None
+    elif row["status"] != "leads_only" or any(p.edge_ids for p in row["paths"]):
         return None
     anchor = row["paths"][0].node_ids[0]
     ids = sorted(set(e["id"] for e in graph.nearby(anchor, 0.01)
@@ -162,7 +186,13 @@ def calculate_shared_drop(graph, row, points):
     tol = 0.01
     if _distance(start, end) <= tol:
         return None
-    if horizontal_distance(start, end) <= tol:
+    if inside:
+        # Both drops share the cabinet entry and stem. The port branches
+        # at its own elevation instead of leaving the cabinet a second time.
+        if (start[2]-anchor[2]) * (end[2]-anchor[2]) <= 0:
+            return None
+        turn = (start[0], anchor[1], anchor[2])
+    elif horizontal_distance(start, end) <= tol:
         end = (start[0], start[1], end[2])
         turn = (start[0], anchor[1], anchor[2])
     else:
@@ -179,19 +209,24 @@ def calculate_shared_drop(graph, row, points):
     # shorter one's end. No edge is added directly between equipment origins.
     runs = []
     for key, point in ((c.source_id, start), (c.device_ids[0], end)):
-        bend = (point[0], point[1], anchor[2])
-        for a, b in ((anchor, turn), (turn, bend), (bend, point)):
+        if inside:
+            nodes = [anchor, turn, (start[0], start[1], anchor[2]),
+                     (start[0], start[1], point[2]), (point[0], start[1], point[2]), point]
+        else:
+            nodes = [anchor, turn, (point[0], point[1], anchor[2]), point]
+        for a, b in zip(nodes, nodes[1:]):
             if _distance(a, b) > 1e-6:
                 runs.append(dict(id="D{}".format(key), p0=a, p1=b,
                                  install="pipe", length=_distance(a, b)))
     local = build_graph(runs, tolerance=1e-7)
     paths, length = route_sequence(local, start, [end], ring=c.ring)
-    if (not length or not paths or paths[0].length <= tol
+    if (not length or not paths or paths[0].length <= tol or (inside and length >= row["length"])
             or paths[0].length >= sum(e["length"] for e in runs) - tol):
         return None
     parts = classify_lengths([v for p in paths for v in p.parts], unknown_as=None)
     return dict(row, status="ok", paths=paths, leads=[0.0] * len(paths), length=length,
-                parts=parts, shared_drop=ids, gap=paths[0].node_ids)
+                lead_vertical=[0.0] * len(paths), parts=parts, shared_drop=ids,
+                inside_panel=inside, gap=paths[0].node_ids)
 
 
 def retry_system_network(graph, rows, points, limits):
@@ -201,7 +236,7 @@ def retry_system_network(graph, rows, points, limits):
         c = row["circuit"]
         key = NETWORKS.get(c.electrical_kind)
         if (row["status"] in ("off_route", "no_path", "leads_only") and not c.route_ids
-                and key != c.network and key in graph.networks):
+                and c.network != SCS_NETWORK and key != c.network and key in graph.networks):
             groups.setdefault(key, []).append(c)
     for key, group in groups.items():
         for result in calculate_circuit_paths(graph.networks[key], group, points, *limits):
@@ -219,7 +254,7 @@ def retry_junctions(graph, rows, points, limits, margin):
     groups = {}
     for row in rows.values():
         c = row["circuit"]
-        if row["status"] != "no_path":
+        if row["status"] != "no_path" or row.get("gap_reason"):
             continue
         if (row["network"] != c.network or c.network not in graph.networks
                 or len(row["failed"]) != 2):
@@ -229,7 +264,8 @@ def retry_junctions(graph, rows, points, limits, margin):
         key = (c.network, c.system_kind)
         if key not in cache:
             cache[key] = junction_candidates(h, graph.route_lines, c.system_kind, margin)
-        left, right = [attachment_options(h, points[i], *limits) for i in row["failed"]]
+        left, right = [attachment_options(h, points[i], limits[0], limits[1],
+                                          scope=c.attachment_scope(i)) for i in row["failed"]]
         matches = []
         for link, unique in cache[key]:
             p, edge, target, t, q = link
@@ -266,7 +302,9 @@ def calculate_document(doc, options=None, selected=None):
         circuits = [c for c in circuits if c.circuit_id in selected]
     from lowlife.scs import is_excluded_device
     from lowlife.scs_settings import get_settings_silent
-    excluded = get_settings_silent().get("excluded_device_keywords") or [u"резерв"]
+    scs = get_settings_silent()
+    excluded = scs.get("excluded_device_keywords") or [u"резерв"]
+    via_name = (options.get("scs_waypoints_param") or u"").strip()
     from lowlife.fop_catalog import CATALOG
     example = next(spec.example for spec in CATALOG if spec.key == "device_address_param")
     for c in circuits:
@@ -274,6 +312,13 @@ def calculate_document(doc, options=None, selected=None):
         if system == "auto":
             system = infer_system(c.system_kind, c.workset)
         c.network = SYSTEM_NETWORKS.get(system, NETWORKS.get(c.system_kind))
+        if system == "SCS" and via_name:
+            from Autodesk.Revit.DB import StorageType
+            params = list(doc.GetElement(ElementId(c.circuit_id)).GetParameters(via_name))
+            if len(params) == 1 and params[0].StorageType == StorageType.String:
+                c.via = (params[0].AsString() or u"").strip()
+            else:
+                c.via = "?"
         if system == "SCS" and c.device_ids:
             c.reserve = all(is_excluded_device(doc.GetElement(ElementId(i)), excluded)
                             for i in c.device_ids)
@@ -292,7 +337,7 @@ def calculate_document(doc, options=None, selected=None):
     rows = {}
     for key, network in list(graph.networks.items()) + [("physical", graph)]:
         group = [c for c in circuits if c.network == key or
-                 (key == "physical" and rows.get(c.circuit_id, {}).get("status") != "ok")]
+                 (key == "physical" and not c.via and rows.get(c.circuit_id, {}).get("status") != "ok")]
         for row in calculate_circuit_paths(network, group, points, *limits):
             i = row["circuit"].circuit_id
             if key != "physical" and row["status"] == "no_path":
@@ -303,6 +348,12 @@ def calculate_document(doc, options=None, selected=None):
                     or (row["status"] == "leads_only" and rows[i]["status"] == "no_path")):
                 row["network"] = key
                 rows[i] = row
+        if key == SCS_NETWORK:
+            # Give an unambiguous junction on the discipline's own lines
+            # priority over an unrelated physical tray across the building.
+            scoped = {c.circuit_id: rows[c.circuit_id] for c in group}
+            retry_junctions(graph, scoped, points, limits, options.get("junction", 0.15) / FT_TO_M)
+            rows.update(scoped)
     if options["system"] == "auto":
         retry_system_network(graph, rows, points, limits)
     retry_junctions(graph, rows, points, limits, options.get("junction", 0.15) / FT_TO_M)
@@ -310,9 +361,27 @@ def calculate_document(doc, options=None, selected=None):
         from lowlife.service_circuit_runtime import verified_drop_ports
         for c in circuits:
             row = rows[c.circuit_id]
-            if row["status"] == "leads_only" and verified_drop_ports(doc, c, points):
+            inside = row["status"] == "ok" and row["network"] == SCS_NETWORK
+            if (inside or row["status"] == "leads_only") and verified_drop_ports(doc, c, points, inside):
                 network = graph.networks.get(row["network"], graph)
-                rows[c.circuit_id] = calculate_shared_drop(network, row, points) or row
+                rows[c.circuit_id] = calculate_shared_drop(network, row, points, inside) or row
+    # A missing SCS network must never bypass a requested waypoint.
+    for c in circuits:
+        if c.circuit_id not in rows:
+            rows[c.circuit_id] = dict(circuit=c, status="reserve" if c.reserve else "via",
+                                      length=None, paths=[], failed=[])
+    if options.get("scs_stock", "yes") == "yes" and any(
+            r["status"] == "ok" and r["circuit"].system_kind == "SCS" for r in rows.values()):
+        from lowlife.service_circuit_lengths import apply_scs_stock
+        try:
+            factors = tuple(float(str(scs[k]).replace(",", ".")) for k in
+                            ("horiz_tray_coef", "horiz_pipe_coef", "vertical_coef"))
+        except (KeyError, ValueError, TypeError):
+            from lowlife.i18n import tr
+            raise ValueError(tr(u"Проверьте значения коэффициентов в настройках СКС.",
+                                u"Check the length factors in SCS settings."))
+        for row in rows.values():
+            apply_scs_stock(row, factors)
     return [rows[c.circuit_id] for c in circuits]
 
 
@@ -328,10 +397,12 @@ def report_table(results):
                tr(u"Всего, м", u"Total, m"), tr(u"Лоток", u"Tray"), tr(u"Труба", u"Pipe"),
                tr(u"Открыто", u"Exposed"), tr(u"Короб", u"Trunking"), tr(u"Не определено", u"Unknown"),
                tr(u"Сеть", u"Network"), tr(u"Статус", u"Status"), tr(u"Устройства / ошибки ID", u"Devices / failed IDs"),
-               tr(u"Участки, м", u"Legs, m"), tr(u"Разрыв / привязка / переход XYZ, м", u"Gap / attachment / transition XYZ, m"),
+               tr(u"Участки без запаса, м", u"Raw legs, m"), tr(u"Разрыв / привязка / переход XYZ, м", u"Gap / attachment / transition XYZ, m"),
                tr(u"ID участков", u"Edge IDs"), tr(u"Перепад высоты", u"Elevation change"),
-               tr(u"Номер цепи", u"Circuit number"), tr(u"Проверить маршрут", u"Review route")]
+               tr(u"Номер цепи", u"Circuit number"), tr(u"Граф, м", u"Graph, m"),
+               tr(u"Запас, м", u"Extra, m"), tr(u"Проверить маршрут", u"Review route")]
     statuses = {"reserve": tr(u"Резервный порт", u"Spare port"),
+                "via": tr(u"Проверьте параметр и точки СКС", u"Check SCS parameter and waypoints"),
                 "no_path": tr(u"Разрыв трассы", u"Disconnected"),
                 "off_route": tr(u"Вне допуска", u"Outside tolerance"),
                 "order": tr(u"Проверьте адреса шлейфа", u"Check loop addresses"),
@@ -352,7 +423,10 @@ def report_table(results):
             status = tr(u"Нет панели", u"No panel")
         elif not c.device_ids:
             status = tr(u"Нет устройств", u"No devices")
-        parts = row.get("parts")
+        parts = row.get("adjusted") or row.get("parts")
+        raw = row.get("parts")
+        extra = [u"{:.2f}".format(n * FT_TO_M) for n in (
+            raw.total, parts.total - raw.total)] if raw else [u"—", u"—"]
         values = [u"{:.2f}".format(getattr(parts, k)*FT_TO_M) if parts else u"—"
                   for k in ("total", "tray", "pipe", "pipe_open", "box", "unknown")]
         legs = [u"{:.2f}".format((path.length+lead)*FT_TO_M)
@@ -361,12 +435,24 @@ def report_table(results):
         elevation = [directions[direction_for_path(p.node_ids, {n: n[2] for n in p.node_ids})]
                      for p in row["paths"]]
         checks = []
+        if c.via:
+            checks.append(tr(u"Точки СКС {}", u"SCS waypoints {}").format(c.via))
+        offsets = [u"{} ({:+.2f})".format(edge_id, (b[2] - a[2]) * FT_TO_M)
+                   for path in row["paths"]
+                   for edge_id, (_, kind), a, b in zip(path.edge_ids, path.parts,
+                                                         path.node_ids, path.node_ids[1:])
+                   if kind == "step" and abs(b[2] - a[2]) > 0.01]
+        if offsets:
+            checks.append(tr(u"Перепады ID (м) {}", u"Height changes ID (m) {}").format(
+                u", ".join(offsets)))
         if row.get("gap_reason"):
             checks.append(gap_reasons[row["gap_reason"]])
         if row.get("shared_drop"):
             drops += 1
-            checks.append(tr(u"Общий подвод (оценка), привязка ID {}", u"Shared drop (estimate), anchor ID {}").format(
-                u", ".join(str(i) for i in row["shared_drop"])))
+            label = (tr(u"Внутри шкафа (оценка), привязка ID {}", u"Inside cabinet (estimate), anchor ID {}")
+                     if row.get("inside_panel") else
+                     tr(u"Общий подвод (оценка), привязка ID {}", u"Shared drop (estimate), anchor ID {}"))
+            checks.append(label.format(u", ".join(str(i) for i in row["shared_drop"])))
         if row.get("by_type"):
             checks.append(tr(u"Сеть по типу цепи", u"Network by circuit type"))
         if row.get("transition"):
@@ -383,7 +469,7 @@ def report_table(results):
                      u" / ".join(legs),
                      u" → ".join(u"({:.2f}, {:.2f}, {:.2f})".format(*[x*FT_TO_M for x in p])
                                  for p in row.get("gap", row.get("transition", []))), route_text(row) if parts else "",
-                     u" / ".join(elevation), c.number, u" · ".join(checks)])
+                     u" / ".join(elevation), c.number] + extra + [u" · ".join(checks)])
     summary = tr(u"Всего цепей {} · по графу {} · без расчёта {}",
                  u"Circuits {} · routed {} · unresolved {}")
     ok = sum(r[10] == "OK" for r in rows)
@@ -392,4 +478,8 @@ def report_table(results):
         summary += tr(u" · оценочных стыков в цепях {}", u" · circuits with estimated junctions {}").format(junctions)
     if drops:
         summary += tr(u" · оценок общего подвода в расчёте {}", u" · shared drop estimates included {}").format(drops)
+    factors = next((r["factors"] for r in results if "factors" in r), None)
+    if factors:
+        summary += tr(u" · СКС с запасом (лоток и прочее ×{}, труба ×{}, вертикаль ×{})",
+                      u" · SCS incl. extra (tray and other ×{}, pipe ×{}, vertical ×{})").format(*factors)
     return columns, rows, summary
