@@ -17,6 +17,7 @@ from Autodesk.Revit.DB.ExtensibleStorage import (DataStorage, Schema, SchemaBuil
 from lowlife.scs_settings import list_symbols_by_categories, TypeOption
 from lowlife.room_explication_core import unique_name
 from lowlife.i18n import tr
+from lowlife.cloud_io import dumps_ascii
 from lowlife import ugo_core as core
 
 SCHEMA_ID = Guid('5ac27f63-89df-4e3e-94cd-989f8ea596b6')
@@ -46,7 +47,7 @@ def _read(element):
 
 def _write(element, data):
     entity = Entity(_schema())
-    entity.Set[String](_schema().GetField('Json'), unicode(json.dumps(dict(data, version=1))))
+    entity.Set[String](_schema().GetField('Json'), unicode(dumps_ascii(dict(data, version=1))))
     element.SetEntity(entity)
 
 
@@ -69,10 +70,16 @@ def save(doc, data):
 
 
 def catalog(doc, data):
-    pairs = [(s.UniqueId, TypeOption(s).name) for s in
-             list_symbols_by_categories(doc, [BuiltInCategory.OST_DetailComponents])]
     from lowlife.engineering_revit import legend_defaults
-    return core.merge_catalog(sorted(pairs, key=lambda p: p[1].lower()), legend_defaults(doc,data['rows']))
+    symbols = list_symbols_by_categories(doc, [BuiltInCategory.OST_DetailComponents])
+    pairs = [(s.UniqueId, TypeOption(s).name) for s in symbols]
+    points = set(s.UniqueId for s in symbols
+                 if s.Family.FamilyPlacementType == FamilyPlacementType.ViewBased)
+    rows = core.match_catalog(sorted(pairs, key=lambda p: p[1].lower()), data['rows'],
+                              points, legend_defaults(doc, data['rows']))
+    for row in rows:
+        row['point'] = row['uid'] in points
+    return rows
 
 
 def legends(doc):
@@ -113,13 +120,22 @@ def build(doc, data, group, rows):
             FilteredElementCollector(doc).OfClass(View) if v.Id != view.Id])
     else:
         template = doc.GetElement(data.get('template_uid', '')) if data.get('template_uid') else None
+        option = ViewDuplicateOption.WithDetailing
+        if not data.get('template_uid'):
+            option = ViewDuplicateOption.Duplicate
+            template = next((v for v in legends(doc) if v.CanViewBeDuplicated(option)), None)
+            if template is None:
+                raise ValueError(tr(u'Создайте в проекте хотя бы одну легенду, которую можно копировать.',
+                                    u'Create at least one legend that can be duplicated in this project.'))
         if template is None or template.ViewType != ViewType.Legend:
             raise ValueError(tr(u'Выберите пустую легенду-образец.', u'Select an empty source legend.'))
-        if (list(FilteredElementCollector(doc, template.Id).OfCategory(BuiltInCategory.OST_DetailComponents).WhereElementIsNotElementType())
-                or list(FilteredElementCollector(doc, template.Id).OfClass(TextNote))):
+        if option == ViewDuplicateOption.WithDetailing and (
+                FilteredElementCollector(doc, template.Id).OfCategory(
+                    BuiltInCategory.OST_DetailComponents).WhereElementIsNotElementType().FirstElement()
+                or FilteredElementCollector(doc, template.Id).OfClass(TextNote).FirstElement()):
             raise ValueError(tr(u'В легенде-образце не должно быть элементов узлов и текстов.',
                                 u'The source legend must contain no detail items or text notes.'))
-        view = doc.GetElement(template.Duplicate(ViewDuplicateOption.WithDetailing))
+        view = doc.GetElement(template.Duplicate(option))
         view.Name = unique_name(core.legend_name(group), [v.Name for v in FilteredElementCollector(doc).OfClass(View)])
         group['view_uid'] = view.UniqueId
         _write(view, dict(role='legend', group_id=group['id']))

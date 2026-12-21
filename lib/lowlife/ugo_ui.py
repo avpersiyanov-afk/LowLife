@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """Modal UGO catalog editor; writes are performed after closing the dialog."""
-from lowlife import ui_theme
 try:
     unicode
 except NameError:
@@ -19,13 +18,17 @@ from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
     TextBlock, TextBox, Button, ComboBox, CheckBox, DataGrid, DataGridTextColumn,
     DataGridLength, DataGridLengthUnitType, DataGridSelectionMode)
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
-from Autodesk.Revit.DB import FilteredElementCollector, TextNoteType
-from lowlife import select_list
+from Autodesk.Revit.DB import FilteredElementCollector, TextNoteType, Transaction, TransactionStatus
+from lowlife import select_list, ui_theme
 from lowlife.dialogs import Forms
 forms = Forms()
 from lowlife.i18n import tr
+from lowlife.settings_core import JsonStore
 from lowlife.scs_settings import _safe_element_name
 from lowlife import text_search, ugo_core as core, ugo_revit as api
+
+
+PROFILE = JsonStore('LowLifeUGO_settings.json', share=False)
 
 
 class Row(object):
@@ -35,7 +38,17 @@ class Row(object):
         self.label = data['label']
         self.systems = data['systems']
         self.groups = data['groups']
-        self.status = tr(u'Доступен', u'Available') if data.get('available', True) else tr(u'Тип удалён', u'Type deleted')
+        self.point = data['point']
+        self.available = data['available'] and self.point
+        self.status = tr(u'Доступен', u'Available')
+        if not data['available']:
+            self.status = (tr(u'Неоднозначно', u'Ambiguous') if data.get('ambiguous')
+                           else tr(u'Нет в модели', u'Missing'))
+        elif not self.point:
+            self.status = tr(u'Не точечный', u'Not point-based')
+        elif data.get('matched'):
+            self.status = (tr(u'По имени', u'By name') if data['matched'] == self.name
+                           else tr(u'Похожее имя', u'Similar name'))
 
     def data(self):
         return dict(uid=self.uid, name=self.name, label=self.label,
@@ -106,10 +119,11 @@ def show(doc, original):
     templates.Width = 275
     template_bar.Children.Add(templates)
     template_views = api.legends(doc)
+    templates.Items.Add(tr(u'Авто — без оформления', u'Automatic — blank copy'))
     for view in template_views:
         templates.Items.Add(view.Name)
     templates.SelectedIndex = next((i for i, v in enumerate(template_views)
-                                    if v.UniqueId == data.get('template_uid')), -1)
+                                    if v.UniqueId == data.get('template_uid')), -1) + 1
     label(template_bar, u'Тип текста:', u'Text type:')
     texts = ComboBox()
     texts.Width = 260
@@ -119,7 +133,10 @@ def show(doc, original):
     for t in text_types:
         texts.Items.Add(_safe_element_name(t))
     texts.SelectedIndex = next((i for i, t in enumerate(text_types)
-                               if t.UniqueId == data.get('text_uid')), 0 if text_types else -1)
+                               if t.UniqueId == data.get('text_uid')), next(
+                                   (i for i, t in enumerate(text_types)
+                                    if _safe_element_name(t) == data.get('text_name')),
+                                   0 if text_types else -1))
     layout_bar = panel()
     label(layout_bar, u'Масштаб 1:', u'Scale 1:')
     scale = box(layout_bar, data.get('scale', 1), 55)
@@ -136,7 +153,15 @@ def show(doc, original):
     only_group.Content = tr(u'Только выбранный список', u'Selected list only')
     only_group.Margin = Thickness(12, 4, 0, 0)
     search_bar.Children.Add(only_group)
+    only_group.IsChecked = bool(data['groups'])
+    count = TextBlock()
+    count.Margin = Thickness(12, 4, 0, 0)
+    search_bar.Children.Add(count)
     bottom = panel(Dock.Bottom)
+    remember = CheckBox()
+    remember.Content = tr(u'Обновить шаблон для новых проектов', u'Update preset for new projects')
+    remember.Margin = Thickness(10, 5, 0, 0)
+    bottom.Children.Add(remember)
     bulk = panel(Dock.Bottom)
     grid = DataGrid()
     grid.AutoGenerateColumns = False
@@ -172,6 +197,8 @@ def show(doc, original):
             if text_search.matches(u' '.join([row.name, row.label or '', row.systems or '', row.groups or '']), search.Text):
                 values.Add(row)
         grid.ItemsSource = values
+        count.Text = tr(u'Показано {} · недоступно {}', u'Shown {} · unavailable {}').format(
+            values.Count, sum(1 for r in values if not r.available))
 
     def keep_group():
         if current[0] is not None:
@@ -217,6 +244,7 @@ def show(doc, original):
         else:
             data['groups'].append(dict(id=unicode(uuid.uuid4()), name=name, systems='', items=[]))
             index = len(data['groups']) - 1
+            only_group.IsChecked = False
         refresh_groups(index)
         refresh()
 
@@ -255,6 +283,27 @@ def show(doc, original):
             row.label = row.name
         refresh()
 
+    def replace_missing(*args):
+        commit()
+        selected = list(grid.SelectedItems)
+        if len(selected) != 1 or selected[0].available:
+            forms.alert(tr(u'Выберите одну строку с недоступным типом.', u'Select one unavailable type.'))
+            return
+        old = selected[0]
+        free = {r.name: r for r in rows if r.point and not r.groups and
+                not r.systems and r.label == r.name}
+        if not free:
+            forms.alert(tr(u'Нет свободных типов.', u'No unused types.'))
+            return
+        name = select_list.show_dropdown(sorted(free), title=tr(u'Заменить на свободный тип',
+                                                                u'Replace with an unused type'))
+        if name:
+            target = free[name]
+            target.groups, target.systems, target.label = old.groups, old.systems, old.label
+            rows.remove(old)
+            refresh()
+
+    button(bulk, u'Заменить недоступный тип', u'Replace unavailable type', replace_missing)
     button(bulk, u'Выделенные → в список', u'Add selected to list', assign)
     button(bulk, u'Подпись из имени', u'Label from name', reset_labels)
 
@@ -272,16 +321,27 @@ def show(doc, original):
             data['scale'] = int(scale.Text)
             if not 1 <= data['scale'] <= 1000:
                 raise ValueError(tr(u'Масштаб должен быть от 1 до 1000.', u'Scale must be between 1 and 1000.'))
-            data['template_uid'] = template_views[templates.SelectedIndex].UniqueId if templates.SelectedIndex >= 0 else ''
+            data['template_uid'] = template_views[templates.SelectedIndex - 1].UniqueId if templates.SelectedIndex > 0 else ''
             data['text_uid'] = text_types[texts.SelectedIndex].UniqueId if texts.SelectedIndex >= 0 else ''
-            data['rows'].update({r['uid']: r for r in values})
+            data['text_name'] = texts.SelectedItem or u''
+            data['rows'] = {r['uid']: r for r in values}
             group = current[0] if build else None
             data['selected_group_id'] = current[0]['id'] if current[0] else ''
             if build and group is None:
                 raise ValueError(tr(u'Выберите список.', u'Select a list.'))
-            # Missing types are retained in the registry, never silently omitted.
-            chosen = core.selected_rows(list(data['rows'].values()), group) if group else []
-            result.append((data, group, sorted(chosen, key=lambda r: r['name'].lower())))
+            chosen = core.selected_rows(values, group) if group else []
+            available = set(row.uid for row in rows if row.available)
+            ready = [r for r in chosen if r['uid'] in available]
+            if build and not ready:
+                raise ValueError(tr(u'В списке нет доступных типов.', u'No available types in this list.'))
+            if len(ready) < len(chosen) and not forms.alert(
+                    tr(u'Построить {} из {}? Остальные типы останутся в списке.',
+                       u'Build {} of {}? The other types will remain in the list.').format(
+                           len(ready), len(chosen)), yes=True, no=True):
+                return
+            profile = (core.make_profile(values, data['groups'], data['text_name'])
+                       if remember.IsChecked else None)
+            result.append((data, group, ready, profile))
             window.Close()
         except Exception as error:
             forms.alert(unicode(error), title=window.Title)
@@ -294,21 +354,28 @@ def show(doc, original):
     only_group.Checked += refresh
     only_group.Unchecked += refresh
     group_systems.TextChanged += refresh
+    available = [r.data() for r in rows if r.available]
+    first = next((i for i, g in enumerate(data['groups']) if core.selected_rows(available, g)), 0)
     refresh_groups(next((i for i, g in enumerate(data['groups'])
-                         if g['id'] == data.get('selected_group_id')), 0))
+                         if g['id'] == data.get('selected_group_id')), first))
     refresh()
     ui_theme.apply(window).ShowDialog()
     return result[0] if result else None
 
 
 def run(uidoc):
-    from pyrevit import revit
     doc = uidoc.Document
     try:
         pending = api.load(doc)
     except Exception as error:
         forms.alert(unicode(error), title=tr(u'Списки УГО', u'UGO lists'))
         return
+    if not pending['rows'] and not pending['groups']:
+        try:
+            core.seed_profile(pending, PROFILE.read(strict=True, missing={}))
+        except Exception as error:
+            forms.alert(tr(u'Не удалось прочитать шаблон УГО. Открыт пустой список.\n{}',
+                           u'Could not read the UGO preset. Opening an empty list.\n{}').format(error))
     while True:
         try:
             choice = show(doc, pending)
@@ -317,18 +384,25 @@ def run(uidoc):
             return
         if choice is None:
             return
-        data, group, rows = choice
+        data, group, rows, profile = choice
         # build mutates UID mappings; do not retain a rolled-back run's mappings.
         pending = copy.deepcopy(data)
         view = None
         try:
-            with revit.Transaction(tr(u'Списки УГО', u'UGO lists')):
+            with Transaction(doc, tr(u'Списки УГО', u'UGO lists')) as tx:
+                tx.Start()
                 if group is not None:
                     view = api.build(doc, data, group, rows)
                 api.save(doc, data)
+                if tx.Commit() != TransactionStatus.Committed:
+                    raise ValueError(tr(u'Списки УГО не сохранены.', u'UGO lists were not saved.'))
         except Exception as error:
             forms.alert(unicode(error), title=tr(u'Списки УГО', u'UGO lists'))
             continue
+        if profile is not None and not PROFILE.write(profile, notify=False):
+            forms.alert(tr(u'В модели сохранено. Шаблон не обновлён.',
+                           u'Saved in the model. The preset was not updated.'))
+            return
         if view is not None:
             try:
                 uidoc.ActiveView = view

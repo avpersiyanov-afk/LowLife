@@ -1,5 +1,5 @@
 title: Списки УГО
 title_en: UGO lists
-tooltip: Составление списков условных обозначений из элементов узлов и создание легенд с текстовыми примечаниями.
-tooltip_en: Edit symbol lists from detail items and create legends with text notes.
+tooltip: Создаёт легенду по списку УГО. Подбирает элементы узлов по имени и сохраняет подписи и списки для новых проектов.
+tooltip_en: Create a legend from a symbol list. Match detail items by name and save labels and lists for new projects.
 context: doc-project
