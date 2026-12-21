@@ -59,3 +59,56 @@ def test_revit_registry_imports_datastorage_from_extensible_storage():
                for alias in node.names}
     assert ('Autodesk.Revit.DB.ExtensibleStorage', 'DataStorage') in imports
     assert ('Autodesk.Revit.DB', 'DataStorage') not in imports
+
+
+def test_portable_preset_round_trip_and_existing_project_priority():
+    group = dict(name=u'Схема', id='old', items=['item'], view_uid='view', systems=u'А')
+    rows = [dict(uid='model', name=u'Датчик : Дым', groups=u'Схема', label=u'Извещатель'),
+            dict(name='unused', label='unused')]
+    preset = core.make_profile(rows, [group], u'Текст')
+    assert len(preset['rows']) == 1
+    assert set(preset['rows'][0]) == {'name', 'label', 'systems', 'groups'}
+    assert preset['groups'] == [dict(name=u'Схема', systems=u'А')]
+    data = dict(groups=[], rows={})
+    core.seed_profile(data, preset)
+    assert data['groups'][0]['id'] != 'old'
+    assert data['groups'][0]['items'] == []
+    assert 'view_uid' not in data['groups'][0]
+    assert data['text_name'] == u'Текст'
+    data['groups'][0]['name'] = 'edited'
+    core.seed_profile(data, preset)
+    assert data['groups'][0]['name'] == 'edited'
+    missing = core.match_catalog([], data['rows'])
+    assert not missing[0]['available']
+    assert core.make_profile(missing, preset['groups'], u'Текст') == preset
+    found = core.match_catalog([('new', u'ДАТЧИК : Дым')], data['rows'])
+    assert len(found) == 1 and found[0]['uid'] == 'new'
+    assert found[0]['label'] == u'Извещатель'
+
+
+def test_match_preserves_live_ids_and_prioritizes_names_over_suffixes():
+    saved = {'a': dict(name='old', label='custom'),
+             'b': dict(name=u'Х_Датчик дыма : A', label='B')}
+    catalog = [('a', 'renamed'), ('c', u'У_Датчик дыма : A'),
+               ('d', u'Х_Датчик дыма : A')]
+    rows = core.match_catalog(catalog, saved)
+    assert [r['label'] for r in rows] == ['custom', catalog[1][1], 'B']
+    assert core.match_catalog(catalog[:2], saved)[1]['label'] == 'B'
+
+
+def test_unique_descriptive_type_renamed_family_and_ambiguity():
+    saved = {'old': dict(name=u'А : Замок магнитный', label='X')}
+    catalog = [('new', u'Б : Замок магнитный'), ('other', u'В : Замок магнитный')]
+    rows = core.match_catalog(catalog, saved)
+    assert rows[-1]['ambiguous'] and not rows[-1]['available']
+    assert core.match_catalog(catalog, saved, {'new'})[0]['label'] == 'X'
+    saved['second'] = dict(name=u'Г : Замок магнитный', label='Y')
+    rows = core.match_catalog(catalog[:1], saved)
+    assert len(rows) == 3 and all(r['ambiguous'] for r in rows[1:])
+
+
+def test_family_copy_number_does_not_change_type_numbers_or_match_short_codes():
+    saved = {'x': dict(name=u'Кнопка1 : Тип 1', label='X')}
+    assert core.match_catalog([('y', u'Кнопка : Тип 1')], saved)[0]['label'] == 'X'
+    for name in (u'Кнопка : Тип 2', u'Другое : Тип 1'):
+        assert not core.match_catalog([('y', name)], saved)[-1]['available']
