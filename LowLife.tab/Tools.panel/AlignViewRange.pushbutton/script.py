@@ -57,8 +57,17 @@ def main():
     level_template = level_name_template.LevelNameTemplate(
         vrs.get_settings_silent()[vrs.LEVEL_TEMPLATE_KEY])
 
+    choice = None
+    if len(views) == 1 and views[0].GenLevel is not None:
+        view = views[0]
+        if view_range._range_controlled_by_template(doc, view) is None:
+            from lowlife.view_range_ui import choose_range
+            choice = choose_range(doc, view, level_template)
+            if choice is None:
+                return
+
     with revit.Transaction(TITLE):
-        results = [view_range.align_view_range(doc, v, level_template) for v in views]
+        results = [view_range.align_view_range(doc, v, level_template, choice) for v in views]
 
     done = [r for r in results if r.error is None]
     failed = [r for r in results if r.error is not None]

@@ -3145,6 +3145,10 @@ previous_state, unmatched_report, stats, **аргументы sync_levels)`: к�
 | `is_plan(view)` | План этажа/несущих конструкций/зонирования, не шаблон |
 | `align_view_range(doc, view, level_template)` | Ставит диапазон (внутри транзакции) → `RangeResult` (`top_level`, `error`, `note`) |
 
+## view_range_ui.py
+
+isible_slabs собирает габариты Floor на плане и в видимых загруженных связях в координатах проекта. choose_range показывает схему одного плана и возвращает уровни и смещения для lign_view_range или None при отмене. Четыре ручки меняют верх, секущую, низ и глубину с привязкой к уровням и границам плит. «Автоподбор» сбрасывает ручные изменения. Для наклонных плит используются экстремумы габарита.
+
 ## view_range_settings.py
 Настройки «Секущего диапазона» (`settings_core.TextSettings`,
 `LowLifeViewRange_settings.json`): одно поле — шаблон имени уровня

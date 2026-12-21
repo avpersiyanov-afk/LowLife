@@ -91,7 +91,7 @@ def _range_controlled_by_template(doc, view):
         return u"?"
 
 
-def align_view_range(doc, view, level_template=None):
+def align_view_range(doc, view, level_template=None, choice=None):
     """
     Выставляет диапазон вида (внутри транзакции). Возвращает RangeResult;
     ошибка не бросается, а пишется в result.error.
@@ -108,28 +108,30 @@ def align_view_range(doc, view, level_template=None):
         result.error = tr(u"секущий диапазон задаёт шаблон вида «{}»").format(template_name)
         return result
 
-    above, note = family_section.level_above(doc, level, level_template)
+    if choice is None:
+        above, result.note = family_section.level_above(doc, level, level_template)
+        bottom, bottom_mm, top_mm = level, BOTTOM_OFFSET_MM, TOP_OFFSET_MM
+    else:
+        bottom, bottom_mm, above, top_mm = choice[:4]
     result.top_level = above
-    result.note = note
-
-    height_mm = None
-    cut_mm = CUT_OFFSET_MM
-    if above is not None:
-        height_mm = (above.ProjectElevation - level.ProjectElevation) * MM_IN_FOOT
-        if height_mm < LOW_FLOOR_MM:
-            cut_mm = LOW_CUT_OFFSET_MM
+    if choice and len(choice) == 6:
+        cut_mm, depth_mm = choice[4:]
+    else:
+        cut_mm, depth_mm = cut_offset(level, above, top_mm), bottom_mm
     result.cut_mm = cut_mm
+    height_mm = ((above.ProjectElevation - level.ProjectElevation) * MM_IN_FOOT
+                 if above is not None else None)
 
     vr = view.GetViewRange()
-    vr.SetLevelId(PlanViewPlane.BottomClipPlane, level.Id)
-    vr.SetOffset(PlanViewPlane.BottomClipPlane, BOTTOM_OFFSET_MM / MM_IN_FOOT)
-    vr.SetLevelId(PlanViewPlane.ViewDepthPlane, level.Id)
-    vr.SetOffset(PlanViewPlane.ViewDepthPlane, BOTTOM_OFFSET_MM / MM_IN_FOOT)
+    vr.SetLevelId(PlanViewPlane.BottomClipPlane, bottom.Id)
+    vr.SetOffset(PlanViewPlane.BottomClipPlane, bottom_mm / MM_IN_FOOT)
+    vr.SetLevelId(PlanViewPlane.ViewDepthPlane, bottom.Id)
+    vr.SetOffset(PlanViewPlane.ViewDepthPlane, depth_mm / MM_IN_FOOT)
     vr.SetLevelId(PlanViewPlane.CutPlane, level.Id)
     vr.SetOffset(PlanViewPlane.CutPlane, cut_mm / MM_IN_FOOT)
     if above is not None:
         vr.SetLevelId(PlanViewPlane.TopClipPlane, above.Id)
-        vr.SetOffset(PlanViewPlane.TopClipPlane, TOP_OFFSET_MM / MM_IN_FOOT)
+        vr.SetOffset(PlanViewPlane.TopClipPlane, top_mm / MM_IN_FOOT)
     else:
         vr.SetLevelId(PlanViewPlane.TopClipPlane, PlanViewRange.Unlimited)
         vr.SetOffset(PlanViewPlane.TopClipPlane, 0.0)
@@ -138,9 +140,15 @@ def align_view_range(doc, view, level_template=None):
         view.SetViewRange(vr)
     except Exception as ex:
         result.error = tr(u"Revit не принял диапазон: {}").format(ex)
-        if height_mm is not None and height_mm + TOP_OFFSET_MM <= cut_mm:
+        if height_mm is not None and height_mm + top_mm <= cut_mm:
             result.error = (tr(u"до уровня «{}» всего {:.0f} мм — секущая плоскость "
                             u"{:.0f} мм выше верха диапазона").format(
                                 geometry.level_name(above), float(height_mm),
                                 float(cut_mm)))
     return result
+
+
+def cut_offset(level, above, top_mm=TOP_OFFSET_MM):
+    if above is not None and (above.ProjectElevation - level.ProjectElevation) * MM_IN_FOOT + (top_mm if above.Id == level.Id else 0.0) < LOW_FLOOR_MM:
+        return LOW_CUT_OFFSET_MM
+    return CUT_OFFSET_MM
