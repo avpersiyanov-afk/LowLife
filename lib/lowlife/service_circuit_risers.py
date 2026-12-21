@@ -136,6 +136,7 @@ def junction_candidates(graph, lines, system, margin):
     from lowlife.service_circuit_graph import _cells
     graph.refresh()
     levels = defaultdict(set)
+    storeys = defaultdict(set)
     buckets = defaultdict(list)
     ends = {}
     tol = 0.01
@@ -147,6 +148,8 @@ def junction_candidates(graph, lines, system, margin):
             continue
         ws = line.get("workset_id")
         levels[ws].add(round(line["host_z"], 4))
+        if line.get("level_id") is not None:
+            storeys[ws].add(round(line["host_z"], 4))
         for cell in _cells(edge["a"][:2], edge["b"][:2]):
             buckets[ws, cell].append(edge)
         for p in (edge["a"], edge["b"]):
@@ -156,7 +159,6 @@ def junction_candidates(graph, lines, system, margin):
                     and sum(lines.get(part["id"], {}).get("workset") == system
                             for _, part in links) == 1):
                 ends[p] = edge
-    ranks = {ws: {z: i for i, z in enumerate(sorted(zs))} for ws, zs in levels.items()}
     candidates = {}
     for p, edge in ends.items():
         a = lines[edge["id"]]
@@ -167,9 +169,13 @@ def junction_candidates(graph, lines, system, margin):
                     continue
                 b = lines[other["id"]]
                 host = b["host_z"] - a["host_z"]
-                if abs(host) > tol and abs(ranks[ws][round(a["host_z"], 4)] -
-                                           ranks[ws][round(b["host_z"], 4)]) != 1:
-                    continue
+                if abs(host) > tol:
+                    planes = levels[ws]
+                    if system == "SCS" and a.get("level_id") is not None and b.get("level_id") is not None:
+                        planes = storeys[ws]
+                    lo, hi = sorted((round(a["host_z"], 4), round(b["host_z"], 4)))
+                    if any(lo < z < hi for z in planes):
+                        continue
                 for t, q in _junction_targets(p, edge, other, ends, host, margin):
                     pair = tuple(sorted((p, q)))
                     old = candidates.get(pair)

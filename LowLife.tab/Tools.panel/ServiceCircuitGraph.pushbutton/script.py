@@ -29,6 +29,8 @@ try:
                                 tr(u"Компоненты", u"Components"), tr(u"Участки стояков", u"Riser edges")])
     for key, _, _ in graph.shafts:
         status = tr(u"переход", u"connected") if key in graph.used_shafts else tr(u"нет перехода", u"no link")
+        if key in graph.scs_excluded_shafts:
+            status += tr(u" · исключена из СКС", u" · excluded from SCS")
         output.print_md(u"- {} — {}".format(key, status))
     forms.alert(summary)
 except Exception as error:

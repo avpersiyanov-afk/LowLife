@@ -52,6 +52,37 @@ class Graph(object):
         local.dirty = True
         return local
 
+    def with_waypoints(self, specification):
+        """Cut only a private graph at ordered line midpoints or explicit ends."""
+        from copy import copy
+        local = copy(self)
+        local.nodes = self.nodes.copy()
+        local.edges = self.edges.copy()
+        local.dirty = True
+        points = []
+        for item in specification.split(","):
+            token, sep, end = item.strip().partition("@")
+            if (not token or any(ch not in "0123456789" for ch in token)
+                    or len(token) > 19 or (sep and end not in ("0", "1"))):
+                return None, []
+            line_id = int(token)
+            matches = [e for e in local.edges.values() if e["id"] == line_id
+                       and e["install"] not in ("step", "shaft", "shaft_clearance")]
+            if len(matches) != 1:
+                return None, []
+            edge = matches[0]
+            t = float(end) if sep else 0.5
+            if t not in edge["cuts"]:
+                node = _key([(a+b)/2.0 for a, b in zip(edge["a"], edge["b"])])
+                if node in local.nodes and node not in edge["cuts"].values():
+                    return None, []
+                local.nodes[node] = node
+                edge = dict(edge, cuts=edge["cuts"].copy())
+                edge["cuts"][t] = node
+                local.edges[edge["key"]] = edge
+            points.append(edge["cuts"][t])
+        return local, points
+
     def refresh(self):
         """Keep original edges for projection. Route only between consecutive cuts."""
         if not self.dirty:
@@ -111,6 +142,7 @@ def build_graph(curves, tolerance=0.01, intersections=False):
             continue
         key = (a, b, curve.get("id"))
         edge = {"key": key, "id": curve.get("id"), "a": a, "b": b,
+                "level_id": curve.get("level_id"), "workset_id": curve.get("workset_id"),
                 "length": float(curve.get("length", math.hypot(horizontal_distance(a, b), a[2]-b[2]))),
                 "install": curve.get("install"), "cuts": {0.0: a, 1.0: b}}
         if not (0 <= edge["length"] < float("inf")):
@@ -213,7 +245,7 @@ def nearest_node_with_distance(graph, point):
     return (node, _distance(node, _key(point))) if node is not None else (None, None)
 
 
-def attachment_options(graph, point, tolerance, vertical, by_edge=False):
+def attachment_options(graph, point, tolerance, vertical, by_edge=False, scope=None):
     """Project in 3D. A separate vertical allowance permits drops to devices."""
     terminal = graph.terminals.get(_key(point))
     if terminal in graph.components and not by_edge:
@@ -224,6 +256,7 @@ def attachment_options(graph, point, tolerance, vertical, by_edge=False):
         vertical += 0.000002
     radius = tolerance if vertical is None else max(tolerance, vertical)
     best = {}
+    preferred = None
     for edge in graph.nearby(point, radius):
         if edge["install"] in ("shaft", "shaft_clearance", "step"):
             continue
@@ -234,13 +267,27 @@ def attachment_options(graph, point, tolerance, vertical, by_edge=False):
                 continue
         elif horizontal_distance(point, q) > tolerance or abs(point[2]-q[2]) > vertical:
             continue
-        rank = (gap, q, edge["a"], edge["b"])
+        other_workset = False
+        if scope:
+            level, device_ws, circuit_ws = scope
+            # Keep both the load's and the circuit's components available.
+            # A local disconnected stub must not mask a connected main.
+            matching = (edge["workset_id"] is not None and edge["workset_id"] in (device_ws, circuit_ws))
+            priority = (level is not None and level != edge["level_id"],
+                        not matching and (device_ws is not None or circuit_ws is not None))
+            other_workset = device_ws is not None and edge["workset_id"] != device_ws
+            if preferred is None or priority < preferred:
+                preferred = priority
+                best.clear()
+            elif priority != preferred:
+                continue
+        rank = (other_workset and gap >= 1e-6, gap, q, edge["a"], edge["b"])
         component = edge["key"] if by_edge else graph.components[edge["a"]]
         if component not in best or rank < best[component][0]:
             best[component] = (rank, edge, t)
     options = {}
     for component, (rank, edge, t) in best.items():
-        node = _key(rank[1])
+        node = _key(rank[2])
         if t in edge["cuts"]:
             node = edge["cuts"][t]
         elif node not in edge["cuts"].values():
@@ -253,10 +300,10 @@ def attachment_options(graph, point, tolerance, vertical, by_edge=False):
     return exact or options
 
 
-def shared_run(graph, start, end, tolerance, vertical):
+def shared_run(graph, start, end, tolerance, vertical, start_scope=None, end_scope=None):
     """Recover two distinct projections on one run hidden by a closer branch."""
-    left = attachment_options(graph, start, tolerance, vertical, by_edge=True)
-    right = attachment_options(graph, end, tolerance, vertical, by_edge=True)
+    left = attachment_options(graph, start, tolerance, vertical, by_edge=True, scope=start_scope)
+    right = attachment_options(graph, end, tolerance, vertical, by_edge=True, scope=end_scope)
     pairs = [(left[k], right[k]) for k in left if k in right
              and _distance(left[k][0], right[k][0]) > 1e-5]
     return min(pairs, key=lambda pair: (pair[0][1] + pair[1][1], pair)) if pairs else None

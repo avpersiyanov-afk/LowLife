@@ -41,6 +41,11 @@ try:
                        u"Lengths in metres. Leads count as pipe. Horizontal and vertical limits are {} and {} m. "
                        u"Unresolved routes are skipped on write. Shift+click opens settings.").format(
                            options["horizontal"], options["vertical"]))
+    if any("adjusted" in row for row in results):
+        output.print_md(tr(u"**СКС**. Итог, разбивка, марки и запись учитывают запас. "
+                           u"Колонка «Граф» показывает длину до умножения. Запас отключается через Shift+клик.",
+                           u"**SCS**. Totals, breakdowns, notes and writes include extra length. "
+                           u"Graph shows the original length. Shift+click to turn extra length off."))
     if any(row.get("junction") for row in results):
         output.print_md(tr(u"**J перед парой ID** обозначает оценочный стык. Проверьте координаты перед записью. "
                            u"Чтобы исключить такие стыки, задайте допуск 0 через Shift+клик.",

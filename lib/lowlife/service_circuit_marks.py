@@ -7,7 +7,7 @@ from lowlife.service_circuit_calculator import route_text
 def output_values(row):
     if row["status"] != "ok":
         return {}
-    values = vars(row["parts"]).copy()
+    values = vars(row.get("adjusted") or row["parts"]).copy()
     values.update(number=row["circuit"].number, route=route_text(row))
     return values
 
@@ -15,10 +15,12 @@ def output_values(row):
 def mark_text(result):
     c = result["circuit"]
     if result["status"] == "ok":
-        p = result["parts"]
+        p = result.get("adjusted") or result["parts"]
         return tr(u"{} | {} м\rЛоток {} · труба {} · открыто {} · короб {} · прочее {}",
                   u"{} | {} m\rTray {} · pipe {} · exposed {} · trunking {} · other {}").format(
                       u"{}{}".format(c.number or c.circuit_id,
+                                     tr(u" (внутри шкафа, оценка)", u" (inside cabinet, estimate)")
+                                     if result.get("inside_panel") else
                                      tr(u" (общий подвод, оценка)", u" (shared drop, estimate)")
                                      if result.get("shared_drop") else
                                      tr(u" (стык, оценка)", u" (estimated junction)")
@@ -45,7 +47,8 @@ def write_parameters(doc, rows, settings):
     from lowlife.service_circuit_settings import OUTPUTS, PARAMS
     fields = [(key, settings.get(PARAMS[key], "").strip()) for key, _ in OUTPUTS]
     fields = [(key, name) for key, name in fields if name]
-    if not fields or len(set(name for _, name in fields)) != len(fields):
+    if (not fields or len(set(name for _, name in fields)) != len(fields)
+            or any(name == (settings.get("scs_waypoints_param") or "").strip() for _, name in fields)):
         raise ValueError(tr(u"Задайте разные параметры записи через Shift+клик.",
                             u"Set distinct output parameters using Shift+click."))
     pending = []
