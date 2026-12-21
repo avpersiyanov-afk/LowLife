@@ -72,3 +72,27 @@ def test_saving_parameters_excludes_revit_objects_and_removes_legacy_scope():
     })['save_values']
     save({'param_names_text': 'Parameter', '_view': object(), '_selected_ids': [object()]})
     assert writes == [{'other': 'keep', 'param_names_text': 'Parameter'}]
+
+
+def test_rotated_link_bounds_with_offset():
+    def point(x, y, z):
+        return Item(X=x, Y=y, Z=z)
+    transform = Item(IsIdentity=False, OfPoint=lambda p: point(10-p.Y, 20+p.X, 30+p.Z))
+    convert = definitions('loi_fill', ['_transform_bbox'], dict(XYZ=point, BoundingBoxXYZ=Item))['_transform_bbox']
+    box = convert(Item(Min=point(0, 0, 0), Max=point(2, 4, 7)), transform)
+    assert box.Min == point(6, 20, 30)
+    assert box.Max == point(10, 22, 37)
+
+
+def test_strict_transform_never_returns_local_geometry():
+    import pytest
+    def fail(*args):
+        raise ValueError('transform')
+    scope = definitions('loi_fill', ['get_element_solids'], dict(
+        Options=Item, ViewDetailLevel=Item(Fine=1), _iter_solids=lambda g: g,
+        SolidUtils=Item(CreateTransformed=fail)))
+    element = Item(get_Geometry=lambda opts: [1])
+    transform = Item(IsIdentity=False)
+    assert scope['get_element_solids'](element, transform) == [1]
+    with pytest.raises(ValueError):
+        scope['get_element_solids'](element, transform, strict=True)
