@@ -17,6 +17,7 @@ import json
 import math
 
 from lowlife.i18n import tr
+from lowlife.opening_tasks_core import guid
 from lowlife import fire_boxes_core as core, fire_boxes_settings as cfg
 
 from Autodesk.Revit import DB
@@ -139,9 +140,11 @@ def fitting_members(fitting):
     return result
 
 
-def connected_curves(fitting):
+def connected_curves(fitting, members=None):
     result = {}
-    for element in fitting_members(fitting).values():
+    if members is None:
+        members = fitting_members(fitting)
+    for element in members.values():
         for connector in connectors(element):
             for other in connector.AllRefs:
                 if in_categories(other.Owner, CURVE_CATS):
@@ -412,6 +415,8 @@ def join(doc, curves, point):
 
 
 class RouteFilter(ISelectionFilter):
+    __namespace__ = "LowLife.TrayRoute.Pick_" + guid().replace("-", "")
+
     def __init__(self, trays_only=False, cable_trays_only=False, curves_only=False):
         if cable_trays_only:
             self.cats = (DB.BuiltInCategory.OST_CableTray,)

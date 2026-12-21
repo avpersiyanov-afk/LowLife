@@ -10,6 +10,7 @@ from Autodesk.Revit.DB import (
 
 from lowlife import documentation_registry_core as registry
 from lowlife.documentation_check_core import contains, excluded
+from lowlife.element_ids import id_value
 from lowlife.fop_catalog import split_names
 from lowlife.i18n import tr
 from lowlife.link_datums import matching_links
@@ -148,15 +149,44 @@ def _suppression(doc, index, devices, speech, issue, counts, notes):
                   safe_name(room.el), expected=u"речево", actual=0)
 
 
-def _clashes(element, links, cache, notes, exclusions=(), category_filter=None):
+def _clashes(element, links, cache, notes, exclusions=(), category_filter=None,
+             strict_options=None, allow_contact=None):
+    """Compare in each source's coordinates. None denotes the host instance.
+
+    With strict_options, require complete solids and propagate API failures to
+    the transaction owner. Only host pairs can share a physical connector.
+    """
     from lowlife.loi_fill import get_element_solids
     from lowlife.opening_tasks_neighbors import overlaps_volume
-    from lowlife.tray_boxes import _box_points, _outline
-    bodies = get_element_solids(element)
+    from lowlife.tray_boxes import _box_points, _outline, _solids
+    strict = strict_options is not None
+
+    def bodies_for(item, document, instance, masks=()):
+        key = (document, instance, id_value(item.Id))
+        if key not in cache:
+            if masks:
+                name, family, _ = element_info(document, item)
+                if any(excluded(value, masks) for value in (family, name, safe_name(item))):
+                    cache[key] = []
+                    return cache[key]
+            solids = _solids(item, strict_options, strict=True) if strict else get_element_solids(item)
+            if strict and not solids:
+                raise ValueError(tr(u"Нет геометрии элемента #{}",
+                                    u"No geometry for element #{}").format(item.Id))
+            cache[key] = solids
+        return cache[key]
+
+    bodies = bodies_for(element, element.Document, None) if strict else get_element_solids(element)
     if not bodies:
         notes.add(tr(u"Нет геометрии элемента #{}", u"No geometry for element #{}").format(element.Id))
         return
     for link, document, inverse in links:
+        host = link is None and document.Equals(element.Document)
+        instance = id_value(link.Id) if link is not None else None
+        if strict:
+            label = document.Title if host else u"{} · #{}".format(document.Title, instance)
+        else:
+            label = safe_name(link)
         for body in bodies:
             local = SolidUtils.CreateTransformed(body, inverse)
             try:
@@ -168,18 +198,20 @@ def _clashes(element, links, cache, notes, exclusions=(), category_filter=None):
                 for other in candidates:
                     if other.ViewSpecific or other.Category is None:
                         continue
-                    key = (document, other.Id)
-                    if key not in cache:
-                        skip = False
-                        if exclusions:
-                            name, family, _ = element_info(document, other)
-                            skip = any(excluded(value, exclusions) for value in (family, name, safe_name(other)))
-                        cache[key] = [] if skip else get_element_solids(other)
+                    if host and element.Id == other.Id:
+                        continue
+                    solids = bodies_for(other, document, instance, exclusions)
+                    contact = None
+                    if host and allow_contact is not None:
+                        contact = lambda hit: allow_contact(element, other, hit)
                     try:
-                        if any(overlaps_volume(local, solid) for solid in cache[key]):
-                            yield u"{} · {} · #{}".format(safe_name(link), safe_name(other), other.Id)
+                        if any(overlaps_volume(local, solid, allow_contact=contact, strict=strict)
+                               for solid in solids):
+                            yield u"{} · {} · #{}".format(label, safe_name(other), other.Id)
                     except Exception as exc:
-                        notes.add(u"#{} · {} · #{} · {}".format(element.Id, safe_name(link), other.Id, exc))
+                        if strict:
+                            raise
+                        notes.add(u"#{} · {} · #{} · {}".format(element.Id, label, other.Id, exc))
             finally:
                 local.Dispose()
 
