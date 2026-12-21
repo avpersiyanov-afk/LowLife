@@ -4,6 +4,10 @@ try:
     unicode
 except NameError:
     unicode = str
+try:
+    basestring
+except NameError:
+    basestring = str
 
 import uuid
 from lowlife.text_search import normalize
@@ -86,7 +90,20 @@ def seed_profile(data, profile):
         return
     if profile.get('version') != 1:
         raise ValueError(tr(u'Неизвестная версия шаблона УГО.', u'Unknown UGO preset version.'))
-    validate(profile['rows'], profile['groups'])
+    rows, groups = profile.get('rows'), profile.get('groups')
+    if (not isinstance(rows, list) or not isinstance(groups, list)
+            or not isinstance(profile.get('text_name', u''), basestring)
+            or any(not isinstance(entry, dict)
+                   or not isinstance(entry.get('name'), basestring)
+                   or not entry['name'].strip()
+                   or not isinstance(entry.get('systems', u''), basestring)
+                   for entry in rows + groups)
+            or any(not isinstance(r.get('label'), basestring)
+                   or not isinstance(r.get('groups', u''), basestring) for r in rows)
+            or any(tokens(g['name']) != [g['name']] for g in groups)):
+        raise ValueError(tr(u'Неверный формат шаблона УГО.', u'Invalid UGO preset format.'))
+    # Apply the export whitelist on import too, even for hand-edited files.
+    profile = make_profile(rows, groups, profile.get('text_name', u''))
     data['groups'] = [dict(name=g['name'], systems=g.get('systems', u''),
                            id=unicode(uuid.uuid4()), items=[]) for g in profile['groups']]
     data['rows'] = {u'preset-{}'.format(i): dict(row)
@@ -110,7 +127,7 @@ def _similar_parts(left, right):
     if fam == other:
         return True
     # Revit adds a numeric suffix to a duplicate family. Keep type numbers intact.
-    if fam[:-1] == other[:-1] and len(fam[-1]) >= 4:
+    if fam[:-1] == other[:-1] and min(len(fam[-1]), len(other[-1])) >= 4:
         if (fam[-1].rstrip('0123456789') == other[-1] or
                 other[-1].rstrip('0123456789') == fam[-1]):
             return True
@@ -136,7 +153,8 @@ def match_catalog(catalog, saved, point_ids=None, defaults=None):
     result = {uid: row for uid, row in saved.items() if uid in names}
     missing = {uid: _name_parts(row.get('name', u'')) for uid, row in saved.items()
                if uid not in names}
-    available = {uid: _name_parts(name) for uid, name in catalog if uid not in result}
+    available = {uid: _name_parts(name) for uid, name in catalog
+                 if uid not in result and (point_ids is None or uid in point_ids)}
     ambiguous = set()
     for compare in (None, _similar_parts, _same_type):
         candidates = {}
@@ -148,7 +166,7 @@ def match_catalog(catalog, saved, point_ids=None, defaults=None):
                 hits = [uid for uid, target in available.items() if parts == target]
             else:
                 hits = [uid for uid, target in available.items()
-                        if (point_ids is None or uid in point_ids) and compare(parts, target)]
+                        if compare(parts, target)]
             if hits:
                 candidates[old] = hits
                 for uid in hits:

@@ -124,10 +124,15 @@ def build(doc, data, group, rows):
         if not data.get('template_uid'):
             option = ViewDuplicateOption.Duplicate
             template = next((v for v in legends(doc) if v.CanViewBeDuplicated(option)), None)
+            if template is None:
+                raise ValueError(tr(u'Создайте в проекте хотя бы одну легенду, которую можно копировать.',
+                                    u'Create at least one legend that can be duplicated in this project.'))
         if template is None or template.ViewType != ViewType.Legend:
             raise ValueError(tr(u'Выберите пустую легенду-образец.', u'Select an empty source legend.'))
-        if option == ViewDuplicateOption.WithDetailing and (list(FilteredElementCollector(doc, template.Id).OfCategory(BuiltInCategory.OST_DetailComponents).WhereElementIsNotElementType())
-                or list(FilteredElementCollector(doc, template.Id).OfClass(TextNote))):
+        if option == ViewDuplicateOption.WithDetailing and (
+                FilteredElementCollector(doc, template.Id).OfCategory(
+                    BuiltInCategory.OST_DetailComponents).WhereElementIsNotElementType().FirstElement()
+                or FilteredElementCollector(doc, template.Id).OfClass(TextNote).FirstElement()):
             raise ValueError(tr(u'В легенде-образце не должно быть элементов узлов и текстов.',
                                 u'The source legend must contain no detail items or text notes.'))
         view = doc.GetElement(template.Duplicate(option))

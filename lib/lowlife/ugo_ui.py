@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """Modal UGO catalog editor; writes are performed after closing the dialog."""
-from lowlife import ui_theme
 try:
     unicode
 except NameError:
@@ -19,8 +18,8 @@ from System.Windows.Controls import (DockPanel, Dock, StackPanel, Orientation,
     TextBlock, TextBox, Button, ComboBox, CheckBox, DataGrid, DataGridTextColumn,
     DataGridLength, DataGridLengthUnitType, DataGridSelectionMode)
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
-from Autodesk.Revit.DB import FilteredElementCollector, TextNoteType
-from lowlife import select_list
+from Autodesk.Revit.DB import FilteredElementCollector, TextNoteType, Transaction, TransactionStatus
+from lowlife import select_list, ui_theme
 from lowlife.dialogs import Forms
 forms = Forms()
 from lowlife.i18n import tr
@@ -40,11 +39,13 @@ class Row(object):
         self.systems = data['systems']
         self.groups = data['groups']
         self.point = data['point']
-        self.available = data['available']
+        self.available = data['available'] and self.point
         self.status = tr(u'Доступен', u'Available')
-        if not self.available:
+        if not data['available']:
             self.status = (tr(u'Неоднозначно', u'Ambiguous') if data.get('ambiguous')
                            else tr(u'Нет в модели', u'Missing'))
+        elif not self.point:
+            self.status = tr(u'Не точечный', u'Not point-based')
         elif data.get('matched'):
             self.status = (tr(u'По имени', u'By name') if data['matched'] == self.name
                            else tr(u'Похожее имя', u'Similar name'))
@@ -286,24 +287,23 @@ def show(doc, original):
         commit()
         selected = list(grid.SelectedItems)
         if len(selected) != 1 or selected[0].available:
-            forms.alert(tr(u'Выберите одну отсутствующую строку.', u'Select one missing row.'))
+            forms.alert(tr(u'Выберите одну строку с недоступным типом.', u'Select one unavailable type.'))
             return
-        from lowlife.select_list import SelectFromList
         old = selected[0]
         free = {r.name: r for r in rows if r.point and not r.groups and
                 not r.systems and r.label == r.name}
         if not free:
             forms.alert(tr(u'Нет свободных типов.', u'No unused types.'))
             return
-        name = SelectFromList.show(sorted(free), title=tr(u'Заменить на свободный тип',
-                                                          u'Replace with an unused type'))
+        name = select_list.show_dropdown(sorted(free), title=tr(u'Заменить на свободный тип',
+                                                                u'Replace with an unused type'))
         if name:
             target = free[name]
             target.groups, target.systems, target.label = old.groups, old.systems, old.label
             rows.remove(old)
             refresh()
 
-    button(bulk, u'Заменить отсутствующий тип', u'Replace missing type', replace_missing)
+    button(bulk, u'Заменить недоступный тип', u'Replace unavailable type', replace_missing)
     button(bulk, u'Выделенные → в список', u'Add selected to list', assign)
     button(bulk, u'Подпись из имени', u'Label from name', reset_labels)
 
@@ -364,15 +364,18 @@ def show(doc, original):
 
 
 def run(uidoc):
-    from pyrevit import revit
     doc = uidoc.Document
     try:
         pending = api.load(doc)
-        if not pending['rows'] and not pending['groups']:
-            core.seed_profile(pending, PROFILE.read(strict=True, missing={}))
     except Exception as error:
         forms.alert(unicode(error), title=tr(u'Списки УГО', u'UGO lists'))
         return
+    if not pending['rows'] and not pending['groups']:
+        try:
+            core.seed_profile(pending, PROFILE.read(strict=True, missing={}))
+        except Exception as error:
+            forms.alert(tr(u'Не удалось прочитать шаблон УГО. Открыт пустой список.\n{}',
+                           u'Could not read the UGO preset. Opening an empty list.\n{}').format(error))
     while True:
         try:
             choice = show(doc, pending)
@@ -386,14 +389,17 @@ def run(uidoc):
         pending = copy.deepcopy(data)
         view = None
         try:
-            with revit.Transaction(tr(u'Списки УГО', u'UGO lists')):
+            with Transaction(doc, tr(u'Списки УГО', u'UGO lists')) as tx:
+                tx.Start()
                 if group is not None:
                     view = api.build(doc, data, group, rows)
                 api.save(doc, data)
+                if tx.Commit() != TransactionStatus.Committed:
+                    raise ValueError(tr(u'Списки УГО не сохранены.', u'UGO lists were not saved.'))
         except Exception as error:
             forms.alert(unicode(error), title=tr(u'Списки УГО', u'UGO lists'))
             continue
-        if profile is not None and not PROFILE.write(profile):
+        if profile is not None and not PROFILE.write(profile, notify=False):
             forms.alert(tr(u'В модели сохранено. Шаблон не обновлён.',
                            u'Saved in the model. The preset was not updated.'))
             return

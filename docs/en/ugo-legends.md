@@ -16,8 +16,8 @@ one label across all lists.
 Existing project IDs take priority. For a new model, the tool checks
 family and type names, allowing differences in case, spaces and underscores.
 It then tries matching family endings with the same type or a unique
-descriptive type name. Review **Similar name** rows. Select one missing
-or ambiguous row and use **Replace missing type** to transfer its label
+descriptive type name. Review **Similar name** rows. Select one missing,
+ambiguous or non-point-based row and use **Replace unavailable type** to transfer its label
 and memberships to an unused point-based detail type.
 
 Choose the text style, scale and dimensions in paper millimetres. **Save lists**
@@ -29,6 +29,8 @@ Select **Update preset for new projects** before saving to replace the
 local preset after the model transaction succeeds. The preset stores names,
 labels, memberships and text style name. View ownership, IDs and layout stay
 in the model. Existing model registries take precedence.
+Engineering defaults fill only types with no saved data or preset match.
+If the preset is unreadable, a warning appears and the editor opens with an empty registry.
 
 ## Updating
 

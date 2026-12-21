@@ -112,3 +112,40 @@ def test_family_copy_number_does_not_change_type_numbers_or_match_short_codes():
     assert core.match_catalog([('y', u'Кнопка : Тип 1')], saved)[0]['label'] == 'X'
     for name in (u'Кнопка : Тип 2', u'Другое : Тип 1'):
         assert not core.match_catalog([('y', name)], saved)[-1]['available']
+
+
+def test_engineering_defaults_fill_only_unassigned_live_types():
+    saved = {'live': dict(name='A', label=''),
+             'preset-0': dict(name=u'Ёж_1 : Тип', label=u'Из шаблона', groups='G')}
+    defaults = dict(saved, new=dict(label='default'), other=dict(label='extra'))
+    rows = core.match_catalog([('live', 'A'), ('new', u'еж 1 : тип'), ('other', 'C')],
+                              saved, {'live', 'new', 'other'}, defaults)
+    assert [r['label'] for r in rows] == ['', u'Из шаблона', 'extra']
+    assert rows[1]['groups'] == 'G'
+    assert 'matched' not in saved['preset-0']
+
+
+def test_preset_does_not_bind_even_exact_names_to_linear_details():
+    name = u'Узел : Тип'
+    rows = core.match_catalog([('line', name)], {'old': dict(name=name, label='X')}, set())
+    assert rows[0]['label'] == name
+    assert not rows[1]['available'] and rows[1]['label'] == 'X'
+
+
+@pytest.mark.parametrize('bad_row', [dict(name='A'), dict(name=None, label='X'),
+                                     dict(name='A', label='X', systems=123)])
+def test_invalid_preset_does_not_partially_seed_registry(bad_row):
+    data = dict(groups=[], rows={})
+    preset = dict(version=1, groups=[dict(name='G')], rows=[bad_row])
+    with pytest.raises(ValueError):
+        core.seed_profile(data, preset)
+    assert data == dict(groups=[], rows={})
+
+
+def test_preset_import_discards_external_ids_and_status_flags():
+    data = dict(groups=[], rows={})
+    core.seed_profile(data, dict(version=1, groups=[dict(name='G', view_uid='v')],
+                               rows=[dict(name='A', label='', uid='old', matched='old', groups='G')]))
+    row = data['rows']['preset-0']
+    assert 'uid' not in row and 'matched' not in row and row['label'] == ''
+    assert 'view_uid' not in data['groups'][0]
