@@ -526,7 +526,7 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
             try:
                 values = self.read()
                 section = core.mounting_section(values)
-                if section['mounting_supported'] and not self.custom_side_spacing:
+                if spacing_supported and not self.custom_side_spacing:
                     self.spacing_updating = True
                     try:
                         self.diagram_editors['rod_to_tray_mm'].Text = u'{:g}'.format(float(section['rod_to_tray']))
@@ -542,16 +542,18 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                 self.summary.Text = summary.format(
                                            float(section['width']), float(section['height']),
                                            float(section['cavity_width']), float(section['cavity_height']))
-                caption = (tr(u'FIREBOX: выделено внутреннее пространство для кабелей.\n',
-                              u'FIREBOX: the highlighted interior is cable space.\n')
-                           if values['product'] == 'FIREBOX' else
-                           tr(u'ОСК: позиции и размеры лотков совпадают с построением в модели.\n',
-                              u'OSK: tray positions and dimensions match model placement.\n'))
-                self.explanation.Text = caption + tr(
-                    u'Для FIREBOX используются толщина стенки и монтажные зазоры с листа 5 АТР; H1 зависит от огнестойкости. '
-                    u'Стенки, каркас и траверсы ОСК-90/150/180 — по АТР. Монтажные размеры уточняются проектом и не создаются семействами Revit.',
-                    u'FIREBOX uses the panel thickness and service clearances from ATR sheet 5; H1 depends on the fire rating. '
-                    u'OSK-90/150/180 walls, frame and crossbars follow the ATR. Mounting details remain project inputs and are not created as Revit families.')
+                if values['product'] == 'FIREBOX':
+                    self.explanation.Text = tr(
+                        u'Голубым выделено пространство для кабелей. Показаны минимальные привязки траверсы по А7-ФБ, листы 3–5. '
+                        u'Размер 60 мм включает высоту траверсы. Подвес в модели не создаётся.',
+                        u'Blue indicates cable space. Minimum crossbar offsets follow A7-FB, sheets 3-5. '
+                        u'The 60 mm dimension includes the crossbar height. Suspension hardware is shown only in the preview.')
+                else:
+                    self.explanation.Text = tr(
+                        u'ОСК: позиции и размеры лотков совпадают с построением в модели.\n'
+                        u'Стенки, каркас и траверсы ОСК-90/150/180 — по АТР. Монтажные размеры уточняются проектом и не создаются семействами Revit.',
+                        u'OSK: tray positions and dimensions match model placement.\n'
+                        u'OSK-90/150/180 walls, frame and crossbars follow the ATR. Mounting details remain project inputs and are not created as Revit families.')
                 if values['product'] == 'OSK' and values['rating'] == 150:
                     self.explanation.Text += u'\n' + tr(
                         u'ОСК-150 (А5-ОСК150). Стенка 25 + 10 = 35 мм. В автоматическом режиме сбоку 65 мм*, снизу 50 мм, сверху 100 мм до добавления запаса.',
@@ -564,7 +566,7 @@ def show(doc, values=None, preview_path=None, preview_tab=0):
                     self.explanation.Text += u'\n' + tr(
                         u'Высота пересчитана по заданному запасу над лотком: {:g} мм. Нижний отступ сохранён.',
                         u'Height follows the specified top gap: {:g} mm. Bottom clearance is preserved.').format(float(section['top_clear']))
-                if section['mounting_supported']:
+                if spacing_supported:
                     self.explanation.Text += u'\n' + tr(u'АТР ОСК-{}, лист {}. Стенка: {:g} мм. Траверса: 30×30 мм.',
                         u'ATR OSK-{}, sheet {}. Wall: {:g} mm. Crossbar: 30×30 mm.').format(values['rating'], section['source_sheet'], float(section['wall']))
                 if values['wall_configuration'] != 'closed':

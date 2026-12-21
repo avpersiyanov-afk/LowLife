@@ -24,9 +24,10 @@ def test_firebox_uses_atr_service_clearances(rating, minimum):
     values = cfg.defaults()
     values.update(product='FIREBOX', rating=rating,
                   trays=[dict(width_mm=600, height_mm=200)])
-    section = core.layout(values)
+    section = core.mounting_section(values)
     assert section['firebox_bottom_clearance'] == core.FIREBOX_BOTTOM_CLEARANCE
     assert section['firebox_top_clearance'] == minimum
+    assert section['ceiling_gap'] == minimum
     assert section['height'] == 200 + 2 * core.FIREBOX_WALLS[rating]
 
 
@@ -35,7 +36,9 @@ def test_firebox_can_request_larger_lid_service_gap_but_not_less():
     values.update(product='FIREBOX', rating=180,
                   trays=[dict(width_mm=600, height_mm=200)])
     values['top_clearance_mm'] = 250
-    assert core.layout(values)['firebox_top_clearance'] == 250
+    section = core.mounting_section(values)
+    assert section['firebox_top_clearance'] == section['ceiling_gap'] == 250
+    assert section['height'] == 380
     values['top_clearance_mm'] = 189
     with pytest.raises(ValueError):
         core.layout(values)
@@ -60,6 +63,15 @@ def test_firebox_sizes_one_cable_space_independently_of_osk_trays(rating,wall):
     section = core.mounting_section(values)
     assert (section['cavity_width'],section['cavity_height']) == (600,200)
     assert (section['width'],section['height']) == (600+2*wall,200+2*wall)
+    # A7-ФБ, sheets 3–5: minimum external suspension, independent of OSK inputs.
+    assert section['mounting_supported']
+    left, right = section['rods']
+    assert (left, right) == (-section['width']/2-35, section['width']/2+35)
+    assert section['crossbar_length'] == section['width'] + 140
+    assert section['crossbar_length']/2 - right == 35
+    assert section['crossbar_height'] == 30
+    assert section['crossbars'] == [-section['height']/2]
+    assert section['firebox_bottom_clearance'] == 60
     assert len(section['trays']) == 1  # Internal sizing rectangle, never a physical tray.
     assert section['trays'][0]['tray_type_uid'] == ''
     assert u'пространство для кабельных линий: 600×200 мм' in core.description(values)

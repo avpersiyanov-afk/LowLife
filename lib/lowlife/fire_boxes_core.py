@@ -26,6 +26,9 @@ FIREBOX_TOP_CLEARANCES = {90: 150, 150: 175, 180: 190, 240: 220}
 # A7-ФБ, sheet 5: lower suspension assembly / rod projection below the box.
 # The crossbar supports the box directly; this is not an air gap above it.
 FIREBOX_BOTTOM_CLEARANCE = 60.0
+# A7-ФБ, sheets 3–5: minimum from box face to M12 axis and axis to profile end.
+FIREBOX_SIDE_STEP = 35.0
+CROSSBAR_HEIGHT = 30.0  # 30×30 mm for both FIREBOX and supported OSK systems.
 # OSK-150: A5-OSK150 sheets 2-4,9. Width = 2*(35+65), where
 # 65 mm is the starred project side clearance on sheet 9. Height =
 # 2*35 + 50 (crossbar within the floor frame, sheet 5, 2-2) + 100 mm headroom.
@@ -227,13 +230,24 @@ def mounting_section(settings, section=None):
     not mandatory constants. No construction details are inferred for OSK240.
     """
     section = section or layout(settings)
-    supported = settings['product'] == 'OSK' and int(settings['rating']) in OSK_PANELS
+    firebox = settings['product'] == 'FIREBOX' and 'firebox_top_clearance' in section
+    supported = firebox or (settings['product'] == 'OSK' and int(settings['rating']) in OSK_PANELS)
     result = dict(section, rods=[], crossbars=[], middle_rod_required=False,
                   middle_rod_missing=False, mounting_supported=supported,
-                  ceiling_gap=0.0 if not supported or section['wall_configuration'] == 'no_top' else number(settings.get('ceiling_gap_mm', 200)))
+                  ceiling_gap=0.0)
     if not supported:
         return result
-    if settings['arrangement'] == 'vertical' and len(section['trays']) > 1 and number(settings.get('gap_mm', 100)) < 30:
+    result['crossbar_height'] = CROSSBAR_HEIGHT
+    if firebox:
+        # The top of the external profile bears directly against the box.
+        axis = section['width']/2 + FIREBOX_SIDE_STEP
+        result.update(rods=[-axis, axis], crossbars=[-section['height']/2],
+                      crossbar_length=2*(axis + FIREBOX_SIDE_STEP),
+                      ceiling_gap=section['firebox_top_clearance'])
+        return result
+    if section['wall_configuration'] != 'no_top':
+        result['ceiling_gap'] = number(settings.get('ceiling_gap_mm', 200))
+    if settings['arrangement'] == 'vertical' and len(section['trays']) > 1 and number(settings.get('gap_mm', 100)) < CROSSBAR_HEIGHT:
         raise ValueError(tr(u'Между ярусами нужно не менее 30 мм для траверсы.',
                             u'Allow at least 30 mm between tiers for a crossbar.'))
     inset = number(settings.get('rod_inset_mm', 25), positive=True)
@@ -267,7 +281,7 @@ def mounting_section(settings, section=None):
     result['rods'] = sorted(rods)
     result['crossbars'] = sorted(set(r['z']-r['height']/2 for r in section['trays']))
     result['profile_height'] = mounting['profile']
-    result['crossbar_height'] = 30.0
+    result['crossbar_length'] = right - left + 20
     # A2/A5 sheet 4, detail A and sheet 5, section 2-2. The lowest
     # crossbar is flush with the frame. Upper tiers have separate supports.
     floor = section['cavity_z'] - section['cavity_height']/2
