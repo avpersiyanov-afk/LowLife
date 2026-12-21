@@ -12,7 +12,9 @@ clr.AddReference('RevitAPIUI')
 from Autodesk.Revit.DB import XYZ, ViewDrafting
 from Autodesk.Revit.Exceptions import OperationCanceledException
 
-from pyrevit import revit, forms, script as pyrevit_script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script
+forms = Forms()
 from lowlife import select_list
 
 from lowlife.tray_section import (

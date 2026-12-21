@@ -130,7 +130,7 @@ def _same_type(left, right):
             and typ != fam and variant != other)
 
 
-def match_catalog(catalog, saved, point_ids=None):
+def match_catalog(catalog, saved, point_ids=None, defaults=None):
     """Prefer live IDs, then exact names, then unique suffixes in both directions."""
     names = dict(catalog)
     result = {uid: row for uid, row in saved.items() if uid in names}
@@ -164,4 +164,8 @@ def match_catalog(catalog, saved, point_ids=None):
             del available[uid]
     for old in missing:
         result[old] = dict(saved[old], ambiguous=old in ambiguous)
+    # Engineering defaults must not reserve a type before matching a preset.
+    for uid, row in (defaults or {}).items():
+        if uid in names:
+            result.setdefault(uid, row)
     return merge_catalog(catalog, result)

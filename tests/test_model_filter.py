@@ -29,7 +29,8 @@ def model(monkeypatch):
             return True
 
     links = [Link(10, 'B1_A'), Link(11, 'B1_B', hidden=True), Link(12, 'B2_Link', loaded=False)]
-    view = types.SimpleNamespace(ViewTemplateId=0, GetWorksetVisibility=lambda number: 'global')
+    view = types.SimpleNamespace(ViewTemplateId=0, IsTemporaryViewPropertiesModeEnabled=lambda: False,
+                                 GetWorksetVisibility=lambda number: 'global')
     doc = types.SimpleNamespace(IsFamilyDocument=False, IsWorkshared=True, controlled=False)
     doc.GetElement = lambda number: next((link for link in links if link.Id == number), None)
     doc.GetWorksetTable = lambda: types.SimpleNamespace(GetWorkset=lambda number:
@@ -120,3 +121,22 @@ def test_template_control_added_after_snapshot_blocks_worksets_only(model):
     assert skipped == 4
     assert writes[0][4] == []
     assert writes[0][2] == [10]
+
+
+def test_temporary_view_uses_local_worksets_and_rechecks_mode_before_write(model):
+    doc, view, _, _, writes = model
+    doc.controlled = True
+    template = types.SimpleNamespace(GetWorksetVisibility=lambda number: 'hidden')
+    get_element = doc.GetElement
+    doc.GetElement = lambda number: template if number == 0 else get_element(number)
+    view.IsTemporaryViewPropertiesModeEnabled = lambda: True
+    groups, _, _, _ = api.snapshot(doc, view, {'workset_mask': '*', 'link_mask': '*'})
+    assert groups[0]['checked'] is True
+    assert groups[0]['items'][0]['hideable']
+    assert not groups[2]['items'][0]['hideable']
+    changes = [(groups[0]['items'], False)]
+    assert api.apply_visibility_map(doc, view, changes) == (1, 0)
+    assert writes[-1][4] == [(1, False)]
+    view.IsTemporaryViewPropertiesModeEnabled = lambda: False
+    assert api.apply_visibility_map(doc, view, changes) == (0, 1)
+    assert not writes[-1][4]

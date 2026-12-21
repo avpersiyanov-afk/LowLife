@@ -5,7 +5,9 @@ from Autodesk.Revit.DB import (BoundingBoxXYZ, BuiltInCategory, CategoryType, Co
     ElementId, FamilyInstance, FillPatternElement, FilteredElementCollector,
     OverrideGraphicSettings, RevitLinkGraphicsSettings, LinkVisibility,
     View, View3D, ViewFamily, ViewFamilyType, DisplayStyle, XYZ)
-from pyrevit import forms, revit
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife import select_list
 from lowlife import opening_tasks_revit as api

@@ -76,7 +76,9 @@ def place(doc, view, elements, type_id, gap_mm):
 
 
 def run(uidoc, configure=False):
-    from pyrevit import forms, revit
+    from lowlife.dialogs import Forms
+    from pyrevit import revit
+    forms = Forms()
     from lowlife.select_list import SelectFromList
     config = settings()
     if configure:

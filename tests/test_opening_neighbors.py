@@ -1,5 +1,7 @@
 """Final-envelope neighbor-wall check without Revit assemblies."""
 import ast
+
+import pytest
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -76,3 +78,42 @@ def test_logical_envelope_respects_rotation_and_final_dimensions():
     assert (min(p.Y for p in points),max(p.Y for p in points))==(-180,220)
     assert {p.Z for p in points}=={-120}
     assert height==300 and axis is Point.BasisZ
+
+
+@pytest.mark.parametrize('volume, minimum, expected', [
+    (0.0, 0.0, False), (0.25, 0.0, True), (0.25, 0.5, False), (None, 0, None)])
+def test_retry_intersection_on_scaled_copies(volume, minimum, expected):
+    disposed, attempts = [], []
+    first = NS(ComputeCentroid=lambda: NS(Negate=lambda: -7))
+    second = object()
+
+    def copy_solid(source, transform):
+        return NS(source=source, transform=transform, Dispose=lambda: disposed.append(source))
+
+    def intersect(a, b, operation):
+        attempts.append(operation)
+        if a is first or volume is None:
+            raise RuntimeError('boolean failed')
+        assert a.source is first and b.source is second
+        assert a.transform is b.transform and a.transform.origin == -7
+        return NS(Volume=volume * a.transform.factor ** 3,
+                  Dispose=lambda: disposed.append('intersection'))
+
+    scope = dict(InvalidOperationException=RuntimeError,
+                 BooleanOperationsUtils=NS(ExecuteBooleanOperation=intersect),
+                 BooleanOperationsType=NS(Intersect='intersect'),
+                 Transform=NS(CreateTranslation=lambda origin: NS(
+                     ScaleBasisAndOrigin=lambda factor: NS(origin=origin, factor=factor))),
+                 SolidUtils=NS(CreateTransformed=copy_solid))
+    overlap = function('overlaps_volume', scope)
+    with pytest.raises(RuntimeError):
+        overlap(first, second)
+    assert len(attempts) == 1
+    if expected is None:
+        with pytest.raises(RuntimeError):
+            overlap(first, second, minimum, retry_scaled=True)
+    else:
+        assert overlap(first, second, minimum, retry_scaled=True) is expected
+        assert 'intersection' in disposed
+    assert len(attempts) == 3
+    assert disposed.count(first) == disposed.count(second) == 1

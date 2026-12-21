@@ -12,24 +12,54 @@ button:hover,.on{background:#fff2df;border-color:#cc6116}aside summary{cursor:po
 #paper{display:none}
 .paper-light svg image,.paper-light #paper{filter:grayscale(1) invert(1) brightness(1.19);print-color-adjust:exact}svg.clean circle,svg.clean text{display:none}
 @media print{body{background:white}body>*{display:none!important}body>#paper{display:block!important;width:100%;height:100vh;object-fit:contain}}
+header{flex-wrap:wrap}nav{flex-wrap:wrap;align-items:center}nav select{min-width:105px}#sheet{flex:2}
+#model{overflow-wrap:anywhere}#totals{font-size:13px;color:#d2e8fa}
+main{grid-template-columns:minmax(0,1fr) minmax(320px,32%);gap:14px;height:calc(100vh - 211px);min-height:410px}
+aside button{display:grid;gap:6px;padding:13px;line-height:1.35;color:#142c40}
+aside h3{margin:0;font-size:15px;line-height:1.35}
+aside small{color:#536a7c;font-size:12px}
+aside .value{border-left:3px solid #19766e;background:#e6f4f1;padding:6px 9px}
+aside .actual{border-color:#c25a27;background:#fff2e6}
+aside .badge{font-size:12px;padding:3px 8px;border-radius:4px;width:fit-content;font-weight:600;background:#ffedc7;color:#814000}
+aside .r0{background:#ffe5e1;color:#982812}aside .r2{background:#e2eefc;color:#164582}
+aside .task{padding-top:7px;border-top:1px solid #d6dee6;color:#135b54;font-weight:600}
+aside details{padding:0}aside summary{padding:10px 13px;color:#245583}
+aside .on{background:#fffbf6;border:2px solid #c25a27}
+#empty{padding:18px;color:#536a7c}
+#coverage{width:auto;padding:5px 9px;font-size:12px;color:#733900;background:#ffe4b2}
+@media(max-width:750px){main{grid-template-columns:1fr;grid-template-rows:44vh 42vh;height:auto}nav select{flex:auto;max-width:100%}#sheet{flex-basis:100%}}
 </style><style id="paperSize"></style><img id="paper" alt="">
-<header><b>⅃Γ / QA</b><span id="model"></span><label><input id="marks" type="checkbox" checked><span id="markLabel"></span></label><button id="print"></button></header>
-<nav><select id="sheet"></select><select id="view"></select><select id="check"></select><label><input id="mapped" type="checkbox"><span id="only"></span></label><input id="query" type="search"><button id="fit"></button></nav>
+<header><b>LowLife / QA</b><span id="model"></span><span id="totals"></span><button id="coverage" hidden></button><label><input id="marks" type="checkbox" checked><span id="markLabel"></span></label><button id="print"></button></header>
+<nav><select id="sheet"></select><select id="view"></select><select id="check"></select><select id="priority"></select><select id="change"></select><label><input id="mapped" type="checkbox"><span id="only"></span></label><input id="query" type="search"><button id="fit"></button><button id="reset"></button></nav>
 <main><svg id="map"></svg><aside id="list"></aside></main><footer id="note"></footer><details><summary id="summary"></summary><div id="log"></div></details>
 <script>
 const [title,pages,issues,status,changes,L]=__DATA__;
 const $=id=>document.getElementById(id),s=$('sheet'),v=$('view'),q=$('query'),svg=$('map');
 $('model').textContent=title;q.placeholder=L[2];$('summary').textContent=L[6];
 $('log').textContent=Object.entries(status).map(a=>a.join(' · ')).concat(changes.map(a=>a.join(' · '))).join('\n');
+const limitCount=Object.keys(status).length;
+$('totals').textContent=L[13]+' · '+issues.length+'   /   '+L[23]+' · '+new Set(issues.map(a=>a.group)).size;
+$('coverage').hidden=!limitCount;
+$('coverage').textContent=L[22]+' · '+limitCount;
+$('coverage').onclick=()=>{const info=$('summary').parentElement;info.open=true;info.scrollIntoView()};
+const names={schematic:L[24],overlap:L[25],graphic_overlap:L[26],frame:L[27],legend:L[28],required_view:L[29]};
+const priority=$('priority'),change=$('change');
+priority.add(new Option(L[30],''));
+for(const [rank,label] of [...new Map(issues.map(a=>[a.rank,a.severity]))].sort())
+priority.add(new Option(label+' ('+issues.filter(a=>a.rank===rank).length+')',String(rank)));
+priority.onchange=()=>show();
+change.add(new Option(L[17],''));
+for(const label of new Set(issues.map(a=>a.change).filter(Boolean)))change.add(new Option(label,label));
+change.hidden=change.length===1;
 const counts=new Map(),types=new Map();
 for(const a of issues){counts.set(a.sheet,(counts.get(a.sheet)||0)+1);types.set(a.key,(types.get(a.key)||0)+1)}
 $('check').add(new Option(L[10],''));
-for(const [key,n] of [...types].sort())$('check').add(new Option(key+' ('+n+')',key));
+for(const [key,n] of [...types].sort())$('check').add(new Option((names[key]||key)+' ('+n+')',key));
 $('only').textContent=L[12];
 s.add(new Option(L[7],'*'));
 pages.forEach(p=>s.add(new Option(p.name.split(' · ').slice(1).join(' · ')+' ('+(counts.get(p.uid)||0)+') · '+p.name.split(' · ')[0],p.uid)));
 s.add(new Option(L[1]+' ('+(counts.get(null)||0)+')',''));
-const first=pages[0];
+const first=pages.find(p=>issues.some(a=>a.sheet===p.uid&&a.xy))||pages[0];
 // Revit exports the active canvas color. Detect a dark background once per sheet.
 const backgrounds=new Map();
 function paperBackground(){
@@ -56,6 +86,24 @@ const page=()=>pages.find(p=>p.uid===s.value);
 function views(){v.length=0;v.add(new Option(L[0],''));page()?.views.forEach(o=>v.add(new Option(o.name,o.uid)))}
 function draw(tag,attrs){const a=document.createElementNS(svg.namespaceURI,tag);for(const [k,val] of Object.entries(attrs))a.setAttribute(k,val);svg.append(a);return a}
 function focusBox([x,y,w,h]){svg.setAttribute('viewBox',[x-5,y-5,w+10,h+10].join(' '))}
+const sorted=issues.map((a,i)=>[a,i]).sort(([a,i],[b,j])=>a.rank-b.rank||a.group-b.group||Number(i+1!==a.group)-Number(j+1!==b.group));
+const search=issues.map(a=>[names[a.key],...Object.values(a)].join(' ').toLowerCase());
+function card(a){
+const b=document.createElement('button');
+function line(tag,text,cls=''){
+const el=document.createElement(tag);el.className=cls;el.textContent=text;b.append(el)
+}
+line('span',a.severity,'badge r'+a.rank);
+line('strong',['#'+a.group,names[a.key]||a.key,a.change].filter(Boolean).join(' · '));
+line('h3',a.title);
+line('small',[a.place,a.xy?'':L[3]].filter(Boolean).join(' · '));
+if(a.text&&a.text!==a.title&&a.text!==a.action)line('span',a.text);
+const counts=a.key==='SCH-103';
+if(a.actual!==''&&a.actual!==a.title&&a.actual!=null)line('span',(counts?L[21]:L[15])+' — '+a.actual,'value actual');
+if(a.expected!==''&&a.expected!=null&&a.expected!==a.title&&a.actual!==a.title)line('span',(counts?L[20]:L[16])+' — '+a.expected,'value');
+if(a.action&&a.action!==a.title)line('span',L[31]+' · '+a.action,'task');
+return b
+}
 function show(sel=-1){
 svg.replaceChildren();$('list').replaceChildren();const p=page()||(s.value==='*'&&first);let n=0;
 $('print').disabled=!p;
@@ -70,26 +118,37 @@ $('paperSize').textContent='@page{size:'+width+'mm '+height+'mm;margin:0}';
 draw('image',{x,y,width,height,href:src,preserveAspectRatio:'none'});
 focusBox(p.views.find(o=>o.uid===v.value)?.box||p.box);
 }else{$('paper').removeAttribute('src');delete $('paper').dataset.uid}
-const sorted=issues.map((a,i)=>[a,i]).sort(([a,i],[b,j])=>a.group-b.group||Number(i+1!==a.group)-Number(j+1!==b.group));
+const terms=q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
 const groups=new Map();
 for(const [a,i] of sorted){
 if(($('mapped').checked&&!a.xy)||($('check').value&&$('check').value!==a.key))continue;
-if((s.value!=='*'&&a.sheet!==s.value&&!(s.value===''&&!a.sheet))||(v.value&&v.value!==a.view)||!Object.values(a).join(' ').toLowerCase().includes(q.value.toLowerCase()))continue;
-n++;const b=document.createElement('button');const head=document.createElement('strong');head.textContent='#'+a.group+' · '+a.key+(a.change?' · '+a.change:'');
-b.append(head,'\n'+a.title+'\n'+a.kit+(a.id?' · ID '+a.id:'')+'\n'+a.text+'\n'+L[15]+' — '+a.actual+'\n'+L[16]+' — '+a.expected+(a.xy?'':' · '+L[3]));
+if(priority.value!==''&&Number(priority.value)!==a.rank)continue;
+if(change.value&&change.value!==a.change)continue;
+if(s.value!=='*'&&(a.sheet||'')!==s.value)continue;
+if(v.value&&v.value!==a.view)continue;
+if(!terms.every(term=>search[i].includes(term)))continue;
+n++;
+const b=card(a);
 if(!groups.has(a.group))groups.set(a.group,[]);
 groups.get(a.group).push(b);
 b.onclick=()=>{$('marks').checked=true;$('marks').onchange();s.value=a.sheet||'';views();if(!['overlap','graphic_overlap'].includes(a.key)&&a.view&&page()?.views.some(o=>o.uid===a.view))v.value=a.view;show(i)};
 if(sel===i){b.className='on';requestAnimationFrame(()=>b.scrollIntoView({block:'nearest'}))}
-if(a.xy&&p&&a.sheet===p.uid){const [cx,cy]=a.xy;const c=draw('circle',{cx,cy,r:sel===i?5:3,stroke:'#b52200',fill:'#ff633c88','stroke-width':.7,cursor:'pointer'});c.onclick=b.onclick;
-if(sel===i||issues.length<150)draw('text',{x:cx+4,y:cy,'font-size':4,fill:'#b52200'}).textContent='#'+a.group;
+if(a.xy&&p&&a.sheet===p.uid){const [cx,cy]=a.xy;const c=draw('circle',{cx,cy,r:sel===i?5:3,stroke:['#a72019','#a55200','#1d559e'][a.rank],fill:['#ff553f85','#ffb11d88','#649ee677'][a.rank],'stroke-width':.7,cursor:'pointer'});c.onclick=b.onclick;
+if(sel===i||issues.length<150)draw('text',{'pointer-events':'none',x:cx+4,y:cy,'font-size':4,fill:'#b52200'}).textContent='#'+a.group;
 if(sel===i)focusBox([cx-50,cy-35,100,70])}}
+if(!n){const msg=document.createElement('div');msg.id='empty';msg.textContent=L[19];$('list').append(msg)}
 for(const [id,buttons] of groups){
 if(buttons.length===1){$('list').append(buttons[0]);continue}
 const group=document.createElement('details'),label=document.createElement('summary');
-label.textContent='#'+id+' × '+buttons.length+' · '+buttons[0].textContent.split('\n')[1];
-group.open=buttons.some(b=>b.classList.contains('on'));group.append(label,...buttons);$('list').append(group)}
-$('note').textContent=L[5]+' · '+(p?.name||L[1])+' · '+n+' / '+issues.length+' · '+L[9]}
+const lead=buttons.shift();
+group.open=buttons.some(b=>b.classList.contains('on'));
+const caption=()=>label.textContent=(group.open?L[33]:L[32])+' · '+(buttons.length+1)+' · #'+id;
+group.ontoggle=caption;caption();
+group.append(label,...buttons);$('list').append(lead,group)}
+$('note').textContent=L[5]+' · '+(p?.name||L[1])+' · '+L[23]+' '+groups.size+' · '+n+' / '+issues.length+' · '+L[9]}
+$('reset').textContent=L[18];
+$('reset').onclick=()=>{s.value='*';priority.value='';change.value='';$('check').value='';$('mapped').checked=false;q.value='';views();show()};
+change.onchange=()=>show();
 s.onchange=()=>{views();show()};$('mapped').onchange=$('check').onchange=v.onchange=q.oninput=()=>show();
 $('fit').textContent=L[8];$('fit').onclick=()=>show();
 let drag;

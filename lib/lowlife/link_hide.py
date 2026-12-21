@@ -194,7 +194,8 @@ def post_hide(uiapp, rows):
 
 
 def run(uiapp, settings_only=False):
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife import link_hide_settings, select_list
     title = tr(u"Скрыть в связи", u"Hide in link")
     uidoc = uiapp.ActiveUIDocument

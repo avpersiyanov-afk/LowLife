@@ -99,6 +99,8 @@ def place(doc, routes, source, symbol, settings, workset, progress=None):
     src = boxes._Source(source.GetLinkDocument(), source)
     entries, errors = [], []
     issued_tasks=store.registry(doc)['tasks']
+    source_id=store.model_id(doc)
+    target_id=store.model_id(src.doc)
     issued_ids = set(issued_tasks)
     for index, route in enumerate(routes):
         if progress:
@@ -155,8 +157,11 @@ def place(doc, routes, source, symbol, settings, workset, progress=None):
                 if placer.result.missing_params:
                     raise ValueError(tr(u'Нет параметров размеров бокса',u'Missing box size parameters'))
                 placer._set_host_filter(inst, crossing.kind,required=False)
-                data = dict(data, level=level_info, object_part=settings.get('opening_object_part',''), recipient=settings.get('opening_recipient','KR'), source_model=store.model_id(doc), source_uid=route.UniqueId,
-                            host_uid=crossing.host.UniqueId, host_model=store.model_id(source.GetLinkDocument()),
+                old=issued_tasks.get(data['task_id'])
+                if old and old['source_model'] not in (source_id,doc.ProjectInformation.UniqueId):
+                    raise ValueError(tr(u'Задание выдано из другой модели.',u'Task was issued from a different model.'))
+                data = dict(data, level=level_info, object_part=settings.get('opening_object_part',''), recipient=settings.get('opening_recipient','KR'), source_model=old['source_model'] if old else source_id, source_uid=route.UniqueId,
+                            host_uid=crossing.host.UniqueId, host_model=target_id,
                             host_link_uid=source.UniqueId, kind=crossing.kind,
                             origin_bottom=placer.at_bottom,
                             size_params=[settings[k] for k in ('box_width_param','box_depth_param','box_height_param')])
@@ -195,13 +200,15 @@ def place(doc, routes, source, symbol, settings, workset, progress=None):
 
 def prepare_drafts(doc, elements, settings):
     drafts = []
+    model=store.model_id(doc)
+    issued=store.registry(doc)['tasks']
     for inst in elements:
         data = metadata(inst)
         if not data:
             raise ValueError(tr(u'Выберите только боксы заданий ВИС',u'Select only VIS opening drafts'))
         if data.get('recipient','KR') != settings.get('opening_recipient','KR'):
             raise ValueError(tr(u'Получатель бокса не совпадает с командой выдачи',u'Draft recipient does not match the issue command'))
-        if data['owner_uid'] != inst.UniqueId or data['source_model'] != store.model_id(doc):
+        if data['owner_uid'] != inst.UniqueId or data['source_model'] not in (model,doc.ProjectInformation.UniqueId):
             raise ValueError(tr(u'Задание скопировано: создайте новый бокс командой расстановки',u'Copied task: create a new draft with the placement command'))
         if doc.GetElement(data['source_uid']) is None:
             raise ValueError(tr(u'Исходный элемент ВИС удалён: отзовите или пересоздайте задание',u'Source MEP element is missing; withdraw or regenerate the draft'))
@@ -210,8 +217,14 @@ def prepare_drafts(doc, elements, settings):
             raise ValueError(tr(u'Связь с конструкциями не загружена',u'Target structure link is not loaded'))
         if link.GetLinkDocument().GetElement(data['host_uid']) is None:
             raise ValueError(tr(u'Конструкция удалена: пересоздайте задание',u'Target host was deleted; regenerate the draft'))
-        if data['host_model'] != store.model_id(link.GetLinkDocument()):
+        host=link.GetLinkDocument()
+        target=store.model_id(host)
+        if data['host_model'] not in (target,host.ProjectInformation.UniqueId):
             raise ValueError(tr(u'Связь заменена: пересоздайте задание',u'Target link was replaced; regenerate the draft'))
+        # Preserve the source key used by existing receipts. Reissue to the exact host.
+        data=dict(data,host_model=target)
+        if data['task_id'] not in issued:
+            data['source_model']=model
         if data.get('object_part') and data['object_part']!=settings.get('opening_object_part',''):
             raise ValueError(tr(u'Бокс относится к другому корпусу',u'Draft belongs to another building number'))
         drafts.append(dict(level=data.get('level'), object_part=settings.get('opening_object_part',''), task_id=data['task_id'], source_model=data['source_model'], source_uid=data['source_uid'],
@@ -228,6 +241,7 @@ def publish(doc, elements, settings):
         inst=by_id[record['task_id']]
         data=metadata(inst)
         data['object_part']=record.get('object_part','')
+        data.update(source_model=record['source_model'],host_model=record['geometry']['host_model'])
         store.write(inst,data)
         store.set_parameter(by_id[record['task_id']],settings['opening_json_param'],record)
         visible_issue(by_id[record['task_id']],settings,record)
@@ -239,7 +253,25 @@ def publish(doc, elements, settings):
 
 
 def retract(doc, task_ids, settings):
-    registry, changes = core.withdraw(store.registry(doc),task_ids,doc.Application.Username,now(),windows_user=windows_user())
+    local=store.registry(doc)
+    for tid in task_ids:
+        task=local['tasks'][tid]
+        if task['project']!=settings['opening_project']:
+            raise ValueError(tr(u'Бокс выдан в другом объекте.',u'Box was issued for another project.'))
+        # Address a legacy withdrawal via the original link when the box still exists.
+        geometry=task['geometry']
+        if geometry['host_model'].startswith(('central-','file-')):
+            continue
+        inst=doc.GetElement(task['owner_uid'])
+        data=metadata(inst) if inst else None
+        if not data or data.get('task_id')!=tid:
+            continue
+        link=doc.GetElement(data['host_link_uid'])
+        host=link.GetLinkDocument() if link else None
+        if (host and host.ProjectInformation.UniqueId==geometry['host_model'] and
+                host.GetElement(geometry['host_uid']) is not None):
+            task['geometry']=dict(geometry,host_model=store.model_id(host))
+    registry, changes = core.withdraw(local,task_ids,doc.Application.Username,now(),windows_user=windows_user())
     for record in changes:
         inst = doc.GetElement(record['owner_uid'])
         if inst:
@@ -252,18 +284,39 @@ def retract(doc, task_ids, settings):
     return changes
 
 
-def incoming(doc, project, recipient='KR'):
+def incoming(doc, project, recipient='KR', histories=None, unloaded=None):
     """Only issued registry snapshots; NEVER the live linked box geometry."""
     core.validate_recipient(recipient)
     records = {}
+    seen=set()
+    existing=None
+    target=store.model_id(doc)
     for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance):
         linked = link.GetLinkDocument()
         if linked is None:
+            if unloaded is not None:
+                unloaded.append(link.Name)
             continue
-        for record in store.registry(linked)['tasks'].values():
+        if linked in seen:
+            continue
+        seen.add(linked)
+        registry=store.registry(linked)
+        source=store.model_id(linked)
+        if histories is not None:
+            from lowlife.opening_tasks_review import events
+            histories.update(events(registry,project,'VIS'))
+        for record in registry['tasks'].values():
             if (record['project'] != project or record.get('recipient','KR') != recipient or
-                    record['geometry']['host_model'] != store.model_id(doc)):
+                    record['source_model'] not in (source,linked.ProjectInformation.UniqueId)):
                 continue
+            if record['geometry']['host_model'] != target:
+                # Only expose legacy withdrawals for previously recorded decisions.
+                if record['status']!='withdrawn' or record['geometry']['host_model']!=doc.ProjectInformation.UniqueId:
+                    continue
+                if existing is None:
+                    existing=core.receipts(store.registry(doc),recipient)
+                if core.task_key(record) not in existing:
+                    continue
             key = core.task_key(record)
             if key in records and records[key][0] != record:
                 raise ValueError(tr(u'В связях найдены конфликтующие выпуски одной модели ВИС',u'Conflicting releases of a linked source model'))
@@ -435,6 +488,8 @@ def accept(doc, records, settings):
         previous=list(old_receipts.values())[0]
         old=doc.GetElement(previous['opening_uid'])
         if old is not None and set(previous['revisions'])==keys:
+            if previous['geometry']['host_model']==doc.ProjectInformation.UniqueId:
+                previous=dict(previous,geometry=dict(previous['geometry'],host_model=store.model_id(doc)))
             opening=try_translate(doc,old,previous,g)
     if opening is None:
         for uid in old_receipts:
@@ -497,9 +552,14 @@ def reject(doc, records, settings, comment, grouped=False):
 
 
 def remove_withdrawn(doc, records, settings):
-    core.check_recipient(records,settings.get('opening_recipient','KR'),settings['opening_project'],store.model_id(doc))
     registry = store.registry(doc)
-    receipts=core.receipts(registry,settings.get('opening_recipient','KR'))
+    recipient=settings.get('opening_recipient','KR')
+    receipts=core.receipts(registry,recipient)
+    model=store.model_id(doc)
+    for r in records:
+        target=r['geometry']['host_model']
+        legacy=target!=model and target==doc.ProjectInformation.UniqueId and core.task_key(r) in receipts
+        core.check_recipient([r],recipient,settings['opening_project'],target if legacy else model)
     selected = {core.task_key(r):r for r in records}
     if any(r['status'] != 'withdrawn' for r in records):
         raise ValueError(tr(u'Выберите только отозванные задания',u'Select withdrawn tasks only'))
@@ -508,6 +568,7 @@ def remove_withdrawn(doc, records, settings):
         receipt = receipts.get(key)
         if receipt and receipt.get('opening_uid'):
             groups[receipt['opening_uid']] = receipt
+    decisions=registry.setdefault('decisions' if recipient=='KR' else 'ar_decisions',[])
     for uid,receipt in groups.items():
         if not set(receipt['revisions']).issubset(set(selected)):
             raise ValueError(tr(u'Объединённое отверстие содержит другие задания: рассмотрите всю группу',u'Merged opening still includes other tasks; review the entire group'))
@@ -515,11 +576,19 @@ def remove_withdrawn(doc, records, settings):
         if element:
             assert_safe_replacement(doc,element)
             doc.Delete(element.Id)
-        for key in receipt['revisions']:
-            updated = dict(receipt,status='withdrawn',opening_uid=None,at=now(),author=doc.Application.Username,revit_user=doc.Application.Username,windows_user=windows_user(),
-                           revisions={k:selected[k]['revision'] for k in receipt['revisions']})
-            receipts[key] = updated
-        registry.setdefault('decisions' if settings.get('opening_recipient','KR')=='KR' else 'ar_decisions',[]).append(updated)
+    for key,record in selected.items():
+        receipt=receipts.get(key,{})
+        if receipt.get('status')=='withdrawn' and receipt['revisions'].get(key)==record['revision']:
+            continue
+        members=receipt['revisions'] if receipt.get('opening_uid') else [key]
+        updated=dict(schema=core.VERSION,status='withdrawn',opening_uid=None,at=now(),
+                     project=settings['opening_project'],recipient=recipient,opening_id=receipt.get('opening_id',''),
+                     object_part=record.get('object_part',''),author=doc.Application.Username,
+                     revit_user=doc.Application.Username,windows_user=windows_user(),
+                     revisions={k:selected[k]['revision'] for k in members})
+        for member in members:
+            receipts[member]=updated
+        decisions.append(updated)
     store.save_registry(doc,registry)
 
 
@@ -552,15 +621,23 @@ def opening_matches(opening, receipt, tolerance_mm=1.0):
 def structural_results(doc, project, recipient='KR'):
     local = store.registry(doc)
     results = []
+    seen=set()
+    targets={}
+    for task in local['tasks'].values():
+        if task.get('recipient','KR')==recipient and task['project']==project and task['status']=='issued':
+            targets.setdefault(task['geometry']['host_model'],[]).append(task)
     for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance):
         kr_doc = link.GetLinkDocument()
         if kr_doc is None:
             continue
-        for tid,task in local['tasks'].items():
-            if task.get('recipient','KR')!=recipient or task['project'] != project or task['status'] != 'issued' or task['geometry']['host_model'] != store.model_id(kr_doc):
-                continue
-            receipt = core.receipts(store.registry(kr_doc),recipient).get(core.task_key(task))
-            if not receipt or receipt['status'] != 'accepted':
+        identity=store.model_id(kr_doc)
+        if identity not in targets or identity in seen:
+            continue
+        seen.add(identity)
+        receipts=core.receipts(store.registry(kr_doc),recipient)
+        for task in targets[identity]:
+            receipt = receipts.get(core.task_key(task))
+            if not receipt or receipt['status'] != 'accepted' or receipt.get('project')!=project:
                 continue
             if receipt['revisions'].get(core.task_key(task)) != task['revision']:
                 continue
@@ -575,6 +652,9 @@ def confirm_results(doc, results, settings):
     for task,receipt,link in results:
         if registry['tasks'][task['task_id']]['revision'] != task['revision']:
             raise ValueError(tr(u'Ревизия задания изменилась',u'Task revision changed'))
+        old=registry['tasks'][task['task_id']].get('confirmation',{})
+        if old.get('revision')==task['revision'] and old.get('opening_id')==receipt['opening_id']:
+            continue
         confirmation = dict(object_part=task.get('object_part',''),recipient=task.get('recipient','KR'),task_id=task['task_id'],revision=task['revision'],
                             opening_id=receipt['opening_id'],kr_model=store.model_id(link.GetLinkDocument()),
                             author=doc.Application.Username,revit_user=doc.Application.Username,windows_user=windows_user(),at=now())
@@ -596,34 +676,52 @@ def visible_issue(inst, settings, record=None, changed=False):
         'opening_revision_param': unicode(record['revision']) if record else u'',
         'opening_date_param': record['issued_at'] if record else u'',
     }
+    names=set([settings.get('opening_json_param','')])
     for key,value in values.items():
         name = settings.get(key)
         if not name:
             continue
+        if name in names:
+            raise ValueError(tr(u'Для JSON, статуса, выпуска, ревизии и даты нужны разные параметры. Повторяется {}.',
+                                u'JSON, status, issue, revision and date need distinct parameters. Duplicate field {}.').format(name))
+        names.add(name)
         param = inst.LookupParameter(name)
-        if param is None or param.IsReadOnly or param.StorageType != StorageType.String:
+        if param is not None and not param.IsReadOnly and param.StorageType==StorageType.String and param.Set(value):
+            continue
+        if key=='opening_status_param':
             raise ValueError(tr(u'Нужен текстовый параметр экземпляра: {}',u'Text instance parameter required: {}').format(name))
-        param.Set(value)
+        settings.setdefault('_skipped_issue_fields',set()).add(name)
 
 
-def recipient_feedback(doc, project, registry=None):
+def recipient_feedback(doc, project, registry=None, loaded=None):
     """Read each linked registry once. Missing/replaced/unloaded models stay unavailable."""
     from lowlife import opening_tasks_feedback as feedback
     local=registry if registry is not None else store.registry(doc)
     tasks=[task for task in local['tasks'].values() if task['project']==project]
     needed=set(task['geometry']['host_model'] for task in tasks)
     models={}
-    for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance):
-        linked=link.GetLinkDocument()
-        if linked is not None:
-            model=store.model_id(linked)
-            if model in needed and model not in models:
-                models[model]=(linked,store.registry(linked))
+    legacy=set(t['geometry']['host_model'] for t in tasks if t['status']=='withdrawn' and
+               not t['geometry']['host_model'].startswith(('central-','file-')))
+    def relevant(model,linked):
+        return model in needed or (legacy and getattr(getattr(linked,'ProjectInformation',None),'UniqueId',None) in legacy)
+    if loaded is None:
+        for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance):
+            linked=link.GetLinkDocument()
+            if linked is not None:
+                model=store.model_id(linked)
+                if relevant(model,linked) and model not in models:
+                    models[model]=(linked,store.registry(linked))
+    else:
+        models={model:pair for model,pair in loaded.items() if relevant(model,pair[0])}
     from lowlife import opening_tasks_remarks as remarks
+    from lowlife import opening_tasks_review as review
+    own=review.events(local,project,'VIS')
+    histories={}
     group_maps={}
     for model,(linked,remote) in models.items():
         for recipient in ('KR','AR'):
             group_maps[(model,recipient)]=remarks.latest_by_task(remote,project,recipient)
+            histories[(model,recipient)]=review.events(remote,project,recipient)
     known={core.task_key(t):t for t in tasks}
     checked={}
     group_states={}
@@ -636,40 +734,87 @@ def recipient_feedback(doc, project, registry=None):
         return checked[identity]
     result={}
     for task in tasks:
-        target=models.get(task['geometry']['host_model'])
+        model=task['geometry']['host_model']
+        role=task.get('recipient','KR')
+        key=core.task_key(task)
+        if model in legacy and task['status']=='withdrawn' and model not in models:
+            # A deleted legacy box cannot identify a link. Require exactly one prior decision.
+            matches=[mid for mid,(linked,remote) in models.items()
+                     if linked.ProjectInformation.UniqueId==model and
+                     core.receipts(remote,role).get(key,{}).get('project')==project]
+            if len(matches)==1:
+                model=matches[0]
+        target=models.get(model)
         receipt=None
         opening=None
         matches=False
         if target:
             linked,registry=target
-            receipt=core.receipts(registry,task.get('recipient','KR')).get(core.task_key(task))
+            receipt=core.receipts(registry,role).get(key)
             if receipt and receipt.get('project')!=project:
                 receipt=None
-            opening,matches=inspect(task['geometry']['host_model'],linked,receipt)
+            opening,matches=inspect(model,linked,receipt)
         state=feedback.evaluate(task,receipt,bool(target),opening is not None,matches)
         label,action=feedback.describe(state)
         confirmation=task.get('confirmation',{})
         if state=='accepted' and confirmation.get('revision')==task['revision'] and confirmation.get('opening_id')==receipt.get('opening_id'):
+            state='confirmed'
             label=tr(u'Результат подтверждён ВИС',u'Result confirmed by VIS')
             action=tr(u'Действий не требуется',u'No action required')
-        group=group_maps.get((task['geometry']['host_model'],task.get('recipient','KR')),{}).get(core.task_key(task))
+        if not target and not model.startswith(('central-','file-')) and task['status']=='issued':
+            action=tr(u'Перевыдайте задание для точной привязки к модели.',u'Reissue to identify the exact target model.')
+            label=tr(u'Старый ключ модели',u'Legacy model ID')
+        group=group_maps.get((model,role),{}).get(key)
         remark_state=remarks.state(task,receipt,group) if group else ''
         if group:
-            group_key=(task['geometry']['host_model'],group['id'])
+            group_key=(model,group['id'])
             if group_key not in group_states:
-                group_states[group_key]=remarks.group_state(group,core.receipts(target[1],task.get('recipient','KR')),known,
-                    verified=lambda reply:inspect(task['geometry']['host_model'],target[0],reply)[1])
+                group_states[group_key]=remarks.group_state(group,core.receipts(target[1],role),known,
+                    verified=lambda reply:inspect(model,target[0],reply)[1])
             if state in ('missing','modified'):remark_state='correction'
-        if remark_state=='review':
+        if remark_state=='review' and state!='agreed':
             label=tr(u'Исправлено, ожидает проверки',u'Corrected, awaiting review')
-        result[core.task_key(task)]=dict(feedback_available=bool(target),
+        remote=histories.get((model,role),{})
+        result[key]=dict(review.timeline(own,remote,key),feedback_available=bool(target),review_state=state,target_model=model,
             remark_group_id=group['id'] if group else '',remark_number=group['number'] if group else '',
             remark_state=remark_state,remark_group_state=group_states[group_key] if group else '',
             result=label,next_action=action,
             comment=group['comment'] if group else receipt.get('comment','') if receipt else '',
             reply_revision=unicode(receipt.get('revisions',{}).get(core.task_key(task),'')) if receipt else '',
-            attention=state not in ('accepted','withdrawn'))
+            attention=state not in ('confirmed','withdrawn'))
     return result
+
+
+def project_review(doc,project):
+    """Read each distinct document once. Never infer approval from absent links."""
+    loaded={}
+    missing=[]
+    documents=[doc]
+    for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance):
+        linked=link.GetLinkDocument()
+        if linked is None:
+            missing.append(link.Name)
+        elif linked not in documents:
+            documents.append(linked)
+    for model in documents:
+        identity=store.model_id(model)
+        if identity in loaded:
+            raise ValueError(tr(u'Совпадают идентификаторы моделей {} и {}. Проверьте копии связей.',
+                                u'Matching model identities for {} and {}. Check duplicate links.').format(
+                                    model.Title,loaded[identity][0].Title))
+        loaded[identity]=(model,store.registry(model))
+    rows=[]
+    for identity,(source,registry) in loaded.items():
+        tasks=[r for r in registry['tasks'].values() if r['project']==project and
+               r['source_model'] in (identity,source.ProjectInformation.UniqueId)]
+        if not tasks:
+            continue
+        feedback=recipient_feedback(source,project,registry,loaded)
+        for task in tasks:
+            row=feedback[core.task_key(task)]
+            target=loaded.get(row['target_model'])
+            rows.append(dict(row,record=task,source=source.Title,target=target[0].Title if target else u'—'))
+    return rows,missing,len(loaded)
 
 
 def delete_boxes(doc, elements):
@@ -695,7 +840,8 @@ def change_building(doc, elements, value, settings):
     prepared=[]
     for inst in {el.UniqueId:el for el in elements if el is not None}.values():
         data=metadata(inst)
-        if inst.Document!=doc or not data or data.get('owner_uid')!=inst.UniqueId or data.get('source_model')!=store.model_id(doc):
+        if (inst.Document!=doc or not data or data.get('owner_uid')!=inst.UniqueId or
+                (data.get('source_model')!=store.model_id(doc) and data.get('source_model')!=doc.ProjectInformation.UniqueId)):
             raise ValueError(tr(u'Выберите собственные боксы текущей модели.',u'Select original boxes in the current model.'))
         record=registry['tasks'].get(data['task_id'])
         if record and record['project']!=settings['opening_project']:

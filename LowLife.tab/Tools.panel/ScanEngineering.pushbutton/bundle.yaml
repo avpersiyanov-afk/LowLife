@@ -1,0 +1,6 @@
+title: "Сканирование\nмодели"
+title_en: "Scan model"
+tooltip: "Shift+клик — подключение и режимы инструментов."
+tooltip_en: "Shift+click for connection and tool settings."
+engine:
+  persistent: true

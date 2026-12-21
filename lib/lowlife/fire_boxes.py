@@ -6,6 +6,7 @@ Model-specific parameter/type names live only in per-user settings.
 Every route operation is atomic: a failed fitting rolls the entire operation back.
 """
 from lowlife.element_ids import id_value
+from lowlife.params import worksharing_conflict
 try:
     unicode
 except NameError:
@@ -25,7 +26,9 @@ from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System import Guid, String
 from System.Collections.Generic import List
-from pyrevit import forms, script
+from lowlife.dialogs import Forms
+from pyrevit import script
+forms = Forms()
 
 SCHEMA_GUID = Guid('970ca558-37ef-49a1-8e41-d4e10e7ed6d4')
 CURVE_CATS = (DB.BuiltInCategory.OST_DuctCurves, DB.BuiltInCategory.OST_CableTray)
@@ -58,7 +61,8 @@ def is_duct_type(element):
 def type_label(element):
     if element is None:
         return u''
-    name = DB.Element.Name.GetValue(element)
+    from lowlife.scs import safe_element_name
+    name = safe_element_name(element)
     family = getattr(element, 'FamilyName', u'')
     return u'{} : {} [{}]'.format(family, name, eid(element.Id))
 
@@ -163,6 +167,10 @@ def read_data(element):
     if not entity.IsValid():
         return None
     values = json.loads(entity.Get[String](schema().GetField('Data')))
+    settings = values.get('settings')
+    if (settings and settings.get('product') == 'OSK' and
+            int(settings['rating']) in core.OSK_PANELS and not values.get('osk_floor_version')):
+        settings['_legacy_osk_floor'] = True
     if values.get('owner_uid') != element.UniqueId:
         values.pop('tray_ids', None)  # copied enclosure, not its original contents
     return values
@@ -173,6 +181,8 @@ def write_data(element, values):
     entity = Entity(schema())
     values = dict(values, owner_uid=element.UniqueId)
     settings = values.get('settings')
+    if isinstance(settings, dict) and settings.get('product') == 'OSK':
+        values['osk_floor_version'] = 0 if settings.get('_legacy_osk_floor') else 1
     if isinstance(settings, dict) and settings.get('product') == 'FIREBOX':
         # Distinguish new ATR-sized enclosures from pre-ATR metadata when
         # contents are inserted later.  The marker is internal storage only.
@@ -610,7 +620,7 @@ def add_trays(doc, elements, fallback, tray_type=None):
                                   settings['gap_mm'], settings['clearance_mm'], settings['trays'],
                                   settings.get('support_bottom_mm'), settings.get('wall_configuration', 'closed'),
                                   settings.get('rod_inset_mm', 25), settings.get('rod_to_tray_mm'),
-                                  settings.get('top_clearance_mm'))
+                                  settings.get('top_clearance_mm'), settings.get('_legacy_osk_floor', False))
     sample = configs[next(iter(configs))]
     if any(signature(c) != signature(sample) for c in configs.values()):
         raise ValueError(tr(u'Выберите короба с одинаковым составом лотков, огнестойкостью и конфигурацией стенок.',
@@ -946,14 +956,9 @@ def geometry_solids(element):
     return result
 
 
-def mark_targets(doc, settings, progress=None):
-    """Return only changed host instances, including stale flags far from any box."""
-    from lowlife.cable_tray import find_trays_and_fittings
-    from lowlife.opening_tasks_neighbors import overlaps_volume
-    from lowlife.ss1_easy_settings import is_yes_no_param
-
+def nearby_enclosures(doc, settings, volume_provider=None):
+    """Shared recognition and broad phase. Marking requires real material solids."""
     configured = doc.GetElement(settings['box_type_uid']) if settings.get('box_type_uid') else None
-    trays = find_trays_and_fittings(doc)
     boxes = {}
     types = {}
     for cat in CURVE_CATS + FITTING_CATS:
@@ -965,6 +970,8 @@ def mark_targets(doc, settings, progress=None):
                               any(token in label for token in _BOX_LABELS))
             if types[tid] or read_data(el):
                 boxes[eid(el.Id)] = el
+    if not boxes and volume_provider:
+        return boxes, {}
     if not boxes:
         raise ValueError(tr(u'Короба не найдены. Проверьте тип короба. Отметки сохранены.',
                             u'No enclosures found. Check the enclosure type. Flags are unchanged.'))
@@ -973,12 +980,19 @@ def mark_targets(doc, settings, progress=None):
     curves = [el for el in boxes.values() if in_categories(el, CURVE_CATS)]
     _, fittings = resolve_route(curves)
     boxes.update(fittings)
-    cats = List[DB.BuiltInCategory]([CURVE_CATS[1], FITTING_CATS[1]])
+    cats = List[DB.BuiltInCategory]()
+    cats.Add(CURVE_CATS[1])
+    cats.Add(FITTING_CATS[1])
     tray_filter = DB.ElementMulticategoryFilter(cats)
     nearby = {}
     for key, box in boxes.items():
         bounds = box.get_BoundingBox(None)
-        volumes = geometry_solids(box)
+        if volume_provider:
+            volumes = volume_provider(box)
+            if not volumes:
+                continue
+        else:
+            volumes = geometry_solids(box)
         if bounds is None or not volumes:
             raise ValueError(tr(u'Нет геометрии короба {}.', u'Missing enclosure geometry: {}.').format(key))
         region = DB.BoundingBoxIntersectsFilter(DB.Outline(bounds.Min, bounds.Max))
@@ -987,8 +1001,19 @@ def mark_targets(doc, settings, progress=None):
         for element_id in ids:
             nearby.setdefault(eid(element_id), []).extend(volumes)
 
+    return boxes, nearby
+
+
+def mark_targets(doc, settings, progress=None, list_trays=False):
+    """Return flag changes, or all intersecting trays paired with True in read-only list mode."""
+    from lowlife.cable_tray import find_trays_and_fittings
+    from lowlife.opening_tasks_neighbors import overlaps_volume
+    from lowlife.ss1_easy_settings import is_yes_no_param
+
+    trays = find_trays_and_fittings(doc)
+    boxes, nearby = nearby_enclosures(doc, settings)
     changes = []
-    name = settings['inside_flag_param'].strip()
+    name = None if list_trays else settings['inside_flag_param'].strip()
     for index, element in enumerate(trays):
         if progress is not None and index % 50 == 0:
             progress.update_progress(index, len(trays))
@@ -997,25 +1022,68 @@ def mark_targets(doc, settings, progress=None):
         key = eid(element.Id)
         if key in boxes:
             continue
-        params = element.GetParameters(name)
-        if (len(params) != 1 or params[0].StorageType != DB.StorageType.Integer
-                or not is_yes_no_param(params[0])):
-            raise ValueError(tr(u'Проверьте параметр Да/Нет «{}» у элемента {}.',
-                                u'Check Yes/No parameter "{}" on element {}.').format(name, key))
-        checked = bool(params[0].AsInteger())
+        if list_trays:
+            if not in_categories(element, (CURVE_CATS[1],)):
+                continue
+            checked = False  # Include every hit regardless of the stored flag.
+        else:
+            params = element.GetParameters(name)
+            if (len(params) != 1 or params[0].StorageType != DB.StorageType.Integer
+                    or not is_yes_no_param(params[0])):
+                raise ValueError(tr(u'Проверьте параметр Да/Нет «{}» у элемента {}.',
+                                    u'Check Yes/No parameter "{}" on element {}.').format(name, key))
+            checked = bool(params[0].AsInteger())
         if key not in nearby and not checked:
             continue
         solids = geometry_solids(element)
         if not solids:
             raise ValueError(tr(u'Нет геометрии элемента {}.', u'Missing element geometry: {}.').format(key))
         try:
-            inside = any(overlaps_volume(s, v) for s in solids for v in nearby.get(key, ()))
+            inside = any(overlaps_volume(s, v, retry_scaled=True)
+                         for s in solids for v in nearby.get(key, ()))
         except Exception:
             raise ValueError(tr(u'Не удалось проверить пересечение элемента {} с ОКК.',
                                 u'Could not check enclosure intersection for element {}.').format(key))
         if checked != inside:
             changes.append((element, inside))
     return changes
+
+
+def editable_marks(doc, changes):
+    """Check only changed flags, just before starting the transaction."""
+    allowed, skipped = [], {}
+    for element, inside in changes:
+        reason = worksharing_conflict(doc, element)
+        if reason:
+            skipped.setdefault(reason, []).append(int(eid(element.Id)))
+        else:
+            allowed.append((element, inside))
+    return allowed, skipped
+
+
+def _mark_summary(changes, skipped):
+    added = sum(inside for element, inside in changes)
+    message = tr(u'ОКК. Установлено отметок: {}. Снято: {}.',
+                 u'Enclosure flags set: {}. Cleared: {}.').format(added, len(changes) - added)
+    if skipped:
+        reasons = (
+            ('deleted', tr(u'Удалены из хранилища', u'Deleted in central')),
+            ('updated', tr(u'Изменены в хранилище', u'Updated in central')),
+            ('owned', tr(u'Заняты другими пользователями', u'Owned by other users')))
+        for reason, label in reasons:
+            ids = skipped.get(reason)
+            if ids:
+                message += u'\n{} ({}): {}'.format(label, len(ids), u', '.join(map(unicode, sorted(ids))))
+        message += tr(u'\nЗагрузите последние изменения и повторите проверку, когда элементы будут доступны.',
+                      u'\nReload Latest and run the check again when the elements are available.')
+    forms.alert(message)
+
+
+def select_enclosed_trays(uidoc, hits):
+    from lowlife.fire_box_tray_window import show
+
+    rows = [(int(eid(el.Id)), type_name(el), el.UniqueId) for el, _inside in hits]
+    show(uidoc.Document, sorted(rows))
 
 
 def draw(doc, uidoc, settings):
@@ -1054,12 +1122,19 @@ def run(doc, uidoc, action):
             draw(doc, uidoc, settings)
             return  # The native command begins after this API context returns.
         else:
-            if action == 'mark':
+            if action in ('mark', 'list_trays'):
                 with forms.ProgressBar(title=tr(u'Проверка содержимого короба', u'Checking enclosure contents'),
                                        cancellable=True) as progress:
-                    changes = mark_targets(doc, settings, progress)
+                    changes = mark_targets(doc, settings, progress, list_trays=(action == 'list_trays'))
+                if action == 'list_trays':
+                    select_enclosed_trays(uidoc, changes)
+                    return
                 if not changes:
                     forms.alert(tr(u'Отметки ОКК актуальны.', u'Enclosure flags are up to date.'))
+                    return
+                changes, skipped = editable_marks(doc, changes)
+                if not changes:
+                    _mark_summary(changes, skipped)
                     return
             else:
                 selected = pick(uidoc, cable_trays_only=(action == 'box'))
@@ -1082,15 +1157,16 @@ def run(doc, uidoc, action):
                     for element, inside in changes:
                         mark(element, settings, inside)
                 if transaction.Commit() != DB.TransactionStatus.Committed:
+                    if action == 'mark':
+                        raise ValueError(tr(u'Запись отметок ОКК отменена. Загрузите последние изменения и проверьте доступ к элементам.',
+                                            u'Enclosure flag changes rolled back. Reload Latest and check element ownership.'))
                     raise ValueError(tr(u'Revit отменил операцию.', u'Revit rolled back the operation.'))
             except Exception:
                 if transaction.GetStatus() == DB.TransactionStatus.Started:
                     transaction.RollBack()
                 raise
         if action == 'mark':
-            added = sum(inside for element, inside in changes)
-            forms.alert(tr(u'ОКК. Установлено отметок: {}. Снято: {}.',
-                           u'Enclosure flags set: {}. Cleared: {}.').format(added, len(changes) - added))
+            _mark_summary(changes, skipped)
             return
         if created:
             uidoc.Selection.SetElementIds(List[DB.ElementId]([e.Id for e in created]))

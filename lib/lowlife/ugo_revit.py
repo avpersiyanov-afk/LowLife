@@ -70,11 +70,13 @@ def save(doc, data):
 
 
 def catalog(doc, data):
+    from lowlife.engineering_revit import legend_defaults
     symbols = list_symbols_by_categories(doc, [BuiltInCategory.OST_DetailComponents])
     pairs = [(s.UniqueId, TypeOption(s).name) for s in symbols]
     points = set(s.UniqueId for s in symbols
                  if s.Family.FamilyPlacementType == FamilyPlacementType.ViewBased)
-    rows = core.match_catalog(sorted(pairs, key=lambda p: p[1].lower()), data['rows'], points)
+    rows = core.match_catalog(sorted(pairs, key=lambda p: p[1].lower()), data['rows'],
+                              points, legend_defaults(doc, data['rows']))
     for row in rows:
         row['point'] = row['uid'] in points
     return rows

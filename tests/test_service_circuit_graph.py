@@ -1,4 +1,26 @@
+# -*- coding: utf-8 -*-
 from lowlife.service_circuit_graph import build_graph, find_path
+
+
+def test_shaft_type_matches_mixed_alphabets_without_widening_filter():
+    from lowlife.service_circuit_risers import shaft_matches_type
+    assert shaft_matches_type(u"AB_ CБ", [u"СБ"])
+    assert shaft_matches_type(u"AB_ СС", [u"cc"])
+    assert not shaft_matches_type(u"AB_ CБ", [u"СС", ""])
+
+
+def test_sibling_route_family_requires_same_pattern_and_known_discipline():
+    from lowlife.service_circuit_runtime import route_family
+    families = {"net_data": ("data", {"Line": "pipe"}),
+                "net_fire": ("fire", {"Line": "tray"})}
+    siblings = set()
+    assert route_family("abc_net_data_20", "SCS", families, siblings)[0] == "data"
+    assert route_family("abc_net_aux_20", "SCS", families, siblings) == families["net_data"]
+    assert route_family("abc_net_aux_20", "SPS", families, siblings) == families["net_fire"]
+    assert not route_family("other_net_aux_20", "SCS", families, siblings)
+    assert not route_family("abc_net_aux_20", "", families, siblings)
+    assert not route_family("abc_net_aux_20", "SCS", families, set())
+    assert route_family("abc_net_fire_20", "SCS", families, siblings)[0] == "fire"
 
 def test_graph_keeps_shared_edge_and_length():
     curves = [

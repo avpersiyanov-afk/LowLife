@@ -35,8 +35,8 @@ def visible_elements():
                 queue.append(VisualTreeHelper.GetChild(el, i))
 
 
-def activate_tab():
-    """Show and activate the LowLife tab; return whether it was found."""
+def lowlife_tab():
+    """Return the native ribbon and LowLife tab without changing focus."""
     import clr
     clr.AddReference("AdWindows")
     from Autodesk.Windows import ComponentManager
@@ -44,10 +44,18 @@ def activate_tab():
     ribbon = ComponentManager.Ribbon
     for tab in ribbon.Tabs:
         if tab.Title == TAB_NAME or tab.Id == TAB_NAME:
-            tab.IsVisible = True
-            ribbon.ActiveTab = tab
-            return True
-    return False
+            return ribbon, tab
+    return ribbon, None
+
+
+def activate_tab():
+    """Show and activate the LowLife tab; return whether it was found."""
+    ribbon, tab = lowlife_tab()
+    if tab is None:
+        return False
+    tab.IsVisible = True
+    ribbon.ActiveTab = tab
+    return True
 
 
 def _cancel_pending(state):

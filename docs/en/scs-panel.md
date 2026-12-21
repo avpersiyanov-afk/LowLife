@@ -3,6 +3,12 @@
 # SCS.panel — requirements for families and parameters
 
 **Rack layout** creates a drafting view from loaded families and a portable layout.
+Choose **Use a rack elevation in this project** to learn the rows of a detail rack
+containing a patch panel. The view, mark and ID distinguish neighboring racks.
+The access section can alternate panels and switches or group them separately,
+with one organizer per device or pair. Top, bottom and rear rows stay anchored.
+Sample capacities default to 48 ports each. Shift+click to save a sample with
+different capacities for reuse across projects. Only mapped families are recognized.
 Shift+click saves variants and imports or exports a local JSON file. Select a layout,
 port source, cabinet size and unique mark. Missing equipment gets labelled outlines
 that reserve the required space and are excluded from schedules.

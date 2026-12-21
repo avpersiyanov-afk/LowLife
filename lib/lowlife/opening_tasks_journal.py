@@ -93,6 +93,8 @@ def snapshot(registry,project,role,model,title,rows=None,revit_user='',windows_u
     value=dict(schema=1,project=project,role=role,model=model,model_title=title,
                revit_user=revit_user,windows_user=windows_user,
                tasks={},issues=[],receipts={},decisions=[],confirmations=[],working=[],observations={})
+    value['comments']=[copy.deepcopy(c) for c in registry.get('comments',[])
+                       if c['project']==project and c['role']==role and c['model']==model]
     if role=='VIS':
         value['tasks']={key:copy.deepcopy(r) for key,r in registry.get('tasks',{}).items()
                         if r['project']==project and r['source_model']==model}
@@ -242,12 +244,26 @@ def windows_user():
 def capture(window,settings):
     from lowlife import opening_tasks_storage as storage
     doc=window.document
-    data=snapshot(storage.registry(doc),settings['opening_project'],window.role,
-                  storage.model_id(doc),unicode(doc.Title),window.rows,
-                  revit_user=unicode(doc.Application.Username or ''),
-                  windows_user=windows_user())
+    registry=storage.registry(doc)
+    project=settings['opening_project']
+    model=storage.model_id(doc)
+    legacy=doc.ProjectInformation.UniqueId
+    def scoped(identity):
+        return snapshot(registry,project,window.role,identity,unicode(doc.Title),window.rows,
+                        revit_user=unicode(doc.Application.Username or ''),windows_user=windows_user())
+    data=scoped(model)
+    # Older VIS keys must still join the original receiver decisions. Never rewrite a release.
+    if window.role=='VIS' and model!=legacy:
+        if any(t['project']==project and t['source_model']==legacy for t in registry['tasks'].values()):
+            old=scoped(legacy)
+            return [old,data] if data['tasks'] else old
     if window.role in ('KR','AR'):
         from lowlife import opening_tasks_revit as api
+        # Only the detached journal copy gets the new receiving scope.
+        for item in list(data['receipts'].values())+data['decisions']:
+            geometry=item.get('geometry')
+            if geometry and geometry.get('host_model')==legacy:
+                geometry['host_model']=model
         for key,receipt in data['receipts'].items():
             opening=doc.GetElement(receipt['opening_uid']) if receipt.get('opening_uid') else None
             data['observations'][key]=dict(exists=opening is not None,
@@ -281,7 +297,8 @@ def queue_status(project, role, model):
 
 
 def show_status(doc, role, project):
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife.opening_tasks_storage import model_id
 
     pending, errors = queue_status(project, role, model_id(doc))
@@ -306,7 +323,9 @@ def auto_publish(window,settings):
         try:
             store=queue_store()
             data=_read_queue(store)
-            data['items']=enqueue(data['items'],capture(window,settings))
+            captured=capture(window,settings)
+            for item in captured if isinstance(captured,list) else [captured]:
+                data['items']=enqueue(data['items'],item)
             if not store.write(data,notify=False):
                 raise ValueError(tr(u'Изменения в модели зафиксированы, но очередь журнала не сохранена. Обратитесь к администратору.',
                                     u'Model changes were committed, but the journal queue was not saved. Contact the administrator.'))
@@ -389,7 +408,8 @@ def retry_pending(window=None):
 
 def setup(doc,role,project):
     """Per-user connection UI; the server token determines department and role."""
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife import opening_tasks_storage as storage
     model=storage.model_id(doc)
     class ConnectionWindow(forms.WPFWindow):

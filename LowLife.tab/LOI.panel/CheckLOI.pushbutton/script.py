@@ -12,7 +12,9 @@ __author__ = "Pipers"
 import traceback
 from lowlife.i18n import tr
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 
 doc = revit.doc
 uidoc = revit.uidoc
@@ -102,7 +104,8 @@ def main():
         )
         return
 
-    settings = loi_check_settings.get_settings_silent()
+    from lowlife.engineering_revit import profile_settings
+    settings = profile_settings(doc,'CheckLOI',loi_check_settings.get_settings_silent())
     stage = loi_check_settings.choose_stage(settings)
     floor_param = loi_check_settings.get_floor_param(settings)
 

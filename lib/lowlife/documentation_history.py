@@ -12,6 +12,35 @@ def digest(values):
     return hashlib.sha256(json.dumps(values, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def check_scopes(keys, status, settings, rules, links, sheets, register):
+    """Compare like scopes even when unrelated checks are enabled or disabled."""
+    from lowlife import documentation_registry_core as registry
+    from lowlife.documentation_check_core import CAB_IDS
+    from lowlife.documentation_mapping import approved
+
+    config = dict(settings)
+    rows = config.pop("mapping_rows", [])
+    common = digest([config, rules, links])
+    mapped = set(registry.SCHEMES) | {"schematic", "SCH-101", "SCH-103"}
+    approved_pairs = None
+    if mapped.intersection(keys):
+        approved_pairs = sorted((key, sorted(values)) for key, values in approved(rows).items())
+    result = {}
+    for key in keys:
+        model = key in registry.MODEL_CHECKS or key in CAB_IDS
+        if key in status or (not model and not sheets):
+            continue
+        scope = [common, [] if model else sheets, register if key == "register" else None]
+        if config.get("designation_param") and (key in mapped or key == "GEN-109"):
+            scope.append("match-by-designation")
+        if key in mapped and approved_pairs:
+            scope.append(approved_pairs)
+        if key == "SCH-103":
+            scope.append("physical-counts")
+        result[key] = digest(scope)
+    return result
+
+
 def compare(previous, current, scopes):
     """current contains pairs of stable issue key and compact display data."""
     state = dict(previous)
@@ -49,11 +78,13 @@ def primary_groups(rows, locations, findings):
         if peer and row.key in ("overlap", "graphic_overlap"):
             key = ("overlap", loc.sheet, tuple(sorted((loc.target, peer.UniqueId))))
         elif row.key in ("SCH-101", "SCH-103") and row.detail:
-            key = ("diagram", row.detail)
+            key = ("diagram", row.kit, row.detail)
         elif row.key == "schematic" and isinstance(getattr(finding, "field", None), tuple):
-            key = (row.key, loc.view, finding.field)
+            key = (row.key, getattr(row, "kit", None), loc.view, finding.field) if loc.view else (i,)
         elif row.key == "GEN-109":
-            key = (row.key, row.rule, row.detail)
+            key = (row.key, row.kit, row.rule, row.detail)
+        elif row.key == "GEN-105" and loc.view:
+            key = (row.key, row.kit, loc.view, row.family or loc.target)
         elif loc.target:
             key = (row.key, loc.target, loc.linked, row.rule)
         else:

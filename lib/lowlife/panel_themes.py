@@ -138,6 +138,7 @@ THEMES = {
         (u"FireBoxes", u"AddFireBox"),
         (u"FireBoxes", u"AddInternalTrays"),
         (u"FireBoxes", u"MarkInsideFireBox"),
+        (u"FireBoxes", u"ListFireBoxTrays"),
         (u"FireBoxes", u"AccessZones"),
         (u"FireBoxes", u"AssignTrayWorkset"),
         (u"TrayLadder", u"TraySPZo"),
@@ -229,6 +230,7 @@ THEMES = {
         (u"FireBoxes", u"AddFireBox"),
         (u"FireBoxes", u"AddInternalTrays"),
         (u"FireBoxes", u"MarkInsideFireBox"),
+        (u"FireBoxes", u"ListFireBoxTrays"),
         (u"FireBoxes", u"AccessZones"),
         (u"Tools", u"DimensionGrids"),
         (u"Tools", u"GenericModelLength"),
@@ -249,6 +251,10 @@ THEMES = {
         (u"Tools", u"ARLevelSnapshot"),
         (u"Tools", u"ARLevelCompare"),
         (u"Tools", u"DocumentationCheck"),
+        (u"Tools", u"Engineering"),
+        (u"Tools", u"ScanEngineering"),
+        (u"Tools", u"SyncEngineering"),
+        (u"Tools", u"CheckEngineering"),
         (u"Tools", u"ChangeClouds"),
         (u"Tools", u"DwgToDrafting"),
         (u"Tools", u"FopParameters"),
@@ -282,7 +288,6 @@ THEMES = {
         (u"ToolsSchedules", u"ModelToJson"),
         (u"ToolsSchedules", u"JsonToModel"),
         (u"ToolsFamilies", u"LoadFamiliesFromCatalog"),
-        (u"ToolsFamilies", u"UpdateFamiliesFromCatalog"),
         (u"LOI", u"FillLOI"),
         (u"LOI", u"CheckLOI"),
         (u"LOI", u"FillFloor"),
@@ -382,6 +387,61 @@ def active_window():
         return None
     pane = AppDomain.CurrentDomain.GetData(WINDOW_KEY)
     return pane if pane is not None and pane.active else None
+
+
+def guard_window_reload():
+    """Keep the live LowLife strips collapsed while pyRevit reactivates them."""
+    if active_window() is None:
+        return None
+    from lowlife import ribbon_focus
+    watched = []
+
+    def hide(panel, args):
+        if panel.IsVisible:
+            panel.IsVisible = False
+
+    def watch(panel):
+        source = panel.Source
+        if source is None or source.Title == THEME_PANEL_TITLE:
+            return
+        if (source.Id or u'').split(u'%')[-1] in ALWAYS_VISIBLE:
+            return
+        panel.IsVisibleChanged += hide
+        watched.append(panel)
+        hide(panel, None)
+
+    def added(sender, args):
+        for panel in args.NewItems or ():
+            try:
+                watch(panel)
+            except Exception:
+                pass  # An incomplete strip must not interrupt the pyRevit loader.
+
+    def release():
+        try:
+            panels.CollectionChanged -= added
+        except Exception:
+            pass
+        for panel in watched:
+            try:
+                panel.IsVisibleChanged -= hide
+            except Exception:
+                pass
+        del watched[:]
+
+    panels = None
+    try:
+        _, tab = ribbon_focus.lowlife_tab()
+        if tab is None:
+            return None
+        panels = tab.Panels
+        for panel in panels:
+            watch(panel)
+        panels.CollectionChanged += added
+        return release
+    except Exception:
+        release()
+        return None
 
 
 def apply_theme(selected_theme):
@@ -617,24 +677,33 @@ def restore_on_idle(app):
     UIApplication или UIControlledApplication (у обоих есть Idling).
     """
     saved = load_selected()
+    release = guard_window_reload()
     state = {"done": False}
 
     def on_idle(sender, args):
         if state["done"]:
             return
         state["done"] = True
+        if release:
+            release()
         try:
             app.Idling -= on_idle
         except Exception:
             pass
         try:
-            if window_enabled() or active_window() is not None:
+            enabled = window_enabled()
+            if enabled or active_window() is not None:
                 from lowlife import command_pane
-                command_pane.switch(sender, window_enabled(), remember=False, theme=saved)
+                command_pane.switch(sender, enabled, remember=False, theme=saved)
             else:
                 restore_theme(sender, saved)
         except Exception:
             pass
 
-    app.Idling += on_idle
+    try:
+        app.Idling += on_idle
+    except Exception:
+        if release:
+            release()
+        raise
 

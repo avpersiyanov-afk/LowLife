@@ -35,7 +35,8 @@ clr.AddReference('WindowsBase')
 
 from System.Collections.Generic import List
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from System.Windows import (
@@ -221,6 +222,7 @@ def _show_rename_dialog(stems, folder_a, folder_b):
 
     grid = DataGrid()
     grid.Margin = Thickness(16, 0, 16, 0)
+    grid.MinColumnWidth = 210
     grid.AutoGenerateColumns = False
     grid.CanUserAddRows = False
     grid.CanUserDeleteRows = False

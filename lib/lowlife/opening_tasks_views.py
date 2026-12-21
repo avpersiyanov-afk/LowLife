@@ -6,7 +6,9 @@ from Autodesk.Revit.DB import (Color, ElementId, ElementParameterFilter, FamilyI
     OverrideGraphicSettings, ParameterFilterElement, ParameterFilterRuleFactory,
     ParameterFilterUtilities, SelectionFilterElement, FilterElement, SubTransaction,
     ScheduleFilter, ScheduleFilterType, StorageType, Level, View, ViewPlan, PlanViewPlane, PlanViewRange, View3D, ViewFamily, ViewFamilyType, ViewSchedule, Transform)
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife.opening_tasks_names import safe_name
 from lowlife.opening_tasks_visibility import configure

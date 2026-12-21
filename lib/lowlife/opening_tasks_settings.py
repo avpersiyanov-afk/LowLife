@@ -3,6 +3,8 @@
 from lowlife import settings_core as sc
 from lowlife import tray_boxes_settings as trays
 from lowlife import opening_tasks_manifest as manifest
+from lowlife import opening_tasks_core as core
+from lowlife import opening_tasks_parts as parts
 from lowlife.i18n import N_, tr
 
 
@@ -80,7 +82,8 @@ def project_code(doc,settings):
     if ref:
         from lowlife.params import read_project_parameter
         return read_project_parameter(doc,ref)
-    return (doc.ProjectInformation.Number or '').strip()
+    number=(doc.ProjectInformation.Number or '').strip()
+    return number or parts.store().read().get('projects',{}).get(core.model_id(doc),'')
 
 
 def for_document(settings,doc):
@@ -88,7 +91,7 @@ def for_document(settings,doc):
     value['opening_project']=project_code(doc,value)
     if 'opening_discipline' in value:
         from lowlife import opening_tasks_journal as journal
-        connection=journal.connection_value(value['opening_project'],'VIS',doc.ProjectInformation.UniqueId) or {}
+        connection=journal.connection_value(value['opening_project'],'VIS',core.model_id(doc)) or {}
         discipline=manifest.canonical_discipline(connection.get('discipline',''))
         if manifest.INSTALL_DISCIPLINES.get(discipline)=='VIS':
             value['opening_discipline']=discipline

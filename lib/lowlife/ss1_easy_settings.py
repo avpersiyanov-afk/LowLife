@@ -441,7 +441,8 @@ def show_settings_window(doc):
     )
     from System.Windows.Media import Brushes
 
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
 
     from lowlife import ss1_easy_core as core
 
@@ -461,7 +462,6 @@ def show_settings_window(doc):
     win.Title = tr(u"Настройки: {}").format(tr(BUTTON_NAME))
     win.Width = 620
     win.SizeToContent = SizeToContent.Height
-    win.MaxHeight = 860
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
     root = StackPanel()

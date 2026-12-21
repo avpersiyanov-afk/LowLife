@@ -764,6 +764,14 @@ def fire_trays(c):
     c.line([(39, 19), (48, 28), (57, 19)], ORANGE, 4)
 
 
+def fire_tray_list(c):
+    fire_enclosure(c)
+    c.rect((43, 42, 88, 85), BLUE, WHITE, 3, 4)
+    for y in (52, 63, 74):
+        c.circle((52, y), 2, ORANGE, ORANGE, 1)
+        c.line([(60, y), (79, y)], BLUE, 3)
+
+
 def fire_mark(c):
     fire_enclosure(c)
     c.rect((53, 55, 88, 87), BLUE, WHITE, 3, 3)
@@ -1006,7 +1014,35 @@ def circuit_load(c):
                (39, 90), (44, 78), (34, 78)], ORANGE)
 
 
+def engineering(c, mode):
+    c.rect((15, 17, 69, 73), r=6)
+    for y in (30, 43, 56):
+        c.line([(23, y), (58, y)], w=3)
+    if mode == 1:
+        c.magnifier()
+    elif mode == 2:
+        c.line([(46, 62), (76, 62), (67, 53)], ORANGE, 5)
+        c.line([(76, 76), (46, 76), (55, 85)], ORANGE, 5)
+    elif mode == 3:
+        c.line([(43, 68), (57, 81), (83, 49)], ORANGE, 7)
+    else:
+        c.circle((65, 65), 14, ORANGE, w=6)
+
+
+def family_manager(c):
+    c.line([(14, 70), (14, 21), (36, 21), (43, 29), (78, 29), (78, 40)])
+    c.polygon([(14, 73), (23, 40), (85, 40), (76, 73)], WHITE, BLUE)
+    c.polygon([(37, 51), (55, 42), (73, 51), (73, 70), (55, 80), (37, 70)], ORANGE, BLUE, 4)
+    c.line([(37, 51), (55, 60), (73, 51)], BLUE, 4)
+    c.line([(55, 60), (55, 79)], BLUE, 4)
+
+
 ICONS = [
+    ("ToolsFamilies.panel/LoadFamiliesFromCatalog.pushbutton", family_manager),
+    ("Tools.panel/Engineering.pushbutton", lambda c: engineering(c, 0)),
+    ("Tools.panel/ScanEngineering.pushbutton", lambda c: engineering(c, 1)),
+    ("Tools.panel/SyncEngineering.pushbutton", lambda c: engineering(c, 2)),
+    ("Tools.panel/CheckEngineering.pushbutton", lambda c: engineering(c, 3)),
     ("CircuitsSPS.panel/BuildIsolatorCircuitsSPS.pushbutton", isolator_circuits),
     ("CircuitsSPA.panel/CalcLoopLengthsSPA.pushbutton", lambda c: cable_length(c, loop=True)),
     ("SOUE.panel/CalcLoopLengths.pushbutton", lambda c: cable_length(c, loop=True)),
@@ -1039,6 +1075,7 @@ ICONS = [
     ("FireBoxes.panel/DrawFireBox.pushbutton", draw_fire_enclosure),
     ("FireBoxes.panel/AddInternalTrays.pushbutton", fire_trays),
     ("FireBoxes.panel/MarkInsideFireBox.pushbutton", fire_mark),
+    ("FireBoxes.panel/ListFireBoxTrays.pushbutton", fire_tray_list),
     ("ToolsCables.panel/RouteQuantities.pushbutton", route_quantities),
     ("Tools.panel/HideLinkedElements.pushbutton", hide_linked_elements),
     ("Tools.panel/LinkViews.pushbutton", link_views),

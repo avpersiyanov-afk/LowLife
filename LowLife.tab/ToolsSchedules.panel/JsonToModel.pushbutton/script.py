@@ -16,7 +16,9 @@ __author__ = "Pipers"
 import traceback
 from lowlife.i18n import tr
 
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife import select_list
 
 from lowlife import json_snapshot

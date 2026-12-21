@@ -52,7 +52,8 @@ clr.AddReference('RevitAPI')
 
 from Autodesk.Revit.DB import FilteredElementCollector, Family, CategoryType
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list
 
 from System.Windows import (
@@ -578,7 +579,7 @@ def show_settings_form(doc, values):
         refresh_type_column()
 
     def ask_name(prompt, default=u""):
-        name = forms.ask_for_string(default=default, prompt=prompt, title=tr(u"Тип точки доступа"))
+        name = select_list.show_dropdown(None, default=default, prompt=prompt, title=tr(u"Тип точки доступа"))
         if name is None:
             return None
         name = name.strip()

@@ -87,7 +87,10 @@ from Autodesk.Revit.UI.Selection import ObjectType, ISelectionFilter
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from System.Collections.Generic import List
 
-from pyrevit import revit, forms
+from lowlife import select_list
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 
 MM_TO_FEET = 1.0 / 304.8
 
@@ -126,7 +129,7 @@ def ask_diameter_mm():
     default_text = u"{:g}".format(DEFAULT_DIAMETER_MM)
 
     while True:
-        raw = forms.ask_for_string(
+        raw = select_list.show_dropdown(None,
             default=default_text,
             prompt=tr(u"Диаметр дуги обхода, мм (при «Множественном» обходе — "
                    u"это запас по краям общей дуги):"),

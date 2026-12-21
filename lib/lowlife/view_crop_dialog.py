@@ -98,7 +98,8 @@ def ask(modes, source_name):
     def refresh(*_args):
         is_copy = selected() != view_crop.MODE_SELF
         box.IsEnabled = is_copy
-        lbl.Foreground = Brushes.Black if is_copy else Brushes.Gray
+        lbl.SetResourceReference(TextBlock.ForegroundProperty,
+                                 'LowLife.Foreground' if is_copy else 'LowLife.Muted')
         preview.Text = (tr(u"Имя копии: {}").format(
             view_crop.copy_name(box.Text, source_name, set())) if is_copy
             else tr(u"Копия не создаётся — обрезается открытый вид."))
@@ -120,9 +121,9 @@ def ask(modes, source_name):
     cancel.Content = tr(u"Отмена")
     cancel.IsCancel = True
     cancel.MinWidth = 90
-    cancel.Margin = Thickness(8, 0, 0, 0)
-    buttons.Children.Add(ok)
+    cancel.Margin = Thickness(0, 0, 8, 0)
     buttons.Children.Add(cancel)
+    buttons.Children.Add(ok)
     root.Children.Add(buttons)
 
     result = {"value": None}

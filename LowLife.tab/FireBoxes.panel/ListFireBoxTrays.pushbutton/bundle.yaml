@@ -1,0 +1,6 @@
+title: "ID лотков\nв ОКК"
+title_en: "Tray IDs in\nenclosures"
+tooltip: Найдите лоток по ID или типу и щёлкните по строке для выделения в модели. Окно остаётся открытым. Ctrl и Shift позволяют выбрать несколько лотков. Повторный запуск обновляет список.
+tooltip_en: Search by ID or type and click a row to select the tray in Revit. The window stays open. Use Ctrl and Shift for multiple trays. Run again to refresh the list.
+engine:
+  persistent: true

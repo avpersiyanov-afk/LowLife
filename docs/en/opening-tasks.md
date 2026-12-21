@@ -1,10 +1,35 @@
 [Русский](../opening-tasks.md) | **English**
 
-# Opening tasks: VIS → KR
+# Opening tasks: VIS → KR / AR
 
-The “Opening tasks” panel in the General theme has two commands: VIS tasks and
-KR tasks. No server or SQL is used. Save/synchronize models and reload links to
-exchange releases and decisions.
+The General theme provides VIS, KR and AR windows. Link VIS to both hosts and
+link VIS back into each receiving model. Use the same project code in all models.
+By default this is Project Number. Select a different Project Information parameter
+in Settings or, when both are empty, use Settings → Project code to set a local
+fallback per model and Windows profile.
+
+VIS places and issues boxes for each recipient separately. KR and AR can **Agree**
+to the current revision before cutting. **Accept** creates or updates the native opening.
+Agreement is optional. Return a task for correction with a group remark, even for one row.
+**Add comment** preserves the current decision. Select a row to read messages, authors,
+revisions and UTC timestamps. VIS can reply the same way. After every change, save or
+synchronize the author's model, reload that link in the other model and click **Refresh exchange**.
+VIS verifies and confirms the result. A new revision needs a fresh review.
+Process withdrawals even if no opening was cut.
+
+**Lead engineer summary** reads releases and decisions from the active model and loaded
+links. It imposes no approval gate. Open it in a model containing all relevant links.
+Unloaded VIS links omit their tasks. Missing recipient models count as unavailable.
+Select a discipline, recipient and building group, then a task to inspect its history.
+Search includes comments and authors. Confirmed openings are a subset of accepted openings.
+Reopen the summary after reloading links. Update the optional Google journal deployment
+to display new decisions and comments.
+
+Update all participants together. Workshared files use the central GUID to distinguish
+models created from a common template. Standalone saved files require a consistent path.
+For a legacy model ID, check the host link and reissue from VIS to retain task identity
+and release history. Legacy active releases are hidden from recipients until reissued.
+Missing optional issue fields produce a warning. The release remains in JSON and the registry.
 
 ## Separate AR exchange
 
@@ -87,7 +112,7 @@ Native openings, UI and worksharing still require a Revit 2024 pilot on model co
 
 Actions are available inside role interfaces: VIS boxes, Issue to KR, Withdraw tasks, Confirm KR, KR inbox, Accept separately, Merge openings, KR comments, Process withdrawal.
 
-The ribbon now has VIS and KR modeless interfaces only. Search, status filters and multi-selection operate on a cached list. Actions use ExternalEvent and verify the active document; KR revisions are re-read before applying selected tasks. Refresh reloads current data. Settings are available inside each window and through Shift+click.
+The VIS, KR and AR windows are modeless. Search, status filters and multi-selection operate on a cached list. ExternalEvent actions verify the active document and re-read incoming revisions. Settings are available inside each window and through Shift+click.
 
 ## KR slab plans and wall sections
 
@@ -169,9 +194,9 @@ need to be filled in.
 
 The Google “Части объектов” catalog lists project, НЧ/ПЧ, building/section
 number and enabled flag. Revit asynchronously loads only that project's choices
-and remembers the selection per model and role. Placement/release require a
-catalog selection; issued part assignments are immutable. Legacy assignments
-create a new revision. Separate parts cannot be merged. Tables and the GIP
+and remembers the selection per model and role. A populated catalog requires a selection.
+An empty catalog allows RVT-only exchange without a building number.
+Assignments change on reissue. Separate parts cannot be merged. Tables and the GIP
 summary expose the part so НЧ/ПЧ and buildings/sections can be controlled separately.
 
 ## Box level from the intersected host

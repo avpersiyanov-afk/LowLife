@@ -24,9 +24,10 @@ def test_firebox_uses_atr_service_clearances(rating, minimum):
     values = cfg.defaults()
     values.update(product='FIREBOX', rating=rating,
                   trays=[dict(width_mm=600, height_mm=200)])
-    section = core.layout(values)
+    section = core.mounting_section(values)
     assert section['firebox_bottom_clearance'] == core.FIREBOX_BOTTOM_CLEARANCE
     assert section['firebox_top_clearance'] == minimum
+    assert section['ceiling_gap'] == minimum
     assert section['height'] == 200 + 2 * core.FIREBOX_WALLS[rating]
 
 
@@ -35,7 +36,9 @@ def test_firebox_can_request_larger_lid_service_gap_but_not_less():
     values.update(product='FIREBOX', rating=180,
                   trays=[dict(width_mm=600, height_mm=200)])
     values['top_clearance_mm'] = 250
-    assert core.layout(values)['firebox_top_clearance'] == 250
+    section = core.mounting_section(values)
+    assert section['firebox_top_clearance'] == section['ceiling_gap'] == 250
+    assert section['height'] == 380
     values['top_clearance_mm'] = 189
     with pytest.raises(ValueError):
         core.layout(values)
@@ -60,6 +63,15 @@ def test_firebox_sizes_one_cable_space_independently_of_osk_trays(rating,wall):
     section = core.mounting_section(values)
     assert (section['cavity_width'],section['cavity_height']) == (600,200)
     assert (section['width'],section['height']) == (600+2*wall,200+2*wall)
+    # A7-ФБ, sheets 3–5: minimum external suspension, independent of OSK inputs.
+    assert section['mounting_supported']
+    left, right = section['rods']
+    assert (left, right) == (-section['width']/2-35, section['width']/2+35)
+    assert section['crossbar_length'] == section['width'] + 140
+    assert section['crossbar_length']/2 - right == 35
+    assert section['crossbar_height'] == 30
+    assert section['crossbars'] == [-section['height']/2]
+    assert section['firebox_bottom_clearance'] == 60
     assert len(section['trays']) == 1  # Internal sizing rectangle, never a physical tray.
     assert section['trays'][0]['tray_type_uid'] == ''
     assert u'пространство для кабельных линий: 600×200 мм' in core.description(values)
@@ -91,7 +103,7 @@ def test_firebox_space_requires_positive_finite_dimensions(key,value):
 
 def test_osk150_uses_its_atr_and_project_clearances_not_firebox_rules():
     assert core.ratings('OSK') == [90, 150, 180, 240]
-    assert core.allowances('OSK', 150) == (200, 250)
+    assert core.allowances('OSK', 150) == (200, 220)
     assert core.allowances('FIREBOX', 150) == (150, 150)
     with pytest.raises(ValueError):
         core.allowances('OSK', 120)
@@ -223,7 +235,7 @@ def test_mixed_type_ids_survive_layout_and_storage(tmp_path,monkeypatch):
     assert [r['tray_type_uid'] for r in core.layout(loaded)['trays']] == ['perforated','ladder']
 
 
-@pytest.mark.parametrize('rating,wall,bottom,top',[(90,25,80,160),(150,35,80,100),(180,70,50,100)])
+@pytest.mark.parametrize('rating,wall,bottom,top',[(90,25,50,190),(150,35,50,100),(180,70,50,100)])
 def test_physical_panels_and_mounting_clearances(rating,wall,bottom,top):
     values = cfg.defaults()
     values['rating'] = rating
@@ -241,7 +253,7 @@ def test_osk150_atr_section_and_additional_rod_threshold():
     values = cfg.defaults()
     values.update(rating=150, trays=[dict(width_mm=600,height_mm=200)])
     section = core.mounting_section(values)
-    assert (section['width'], section['height']) == (800, 450)
+    assert (section['width'], section['height']) == (800, 420)
     assert section['side_clear'] == 65
     assert section['profile_height'] == 50
     assert section['crossbar_height'] == 30
@@ -256,11 +268,22 @@ def test_osk150_atr_section_and_additional_rod_threshold():
     assert len(wide['rods']) == 3
 
 
-def test_osk150_floor_frame_cannot_overlap_crossbar_or_tray():
+@pytest.mark.parametrize('rating', [90, 150])
+def test_floor_crossbar_is_inside_frame_and_tray_clears_it(rating):
     values = cfg.defaults()
-    values.update(rating=150, support_bottom_mm=79)
+    values.update(rating=rating, support_bottom_mm=49)
     with pytest.raises(ValueError):
         core.mounting_section(values)
+    values.update(support_bottom_mm=60, clearance_mm=10)
+    section = core.mounting_section(values)
+    floor = section['cavity_z'] - section['cavity_height']/2
+    assert section['crossbars'][0] == floor + 50
+    assert section['tray_bottom'] == floor + 60
+    assert section['floor_gap'] == 10
+    values.update(support_bottom_mm=0, _legacy_osk_floor=True)
+    old = core.layout(values)
+    assert old['bottom_clear'] == 90
+    assert old['height'] == (410 if rating == 90 else 370)
 
 
 def test_legacy_box_metadata_keeps_original_centered_offsets():

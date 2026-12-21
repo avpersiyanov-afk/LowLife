@@ -8,7 +8,8 @@ from System.Windows.Controls import (Button, ComboBox, Dock, DockPanel, Grid,
     ColumnDefinition, ScrollViewer, ScrollBarVisibility,
     StackPanel, Orientation, TextBlock, TextBox)
 from System.Windows import GridLength, GridUnitType, TextWrapping
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 from lowlife import select_list, settings_transfer, text_search
 from lowlife import model_filter_settings as cfg
 from lowlife import workset_manager, workset_manager_core as core

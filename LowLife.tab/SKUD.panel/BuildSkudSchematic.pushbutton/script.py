@@ -19,7 +19,9 @@ clr.AddReference('RevitAPI')
 clr.AddReference('RevitAPIUI')
 
 from Autodesk.Revit.DB import *
-from pyrevit import revit, forms, script as pyrevit_script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script, EXEC_PARAMS
+forms = Forms()
 
 from lowlife.geometry import get_element_level
 from lowlife.params import get_string_param
@@ -78,7 +80,8 @@ if config_mode:
 # НАСТРОЙКИ
 # ------------------------------------------------------------
 
-settings = get_settings_silent()
+from lowlife.engineering_revit import parameter_settings
+settings = parameter_settings(doc, 'SKUD', get_settings_silent())
 
 skud_settings.require(settings, [
     "controller_workset_keyword", "controller_type_keyword",
@@ -112,16 +115,20 @@ CONTROLLER_CATEGORY_NAME = next(
     (n for n in DEVICE_CATEGORY_NAMES if n.lower() == u"контроллер"), None
 )
 
-category_of_real = category_of_from_type_map(
-    invert_category_device_type_ids(get_schematic_category_device_type_ids(settings))
-)
-category_of_schematic = category_of_from_type_map(
-    invert_category_type_id_strings(load_schematic_category_type_ids())
-)
+from lowlife.engineering_revit import scheme
+CATEGORY_SYMBOLS, device_ids = scheme(
+    doc, 'SKUD', get_schematic_category_symbols(doc, settings),
+    get_schematic_category_device_type_ids(settings), settings.get('designation_param'))
+category_of_real = category_of_from_type_map(invert_category_device_type_ids(device_ids))
+schematic_ids = load_schematic_category_type_ids()
+from lowlife.element_ids import id_value
+for category, symbol in CATEGORY_SYMBOLS.items():
+    schematic_ids[category] = str(id_value(symbol.Id))
+category_of_schematic = category_of_from_type_map(invert_category_type_id_strings(schematic_ids))
 # {категория: схемное семейство} — контроллер тоже берётся отсюда, по
 # категории «контроллер»; для точек прохода эти семейства нужны только
 # в резервной раскладке (когда нет подходящей группы).
-CATEGORY_SYMBOLS = get_schematic_category_symbols(doc, settings)
+# CATEGORY_SYMBOLS resolved together with device_ids above.
 
 if not CONTROLLER_CATEGORY_NAME or CONTROLLER_CATEGORY_NAME not in CATEGORY_SYMBOLS:
     forms.alert(

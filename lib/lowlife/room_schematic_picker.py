@@ -53,7 +53,8 @@ from System.Windows.Controls import (
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 from System.Windows.Input import Key
 
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 from lowlife import room_schematic_core as core
 from lowlife.room_finder import natural_key

@@ -3,7 +3,9 @@
 __title__ = u"Рыба\nструктурной схемы"
 __author__ = "Pipers"
 
-from pyrevit import revit, forms
+from lowlife.dialogs import Forms
+from pyrevit import revit
+forms = Forms()
 from lowlife.i18n import tr
 
 from lowlife import room_finder, room_schematic_picker, room_schematic

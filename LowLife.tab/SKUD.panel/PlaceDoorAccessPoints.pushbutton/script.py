@@ -14,7 +14,9 @@ from lowlife.i18n import tr
 clr.AddReference('RevitAPI')
 clr.AddReference('RevitAPIUI')
 
-from pyrevit import revit, forms, script as pyrevit_script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script
+forms = Forms()
 
 from lowlife.geometry import get_document_levels
 from lowlife import skud_door_layout as layout

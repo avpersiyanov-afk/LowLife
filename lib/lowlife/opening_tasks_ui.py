@@ -10,7 +10,9 @@ from collections import OrderedDict
 from Autodesk.Revit.DB import FilteredElementCollector, RevitLinkInstance
 from Autodesk.Revit.UI.Selection import ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
-from pyrevit import forms, revit, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife.i18n import tr
 from lowlife import select_list
 from lowlife import opening_tasks_core as core
@@ -24,6 +26,8 @@ from lowlife import tray_boxes as boxes
 def state_label(state):
     return {
         'new':tr(u'Новое',u'New'), 'changed':tr(u'Изменено',u'Changed'),
+        'agreed':tr(u'Согласовано, проём не создан',u'Agreed, opening pending'),
+        'withdraw_pending':tr(u'Отзыв не отработан',u'Withdrawal pending'),
         'accepted':tr(u'Принято',u'Accepted'), 'rejected':tr(u'Замечания',u'Comments'),
         'withdrawn':tr(u'Отозвано',u'Withdrawn'),
         'missing_opening':tr(u'Отверстие удалено',u'Opening deleted'),
@@ -230,11 +234,55 @@ def withdraw(settings, task_ids=None):
 
 def receipt_state(record, registry, doc, recipient='KR'):
     receipt = core.receipts(registry,recipient).get(core.task_key(record))
+    if record['status']=='withdrawn':
+        from lowlife.opening_tasks_feedback import evaluate
+        return evaluate(record,receipt)
     opening=doc.GetElement(receipt['opening_uid']) if receipt and receipt.get('opening_uid') else None
     exists=opening is not None
     if exists and not api.opening_matches(opening,receipt):
         return 'opening_modified'
     return core.incoming_state(record,receipt,exists)
+
+
+def review_selection(doc, role, settings, action, rows):
+    from lowlife.opening_tasks_review import record_review
+    records=[row['record'] for row in rows]
+    if not records or not all(records):
+        raise ValueError(tr(u'Выберите выданные задания в таблице.',u'Select issued tasks in the table.'))
+    project=settings['opening_project']
+    if role!='VIS':
+        records=current_records(doc,project,role,rows)
+    if action=='comment':
+        text=select_list.show_dropdown(None,title=tr(u'Комментарий',u'Comment'),
+            prompt=tr(u'Заданий выбрано — {}. Решение останется прежним.',u'{} tasks selected. The decision will stay unchanged.').format(len(rows)))
+        if not text:
+            return
+    else:
+        text=''
+        if not forms.alert(tr(u'Согласовать задания без создания проёмов? Выбрано — {}.',
+                              u'Agree to {} tasks without creating openings?').format(len(rows)),yes=True,no=True):
+            return
+    with revit.Transaction(tr(u'Рассмотрение заданий',u'Task review')):
+        registry=store.registry(doc)
+        record_review(registry,records,project,role,store.model_id(doc),action,text,
+                      doc.Application.Username,api.now(),api.windows_user())
+        store.save_registry(doc,registry)
+
+
+def current_records(doc,project,role,rows):
+    fresh={core.task_key(r):r for r,link in api.incoming(doc,project,role)}
+    receipts=core.receipts(store.registry(doc),role)
+    selected=[]
+    for row in rows:
+        key=core.task_key(row['record'])
+        record=fresh.get(key)
+        if record!=row['record']:
+            raise ValueError(tr(u'Выпуск изменился. Обновите список и проверьте выбор.',u'Release changed. Refresh and review the selection.'))
+        if receipts.get(key,{}).get('revisions',{}).get(key,0)>record['revision']:
+            raise ValueError(tr(u'Связь ВИС старее сохранённого решения. Загрузите актуальную модель ВИС.',
+                                u'The VIS link predates the saved decision. Reload the current VIS model.'))
+        selected.append(record)
+    return selected
 
 
 def kr(settings, action=None, selected=None):
@@ -281,14 +329,14 @@ def kr(settings, action=None, selected=None):
             revit.uidoc.ShowElements(host.Id)
         return
     if action in ('reject','reject_group'):
-        comment = forms.ask_for_string(prompt=tr(u'Причина / замечание',u'Reason / comment'))
+        comment = select_list.show_dropdown(None, prompt=tr(u'Причина / замечание',u'Reason / comment'))
         if comment:
             with revit.Transaction(tr(u'Решение получателя {}',u'Recipient decision: {}').format(settings.get('opening_recipient','KR'))):
                 api.reject(doc,selected,settings,comment,grouped=True)
         return
     if action == 'remove':
-        if forms.alert(tr(u'Удалить ранее созданные отверстия только для отозванных заданий?',
-                          u'Delete previously created openings for withdrawn tasks only?'),yes=True,no=True):
+        if forms.alert(tr(u'Подтвердить отзыв выбранных заданий и удалить их проёмы, если они созданы?',
+                          u'Acknowledge selected withdrawals and delete their openings if present?'),yes=True,no=True):
             with revit.Transaction(tr(u'Отработать отзыв',u'Process withdrawal')):
                 api.remove_withdrawn(doc,selected,settings)
         return
@@ -325,6 +373,9 @@ def confirm(settings, task_ids=None):
         return
     selected = ([value for value in options.values() if value[0]['task_id'] in task_ids]
                 if task_ids is not None else choose(options,tr(u'Подтвердить результат {}',u'Confirm {} results').format(settings.get('opening_recipient','KR')),True))
+    if task_ids is not None and len(selected)!=len(set(task_ids)):
+        raise ValueError(tr(u'Выберите только принятые задания получателя {} с актуальными проёмами.',
+                            u'Select only accepted {} tasks with current openings.').format(settings.get('opening_recipient','KR')))
     if selected and forms.alert(tr(u'Подтвердить отверстия получателя {}: {}?',u'Confirm openings from recipient {}: {}?').format(settings.get('opening_recipient','KR'),len(selected)),yes=True,no=True):
         with revit.Transaction(tr(u'Подтверждение ВИС',u'VIS confirmation')):
             api.confirm_results(revit.doc,selected,settings)
@@ -337,6 +388,9 @@ def run(role, config_mode=False, action=None):
             settings_form.get_settings_interactive()
             return
         settings = cfg.for_document(settings_form.get_settings_silent(),revit.doc)
+        if role=='VIS':
+            from lowlife.engineering_revit import profile_settings
+            settings=profile_settings(revit.doc,'OpeningVIS',settings)
         from lowlife import opening_tasks_parts as parts
         settings['opening_object_part']=parts.selection(settings['opening_project'],role,store.model_id(revit.doc))
         required = ['opening_project']

@@ -25,7 +25,9 @@ clr.AddReference('RevitAPIUI')
 
 from Autodesk.Revit.DB import ElementId, RevitLinkInstance
 
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 
 doc = revit.doc
 uidoc = revit.uidoc

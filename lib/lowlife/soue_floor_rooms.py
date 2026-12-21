@@ -44,7 +44,8 @@ def export_rows(rows):
 
 def import_rows():
     """Загрузка строк из .xlsx (путь спрашивается). None — отмена/ничего не прочитано."""
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
     from lowlife.xlsx_io import read_xlsx
     path = forms.pick_file(files_filter=XLSX_FILTER)
     if not path:
@@ -78,7 +79,8 @@ def show_table_window(rows, heading, intro):
     )
     from System.Windows.Media import Brushes
 
-    from pyrevit import forms
+    from lowlife.dialogs import Forms
+    forms = Forms()
 
     categories = [name for name, _ in core.NOISE_CATEGORIES]
     widths = [300, 50, 330, 70, 70]

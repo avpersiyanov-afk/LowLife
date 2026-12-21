@@ -2,7 +2,9 @@
 """Открыть или закрыть рабочие наборы загруженных связей из одного окна."""
 __title__ = u'Рабочие\nнаборы связей'
 
-from pyrevit import revit, forms, script
+from lowlife.dialogs import Forms
+from pyrevit import revit, script
+forms = Forms()
 from lowlife import link_worksets, link_worksets_dialog
 from lowlife.i18n import tr
 

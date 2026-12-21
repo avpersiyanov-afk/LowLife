@@ -6,7 +6,8 @@ except NameError:
     unicode = str
 
 from System.Collections.Generic import List
-from Autodesk.Revit.DB import (BooleanOperationsUtils, BooleanOperationsType,
+from Autodesk.Revit.Exceptions import InvalidOperationException
+from Autodesk.Revit.DB import (BooleanOperationsUtils, BooleanOperationsType, SolidUtils, Transform,
     BoundingBoxIntersectsFilter, BuiltInCategory, CurveLoop, ElementId,
     FilteredElementCollector, GeometryCreationUtilities, Line, Options, XYZ, FamilyInstance)
 from lowlife.i18n import tr
@@ -28,10 +29,27 @@ def envelope_solid(g):
     return GeometryCreationUtilities.CreateExtrusionGeometry(List[CurveLoop]([loop]),XYZ.BasisZ,h)
 
 
-def overlaps_volume(first, second, minimum_volume=0.0):
-    """Positive solid intersection in a common coordinate system, in cubic feet."""
-    intersection = BooleanOperationsUtils.ExecuteBooleanOperation(
-        first, second, BooleanOperationsType.Intersect)
+def overlaps_volume(first, second, minimum_volume=0.0, retry_scaled=False):
+    """Test positive overlap in cubic feet, optionally retrying a failed Boolean once."""
+    try:
+        intersection = BooleanOperationsUtils.ExecuteBooleanOperation(
+            first, second, BooleanOperationsType.Intersect)
+    except InvalidOperationException:
+        if not retry_scaled:
+            raise
+        # Revit can fail on almost coincident edges. Apply the same similarity
+        # to both copies near the origin, preserving contact and relative pose.
+        factor = 10.0
+        shift = Transform.CreateTranslation(first.ComputeCentroid().Negate())
+        transform = shift.ScaleBasisAndOrigin(factor)
+        copies = []
+        try:
+            for solid in (first, second):
+                copies.append(SolidUtils.CreateTransformed(solid, transform))
+            return overlaps_volume(copies[0], copies[1], minimum_volume * factor ** 3)
+        finally:
+            for solid in copies:
+                solid.Dispose()
     try:
         return intersection.Volume > minimum_volume
     finally:
@@ -79,7 +97,9 @@ def check(doc, elements):
 
 
 def run(uidoc):
-    from pyrevit import forms, script
+    from lowlife.dialogs import Forms
+    from pyrevit import script
+    forms = Forms()
     from lowlife import select_list
     from lowlife.route_preview import zoom_to_fit_points
     doc=uidoc.Document

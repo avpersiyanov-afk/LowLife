@@ -42,6 +42,7 @@ def element_point(element):
 class CircuitRecord(object):
     def __init__(self, system_kind, circuit_id, source_id, device_ids, route_mode="per_device", ring=False):
         self.system_kind = normalize_system_kind(system_kind)
+        self.electrical_kind = self.system_kind
         self.circuit_id = circuit_id
         self.source_id = source_id
         self.device_ids = list(device_ids or [])
@@ -51,6 +52,7 @@ class CircuitRecord(object):
         self.reserve = False
         self.workset = None
         self.network = None
+        self.route_ids = []
         self.number = ""
 
 

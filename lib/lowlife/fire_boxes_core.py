@@ -26,17 +26,20 @@ FIREBOX_TOP_CLEARANCES = {90: 150, 150: 175, 180: 190, 240: 220}
 # A7-ФБ, sheet 5: lower suspension assembly / rod projection below the box.
 # The crossbar supports the box directly; this is not an air gap above it.
 FIREBOX_BOTTOM_CLEARANCE = 60.0
+# A7-ФБ, sheets 3–5: minimum from box face to M12 axis and axis to profile end.
+FIREBOX_SIDE_STEP = 35.0
+CROSSBAR_HEIGHT = 30.0  # 30×30 mm for both FIREBOX and supported OSK systems.
 # OSK-150: A5-OSK150 sheets 2-4,9. Width = 2*(35+65), where
 # 65 mm is the starred project side clearance on sheet 9. Height =
-# 2*35 + 80 (50 mm floor frame + 30 mm crossbar) + 100 mm project headroom.
+# 2*35 + 50 (crossbar within the floor frame, sheet 5, 2-2) + 100 mm headroom.
 # Unlike the other ratings, these are NOT online-calculator allowances.
-OSK_ALLOWANCES = {90: (260, 290), 150: (200, 250), 180: (280, 290), 240: (310, 270)}
+OSK_ALLOWANCES = {90: (260, 290), 150: (200, 220), 180: (280, 290), 240: (310, 270)}
 # Attached ATR A2-OSK90 sheets 2-4,10; A5-OSK150 sheets 2-4,9;
 # A1-OSK180 sheets 2-3,8. OSK-150 has two layers: 25 + 10 mm.
 OSK_PANELS = {90: 25.0, 150: 35.0, 180: 70.0}
 OSK_MOUNTING = {
-    90: dict(bottom=80.0, minimum_bottom=80.0, profile=50.0, rod_threshold=1200, sheet=10),
-    150: dict(bottom=80.0, minimum_bottom=80.0, profile=50.0, rod_threshold=1200, sheet=9),
+    90: dict(bottom=50.0, minimum_bottom=50.0, profile=50.0, rod_threshold=1200, sheet=10),
+    150: dict(bottom=50.0, minimum_bottom=50.0, profile=50.0, rod_threshold=1200, sheet=9),
     180: dict(bottom=50.0, minimum_bottom=30.0, profile=0.0, rod_threshold=1500, sheet=8),
 }
 WALL_CONFIGURATIONS = ('closed', 'no_top', 'no_left', 'no_right')
@@ -120,6 +123,9 @@ def layout(settings):
         cursor += (w if direction == 'horizontal' else h) + gap
     inner_w, inner_h = width + 2 * clearance, height + 2 * clearance
     dw, dh = allowances(settings['product'], int(settings['rating']))
+    legacy_floor = settings.get('_legacy_osk_floor', False)
+    if legacy_floor and int(settings['rating']) == 150:
+        dh = 250
     wall = (OSK_PANELS.get(int(settings['rating'])) if settings['product'] == 'OSK'
             else float(FIREBOX_WALLS[int(settings['rating'])]))
     custom_spacing = (settings['product'] == 'OSK' and wall is not None
@@ -149,13 +155,15 @@ def layout(settings):
     if settings['product'] == 'OSK' and wall is not None and 'support_bottom_mm' in settings:
         mounting = OSK_MOUNTING[int(settings['rating'])]
         bottom = number(settings['support_bottom_mm'])
-        if bottom == 0:
-            bottom = mounting['bottom']
-        minimum = mounting['minimum_bottom']
+        if legacy_floor:
+            bottom = (bottom or (80.0 if mounting['profile'] else mounting['bottom'])) + clearance
+        elif bottom == 0:
+            bottom = mounting['bottom'] + clearance
+        minimum = max(mounting['minimum_bottom'], clearance)
         if bottom < minimum:
             raise ValueError(tr(u'Под лотком нужно место для траверсы и каркаса: не менее {} мм.',
                                 u'Allow at least {} mm below the tray for the crossbar and frame.').format(minimum))
-        offset_z = -section['height']/2 + wall + bottom + clearance + height/2
+        offset_z = -section['height']/2 + wall + bottom + height/2
         for row in placements:
             row['z'] += offset_z
     section['tray_bottom'] = min(r['z'] - r['height']/2 for r in placements)
@@ -222,13 +230,24 @@ def mounting_section(settings, section=None):
     not mandatory constants. No construction details are inferred for OSK240.
     """
     section = section or layout(settings)
-    supported = settings['product'] == 'OSK' and int(settings['rating']) in OSK_PANELS
+    firebox = settings['product'] == 'FIREBOX' and 'firebox_top_clearance' in section
+    supported = firebox or (settings['product'] == 'OSK' and int(settings['rating']) in OSK_PANELS)
     result = dict(section, rods=[], crossbars=[], middle_rod_required=False,
                   middle_rod_missing=False, mounting_supported=supported,
-                  ceiling_gap=0.0 if not supported or section['wall_configuration'] == 'no_top' else number(settings.get('ceiling_gap_mm', 200)))
+                  ceiling_gap=0.0)
     if not supported:
         return result
-    if settings['arrangement'] == 'vertical' and len(section['trays']) > 1 and number(settings.get('gap_mm', 100)) < 30:
+    result['crossbar_height'] = CROSSBAR_HEIGHT
+    if firebox:
+        # The top of the external profile bears directly against the box.
+        axis = section['width']/2 + FIREBOX_SIDE_STEP
+        result.update(rods=[-axis, axis], crossbars=[-section['height']/2],
+                      crossbar_length=2*(axis + FIREBOX_SIDE_STEP),
+                      ceiling_gap=section['firebox_top_clearance'])
+        return result
+    if section['wall_configuration'] != 'no_top':
+        result['ceiling_gap'] = number(settings.get('ceiling_gap_mm', 200))
+    if settings['arrangement'] == 'vertical' and len(section['trays']) > 1 and number(settings.get('gap_mm', 100)) < CROSSBAR_HEIGHT:
         raise ValueError(tr(u'Между ярусами нужно не менее 30 мм для траверсы.',
                             u'Allow at least 30 mm between tiers for a crossbar.'))
     inset = number(settings.get('rod_inset_mm', 25), positive=True)
@@ -262,7 +281,14 @@ def mounting_section(settings, section=None):
     result['rods'] = sorted(rods)
     result['crossbars'] = sorted(set(r['z']-r['height']/2 for r in section['trays']))
     result['profile_height'] = mounting['profile']
-    result['crossbar_height'] = 30.0
+    result['crossbar_length'] = right - left + 20
+    # A2/A5 sheet 4, detail A and sheet 5, section 2-2. The lowest
+    # crossbar is flush with the frame. Upper tiers have separate supports.
+    floor = section['cavity_z'] - section['cavity_height']/2
+    if mounting['profile'] and not settings.get('_legacy_osk_floor'):
+        result['crossbars'][0] = floor + mounting['profile']
+    result['floor_gap'] = (section['bottom_clear'] - mounting['profile']
+                           if mounting['profile'] else section['bottom_clear'] - result['crossbar_height'])
     result['source_sheet'] = mounting['sheet']
     result['rod_inset'] = inset
     return result

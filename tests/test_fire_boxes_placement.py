@@ -288,7 +288,7 @@ def test_enclosure_commands_request_only_missing_parameter(action, config_mode, 
     scope = dict(EXEC_PARAMS=NS(config_mode=config_mode),
                  cfg=NS(load=lambda: saved, STORE=NS(update=update)),
                  _choose_inside_flag=choose_flag, fire_boxes_ui=NS(show=show), pick=pick_elements,
-                 mark_targets=lambda doc, settings, progress: calls.append('scan'),
+                 mark_targets=lambda doc, settings, progress, **kwargs: calls.append('scan'),
                  forms=NS(alert=lambda *args: None, ProgressBar=lambda **kw: nullcontext()), tr=lambda ru, en: en,
                  script=NS(get_logger=lambda: NS(exception=lambda: None)))
     exec(compile(tree, str(source), 'exec'), scope)
@@ -457,7 +457,7 @@ def test_mark_targets_whole_model(monkeypatch):
     source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
-                 and node.name == 'mark_targets' or isinstance(node, ast.Assign)
+                 and node.name in ('mark_targets', 'nearby_enclosures') or isinstance(node, ast.Assign)
                  and getattr(node.targets[0], 'id', '') == '_BOX_LABELS']
 
     def tray(key, checked):
@@ -495,21 +495,88 @@ def test_mark_targets_whole_model(monkeypatch):
             ElementMulticategoryFilter=list, BoundingBoxIntersectsFilter=tuple,
             Outline=lambda a, b: (a, b), BuiltInCategory='cat')
     scope = dict(DB=db, CURVE_CATS=('duct', 'tray'), FITTING_CATS=('bend', 'elbow'),
-                 List={'cat': list}, eid=int, type_label=str, read_data=lambda el: None,
+                 List={'cat': type('Categories', (list,), {'Add': list.append})}, eid=int, type_label=str, read_data=lambda el: None,
                  in_categories=lambda el, cats: True, resolve_route=lambda curves: ({}, {}),
                  geometry_solids=lambda e: [e.Id], tr=lambda ru, en: en)
     monkeypatch.setitem(sys.modules, 'lowlife.cable_tray', NS(find_trays_and_fittings=lambda doc: trays))
     monkeypatch.setitem(sys.modules, 'lowlife.ss1_easy_settings', NS(is_yes_no_param=lambda p: True))
     monkeypatch.setitem(sys.modules, 'lowlife.opening_tasks_neighbors',
-                        NS(overlaps_volume=lambda s, v: s in (1, 4) and v == 5))
+                        NS(overlaps_volume=lambda s, v, retry_scaled=False: retry_scaled and s in (1, 4) and v == 5))
     exec(compile(tree, str(source), 'exec'), scope)
     doc = NS(GetElement=lambda tid: tid)
     settings = {'inside_flag_param': 'Flag'}
     changes = scope['mark_targets'](doc, settings)
     assert [(el.Id, value) for el, value in changes] == [(1, True), (2, False), (3, False)]
+    # A missing flag must not block listing. Only cable trays are shown,
+    # even if a fitting intersects the same enclosure.
+    scope['in_categories'] = lambda el, cats: el.Id != 4
+    inside = scope['mark_targets'](doc, {}, list_trays=True)
+    assert [el.Id for el, value in inside] == [1]
+    scope['in_categories'] = lambda el, cats: True
+    assert [el.Id for el, value in scope['mark_targets'](doc, {}, list_trays=True)] == [1, 4]
     scope['geometry_solids'] = lambda e: []
     with pytest.raises(ValueError, match='Missing enclosure geometry'):
         scope['mark_targets'](doc, settings)
     trays.pop(4)
     with pytest.raises(ValueError, match='No enclosures'):
         scope['mark_targets'](doc, settings)
+
+
+def test_enclosed_tray_list_passes_sorted_snapshot_to_window(monkeypatch):
+    import sys
+    source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name == 'select_enclosed_trays']
+    shown = []
+    monkeypatch.setitem(sys.modules, 'lowlife.fire_box_tray_window',
+                        NS(show=lambda doc, rows: shown.append((doc, rows))))
+    scope = dict(eid=int, type_name=lambda el: 'Tray', tr=lambda ru, en: en)
+    exec(compile(tree, str(source), 'exec'), scope)
+    hits = [(NS(Id=i, UniqueId='uid%d' % i), True) for i in [20, 2, 10]]
+    scope['select_enclosed_trays'](NS(Document='source'), hits)
+    assert shown == [('source', [(2, 'Tray', 'uid2'), (10, 'Tray', 'uid10'), (20, 'Tray', 'uid20')])]
+
+
+def test_enclosed_tray_selection_updates_without_closing():
+    source = Path(__file__).parents[1] / 'lib/lowlife/fire_box_tray_window.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    node = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                and n.name == '_select')
+    scope = {}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), 'exec'), scope)
+    events = []
+    window = NS(closed=False, filtering=False, selection_uids=[],
+                selection_event=NS(Raise=lambda: events.append(window.selection_uids)))
+    grid = NS(SelectedItems=[{'Uid': 'a'}])
+    for uid in ('a', 'b'):
+        grid.SelectedItems = [{'Uid': uid}]
+        scope['_select'](window, grid, None)
+    grid.SelectedItems.append({'Uid': 'c'})
+    scope['_select'](window, grid, None)
+    window.filtering = True
+    scope['_select'](window, grid, None)
+    window.filtering = False
+    window.closed = True
+    scope['_select'](window, grid, None)
+    assert events == [['a'], ['b'], ['b', 'c']]
+
+
+def test_okk_worksharing_filter_preserves_flags_and_reports_blocked_ids():
+    folder = Path(__file__).parents[1] / 'lib/lowlife'
+    scope = dict(eid=int, tr=lambda ru, en: en, unicode=str,
+                 WorksharingUtils=NS(GetCheckoutStatus=lambda doc, i: 'busy' if i == 2 else None,
+                                     GetModelUpdatesStatus=lambda doc, i: {3: 'deleted', 4: 'updated'}.get(i)),
+                 CheckoutStatus=NS(OwnedByOtherUser='busy'),
+                 ModelUpdatesStatus=NS(DeletedInCentral='deleted', UpdatedInCentral='updated'))
+    for filename, name in [('params.py', 'worksharing_conflict'), ('fire_boxes.py', 'editable_marks')]:
+        tree = ast.parse((folder / filename).read_text(encoding='utf-8'))
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+        exec(compile(ast.Module(body=[node], type_ignores=[]), filename, 'exec'), scope)
+    changes = [(NS(Id=i), i != 5) for i in range(1, 6)]
+    editable = scope['editable_marks']
+    assert editable(NS(IsWorkshared=False), changes) == (changes, {})
+    allowed, skipped = editable(NS(IsWorkshared=True), changes)
+    assert allowed == [changes[0], changes[4]]
+    assert skipped == {'owned': [2], 'deleted': [3], 'updated': [4]}
+    assert editable(NS(IsWorkshared=True), changes[1:4]) == ([], skipped)

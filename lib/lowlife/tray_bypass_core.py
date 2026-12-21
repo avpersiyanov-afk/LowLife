@@ -104,7 +104,26 @@ def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
                 clearance, tolerance=1.0e-6, tray_half_height=None,
                 group_gap=None, vertical_side=None, horizontal_side=None,
                 angle_deg=None):
-    """Return a polyline that detours around all crossing intervals."""
+    """Return one route, honouring explicitly requested directions."""
+    routes = _plan_routes(start, end, perpendicular, crossings, tray_half_width,
+                          clearance, tolerance, tray_half_height, group_gap,
+                          vertical_side, horizontal_side, angle_deg, False)
+    return next(routes)
+
+
+def automatic_routes(start, end, perpendicular, crossings, tray_half_width,
+                     clearance, tray_half_height, tolerance=1.0e-6):
+    """Prefer 45 degrees, then steeper bends for tight spaces or gentler ramps."""
+    for angle in (45, 60, 30, 15):
+        for route in _plan_routes(start, end, perpendicular, crossings, tray_half_width,
+                                  clearance, tolerance, tray_half_height, None,
+                                  None, None, angle, True):
+            yield angle, route
+
+
+def _plan_routes(start, end, perpendicular, crossings, tray_half_width,
+                 clearance, tolerance, tray_half_height, group_gap,
+                 vertical_side, horizontal_side, angle_deg, automatic):
     axis = _sub(end, start)
     length = _length(axis)
     if length <= tolerance:
@@ -118,10 +137,12 @@ def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
         group_gap = max(clearance * 2.0, tray_half_width * 2.0 + clearance)
     groups = _merged_crossings(crossings, length, clearance, tolerance, group_gap)
     if not groups:
-        return [tuple(start), tuple(end)]
+        if not automatic:
+            yield [tuple(start), tuple(end)]
+        return
 
-    points = [tuple(start)]
-    previous_exit = 0.0
+    # Total offset, last station, polyline. Limit expensive Revit trials.
+    paths = [(0.0, 0.0, [tuple(start)])]
     for group in groups:
         if group["mode"] == "vertical":
             if (group["vertical_min"] is None or
@@ -136,35 +157,44 @@ def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
                            exit_z - group["vertical_min"])
             negative += tray_half_height + clearance
             detour_vector = (0.0, 0.0, 1.0)
-            if vertical_side in (-1, 1):
-                offset = positive if vertical_side > 0 else -negative
-            else:
-                offset = positive if positive <= negative else -negative
+            requested = vertical_side
         else:
             positive = group["perp_max"] + tray_half_width + clearance
             negative = -group["perp_min"] + tray_half_width + clearance
             detour_vector = side
-            if horizontal_side in (-1, 1):
-                offset = positive if horizontal_side > 0 else -negative
-            else:
-                offset = positive if positive <= negative else -negative
+            requested = horizontal_side
 
-        padding = run = 0.0
+        if automatic:
+            offsets = (positive, -negative)
+        elif requested in (-1, 1):
+            offsets = (positive if requested > 0 else -negative,)
+        else:
+            offsets = (positive if positive <= negative else -negative,)
+
+        padding = 0.0
         if angle_deg is not None:
             padding = tray_half_height if group["mode"] == "vertical" else tray_half_width
-            run = offset_run(offset, angle_deg)
         first = group["start"] - padding
         last = group["end"] + padding
-        if angle_deg is not None and (first - run <= previous_exit + tolerance or
-                                      last + run >= length - tolerance):
-            raise ValueError(tr(u"\u0414\u043b\u044f \u043e\u0442\u0432\u043e\u0434\u043e\u0432 \u043d\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u043c\u0435\u0441\u0442\u0430 \u043c\u0435\u0436\u0434\u0443 \u043f\u0440\u0435\u043f\u044f\u0442\u0441\u0442\u0432\u0438\u044f\u043c\u0438 \u0438\u043b\u0438 \u0443 \u043a\u043e\u043d\u0446\u0430 \u043b\u043e\u0442\u043a\u0430. \u0418\u0437\u043c\u0435\u043d\u0438\u0442\u0435 \u0443\u0433\u043e\u043b \u0438\u043b\u0438 \u0441\u0442\u043e\u0440\u043e\u043d\u0443 \u043e\u0431\u0445\u043e\u0434\u0430.",
-                                u"Insufficient room for bends between obstacles or near a tray end. Change the angle or bypass side."))
-        previous_exit = last + run
-        shift = _mul(detour_vector, offset)
-        points.extend((_add(start, _mul(direction, first - run)),
-                       _add(_add(start, _mul(direction, first)), shift),
-                       _add(_add(start, _mul(direction, last)), shift),
-                       _add(start, _mul(direction, previous_exit))))
-    points.append(tuple(end))
-    return _clean_points(points, tolerance)
+        candidates = []
+        for offset in offsets:
+            run = offset_run(offset, angle_deg) if angle_deg is not None else 0.0
+            shift = _mul(detour_vector, offset)
+            for cost, previous_exit, points in paths:
+                if angle_deg is not None and (first - run <= previous_exit + tolerance or
+                                              last + run >= length - tolerance):
+                    continue
+                section = [_add(start, _mul(direction, first - run)),
+                           _add(_add(start, _mul(direction, first)), shift),
+                           _add(_add(start, _mul(direction, last)), shift),
+                           _add(start, _mul(direction, last + run))]
+                candidates.append((cost + abs(offset), last + run, points + section))
+        if not candidates:
+            if automatic:
+                return
+            raise ValueError(tr(u"Для отводов не хватает места между препятствиями или у конца лотка.",
+                                u"Insufficient room for bends between obstacles or near a tray end."))
+        paths = sorted(candidates, key=lambda row: row[0])[:4]
+    for _, _, points in paths:
+        yield _clean_points(points + [tuple(end)], tolerance)
 

@@ -16,7 +16,8 @@ from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEven
 from System.Windows import Thickness, TextWrapping, VerticalAlignment, Visibility
 from System.Windows.Controls import DockPanel, StackPanel, Button, Expander, TextBlock, Image
 from System.Windows.Input import Key, Keyboard, ModifierKeys
-from pyrevit import forms
+from lowlife.dialogs import Forms
+forms = Forms()
 
 _NS = 'LowLife.Commands.N' + uuid.uuid4().hex
 
@@ -75,6 +76,8 @@ class Pane(IDockablePaneProvider):
         dock.setup_page(data, self.page)
 
     def select_theme(self, theme):
+        if self.theme == theme:
+            return
         self.theme = theme
         if self.only_theme.IsChecked:
             self.render()
@@ -190,13 +193,14 @@ def switch(uiapp, enabled, remember=True, theme=None):
     try:
         if enabled:
             pane = install(uiapp)
-            pane.show(uiapp, refresh=True)
+        elif DockablePane.PaneExists(dock.pane_id(Commands)):
+            uiapp.GetDockablePane(dock.pane_id(Commands)).Hide()
         if pane is not None:
             pane.active = enabled
         if not themes.restore_theme(uiapp, theme or themes.load_selected()):
             raise RuntimeError(tr(u'Не найдена тема LowLife.', u'LowLife theme not found.'))
-        if not enabled and DockablePane.PaneExists(dock.pane_id(Commands)):
-            uiapp.GetDockablePane(dock.pane_id(Commands)).Hide()
+        if enabled:
+            pane.show(uiapp, refresh=True)
         if remember and not themes.save_window(enabled):
             raise RuntimeError(tr(u'Не удалось сохранить режим отображения.', u'Could not save display mode.'))
     except Exception as exc:

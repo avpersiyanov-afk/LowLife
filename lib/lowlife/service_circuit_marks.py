@@ -18,7 +18,14 @@ def mark_text(result):
         p = result["parts"]
         return tr(u"{} | {} м\rЛоток {} · труба {} · открыто {} · короб {} · прочее {}",
                   u"{} | {} m\rTray {} · pipe {} · exposed {} · trunking {} · other {}").format(
-                      u"{}{}".format(c.number or c.circuit_id, tr(u" (проверить шахту)", u" (check shaft)")
+                      u"{}{}".format(c.number or c.circuit_id,
+                                     tr(u" (общий подвод, оценка)", u" (shared drop, estimate)")
+                                     if result.get("shared_drop") else
+                                     tr(u" (стык, оценка)", u" (estimated junction)")
+                                     if result.get("junction") else
+                                     tr(u" (проверить переход)", u" (check transition)")
+                                     if result.get("transition") else
+                                     tr(u" (проверить шахту)", u" (check shaft)")
                                      if result.get("clearance") else u""),
                       *[u"{:.2f}".format(n*FT_TO_M) for n in
                         (p.total, p.tray, p.pipe, p.pipe_open, p.box, p.unknown)])

@@ -20,6 +20,18 @@ def _write(root, rel, text):
         f.write(text)
 
 
+def test_main_status_git_refs():
+    header = u"001e# service=git-upload-pack\n0000"
+    other = u"f" * 40
+    refs = header + u"003f" + other + u" refs/heads/main-2\n"
+    main = u"003d" + SHA + u" refs/heads/main\n"
+    assert u"актуальна" in about.main_status(("main", SHA), refs + main + u"0000")
+    assert u"отличается от main @ 1b96ac0" in about.main_status(
+        ("main", other), header + main + u"0000")
+    for data in (refs + u"0000", main, header + main[:-2], header + main.replace(SHA, other + "0")):
+        assert u"Не удалось" in about.main_status(("main", SHA), data)
+
+
 def test_main_status():
     response = {"object": {"type": "commit", "sha": SHA}}
     assert u"актуальна" in about.main_status((None, SHA), response)
@@ -119,3 +131,16 @@ def test_revit_support_summary():
     text = about.revit_support_summary()
     assert u"2024 — основная рабочая версия" in text
     assert u"2025–2026 — поддерживается" in text
+
+
+def test_about_fits_content_without_a_fixed_scroll_region():
+    from xml.etree import ElementTree
+    path = os.path.join(about.extension_root(), 'LowLife.tab', '_Themes.panel',
+                        'Actions.stack', 'About.pushbutton', 'about.xaml')
+    root = ElementTree.parse(path).getroot()
+    assert root.get('SizeToContent') == 'Height'
+    assert not any(node.tag.endswith('}ScrollViewer') or node.get('MaxHeight')
+                   for node in root.iter())
+    names = {node.get('{http://schemas.microsoft.com/winfx/2006/xaml}Name')
+             for node in root.iter()}
+    assert {'main_tb', 'update_status', 'check_btn', 'usage_cb', 'close_btn'} <= names

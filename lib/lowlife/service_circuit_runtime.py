@@ -4,6 +4,27 @@ from lowlife.service_circuit_graph import build_graph
 from lowlife.service_circuit_adapters import CircuitRecord, element_point, collect_element_points
 
 
+SYSTEM_NETWORKS = {"SCS": "data", "SKUD": "security", "SPS": "fire", "SOUE": "call",
+                   u"СПА": "fire", u"АУГПТ": "fire"}
+
+
+def route_family(family, system, families, siblings):
+    """Match configured families first. Only the discipline token may vary."""
+    for name in sorted(families, key=len, reverse=True):
+        if name in family:
+            prefix, sep, token = name.rpartition("_")
+            if prefix and sep and token:
+                pos = family.index(name) + len(prefix) + 1
+                siblings.add((family[:pos], family[pos + len(token):]))
+            return families[name]
+    key = SYSTEM_NETWORKS.get(system, {u"СОТС": "security", u"РФ": "data"}.get(system))
+    if key:
+        for head, tail in siblings:
+            token = family[len(head):len(family)-len(tail)]
+            if family.startswith(head) and family.endswith(tail) and token and "_" not in token:
+                return next((v for v in families.values() if v[0] == key), None)
+
+
 def collect_route_curves(doc, shafts=None, options=None):
     from Autodesk.Revit.DB import FilteredElementCollector, BuiltInCategory, LocationCurve
     from lowlife.fire_boxes import connectors, coords
@@ -19,7 +40,9 @@ def collect_route_curves(doc, shafts=None, options=None):
             families[name] = (key, {config[settings.type_key(key, role)]: role
                                     for role, _, _ in settings.ROLES})
     curves = []
-    # Only configured route-line symbols supply geometry. They are never loads.
+    # Register configured patterns before resolving related route families.
+    siblings = set()
+    candidates = []
     lines = FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_GenericModel)
     for el in lines.WhereElementIsNotElementType():
         symbol = getattr(el, "Symbol", None)
@@ -35,27 +58,29 @@ def collect_route_curves(doc, shafts=None, options=None):
             continue
         if not isinstance(el.Location, LocationCurve):
             continue
-        for name, (key, types) in families.items():
-            if name in family:
-                title = safe_element_name(symbol) or u""
-                role = types.get(title)
-                if not role:
-                    # Prefixed/suffixed type variants. Longest wins for exposed pipe.
-                    matches = [label for label in types if label and label in title]
-                    if matches:
-                        role = types[max(matches, key=len)]
-                if role:
-                    curve = el.Location.Curve
-                    _, start, end = get_curve_data(el, None)
-                    if start is None or end is None:
-                        continue
-                    a, b = curve.GetEndPoint(0), curve.GetEndPoint(1)
-                    curves.append({"id": id_value(el.Id), "p0": coords(start),
-                                   "p1": coords(end), "length": curve.Length,
-                                   "workset": infer_system("", get_workset_name(el)) or id_value(el.WorksetId),
-                                   "host_z": a.Z if abs(a.Z-b.Z) < 1e-6 else None,
-                                   "install": role, "network": key})
-                break
+        candidates.append((el, family, route_family(family, None, families, siblings)))
+    for el, family, match in candidates:
+        system = infer_system("", get_workset_name(el))
+        match = match or route_family(family, system, families, siblings)
+        if not match:
+            continue
+        key, types = match
+        title = safe_element_name(el.Symbol) or u""
+        matches = [label for label in types if label and label in title]
+        if not matches:
+            continue
+        role = types[max(matches, key=len)]
+        curve = el.Location.Curve
+        _, start, end = get_curve_data(el, None)
+        if start is None or end is None:
+            continue
+        a, b = curve.GetEndPoint(0), curve.GetEndPoint(1)
+        curves.append({"id": id_value(el.Id), "p0": coords(start),
+                       "p1": coords(end), "length": curve.Length,
+                       "workset": system or id_value(el.WorksetId),
+                       "workset_id": id_value(el.WorksetId),
+                       "host_z": a.Z if abs(a.Z-b.Z) < 1e-6 else None,
+                       "install": role, "network": key})
     for category, install in ((BuiltInCategory.OST_CableTray, "tray"),
                               (BuiltInCategory.OST_Conduit, "pipe")):
         for el in FilteredElementCollector(doc).OfCategory(category).WhereElementIsNotElementType():
@@ -91,7 +116,12 @@ def collect_electrical_circuits(doc, points=None):
     equipment = int(BuiltInCategory.OST_ElectricalEquipment)
     systems = FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_ElectricalCircuit)
     for circuit in systems.WhereElementIsNotElementType():
-        elements = [e for e in circuit.Elements if not e.Category or id_value(e.Category.Id) != generic]
+        elements, route_ids = [], []
+        for element in circuit.Elements:
+            if element.Category and id_value(element.Category.Id) == generic:
+                route_ids.append(id_value(element.Id))
+            else:
+                elements.append(element)
         source = circuit.BaseEquipment
         if source is not None and source.Category and id_value(source.Category.Id) == generic:
             source = None
@@ -108,25 +138,66 @@ def collect_electrical_circuits(doc, points=None):
         record = CircuitRecord(str(circuit.SystemType), id_value(circuit.Id), source_id,
                                [id_value(e.Id) for e in devices])
         record.workset = get_workset_name(circuit)
+        record.route_ids = route_ids
         record.number = circuit.CircuitNumber or ""
         records.append(record)
     return records
 
 
-def build_document_graph(doc, tolerance=0.01, options=None):
-    from collections import defaultdict
-    networks = defaultdict(list)
-    from lowlife.service_circuit_risers import shaft_edges, offset_edges
+def verified_drop_ports(doc, circuit, points):
+    """Confirm a unique load port and an unambiguous panel origin on one level."""
+    from Autodesk.Revit.DB import ElementId
+    from lowlife.fire_boxes import connectors, coords
+    from lowlife.service_circuit_graph import _distance
+    if circuit.route_ids or len(circuit.device_ids) != 1 or circuit.source_id is None:
+        return False
+    panel = doc.GetElement(ElementId(circuit.circuit_id)).BaseEquipment
+    load = doc.GetElement(ElementId(circuit.device_ids[0]))
+    if (panel is None or load is None or id_value(panel.Id) != circuit.source_id
+            or panel.LevelId != load.LevelId or id_value(panel.LevelId) < 0):
+        return False
+    source = points[circuit.source_id]
+    target = points[circuit.device_ids[0]]
+    try:
+        origins = [coords(con.Origin) for con in connectors(panel)]
+        ports = [coords(con.Origin) for con in connectors(load)
+                 if any(id_value(ref.Owner.Id) == circuit.circuit_id for ref in con.AllRefs)]
+        return (bool(origins) and all(_distance(source, p) < 1e-5 for p in origins)
+                and len(ports) == 1 and _distance(target, ports[0]) < 1e-5)
+    except Exception:
+        # A family with an inaccessible connector cannot confirm this branch.
+        return False
+
+
+def build_document_graph(doc, tolerance=0.01, options=None, circuits=(), points=None,
+                         curves=None, shafts=None):
     from lowlife.service_circuit_settings import SETTINGS
+    from collections import defaultdict
+    from lowlife.service_circuit_risers import shaft_edges, offset_edges
     from lowlife.scs_circuits import FT_TO_M
     options = options or SETTINGS.get_settings_silent()
-    shafts = []
-    for curve in collect_route_curves(doc, shafts, options):
+    if shafts is None:
+        shafts = []
+    if curves is None:
+        curves = collect_route_curves(doc, shafts, options)
+    networks = defaultdict(list)
+    by_id = {}
+    for curve in curves:
         networks[curve.get("network")].append(curve)
+        if curve.get("network"):
+            by_id[curve["id"]] = curve
+    sources = defaultdict(set)
+    for circuit in circuits:
+        assigned = set(by_id[i]["network"] for i in circuit.route_ids if i in by_id)
+        if len(assigned) == 1 and options.get("system") == "auto":
+            circuit.network = next(iter(assigned))
+            point = points.get(circuit.source_id) if points else None
+            if point is not None:
+                sources[circuit.network].add(tuple(point))
     used = set()
-    for curves in networks.values():
+    for network, curves in networks.items():
         links = shaft_edges(curves, shafts, options["shaft_margin"] / FT_TO_M,
-                            options.get("shaft_clearance", 0.0) / FT_TO_M)
+                            options.get("shaft_clearance", 0.0) / FT_TO_M, sources[network])
         used.update(link["id"] for link in links)
         curves.extend(offset_edges(curves))
         curves.extend(links)
@@ -134,4 +205,5 @@ def build_document_graph(doc, tolerance=0.01, options=None):
     graph.shafts = shafts
     graph.used_shafts = used
     graph.networks = {key: build_graph(curves, tolerance, intersections=True) for key, curves in networks.items()}
+    graph.route_lines = by_id
     return graph

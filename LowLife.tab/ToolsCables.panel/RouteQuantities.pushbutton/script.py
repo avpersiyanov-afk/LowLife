@@ -3,7 +3,9 @@
 __title__ = u"Подсчёт\nпрокладки"
 __doc__ = u"Подсчёт длин труб и лотков по комплекту, с запасом и без. Shift+клик — имена параметров. Модель не меняет."
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script, EXEC_PARAMS
+forms = Forms()
 from Autodesk.Revit.DB import FilteredElementCollector
 from Autodesk.Revit.DB.Electrical import ElectricalSystem
 from lowlife import route_quantities, route_quantities_settings, select_list

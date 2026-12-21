@@ -44,7 +44,9 @@ clr.AddReference('RevitAPIUI')
 from Autodesk.Revit.DB import (
     ElementId, FilteredElementCollector, ViewFamilyType, ViewFamily, ViewDrafting
 )
-from pyrevit import revit, forms, script as pyrevit_script, EXEC_PARAMS
+from lowlife.dialogs import Forms
+from pyrevit import revit, script as pyrevit_script, EXEC_PARAMS
+forms = Forms()
 
 try:
     from collections import OrderedDict
@@ -102,7 +104,8 @@ if config_mode:
 # НАСТРОЙКИ
 # ------------------------------------------------------------
 
-settings = get_settings_silent()
+from lowlife.engineering_revit import parameter_settings
+settings = parameter_settings(doc, 'SCS', get_settings_silent())
 
 scs_settings.require(settings, [
     "workset_filter_key",
@@ -158,7 +161,10 @@ if ANNOTATION_SYMBOL is None:
 # семейство и реальные типы устройств/панелей этой категории). Элемент,
 # чей тип не сопоставлен ни одной категории, на схему не попадёт (см.
 # unmatched_report ниже) — та же логика, что у структурной схемы СОТ.
-CATEGORY_SYMBOLS = get_schematic_category_symbols(doc, settings)
+from lowlife.engineering_revit import scheme
+CATEGORY_SYMBOLS, CATEGORY_DEVICE_TYPE_IDS = scheme(
+    doc, 'SCS', get_schematic_category_symbols(doc, settings),
+    get_schematic_category_device_type_ids(settings), settings.get('designation_param'))
 
 if not CATEGORY_SYMBOLS:
     forms.alert(
@@ -169,7 +175,7 @@ if not CATEGORY_SYMBOLS:
         exitscript=True
     )
 
-CATEGORY_DEVICE_TYPE_IDS = get_schematic_category_device_type_ids(settings)
+# Both category indexes are resolved together above.
 
 if not CATEGORY_DEVICE_TYPE_IDS:
     forms.alert(

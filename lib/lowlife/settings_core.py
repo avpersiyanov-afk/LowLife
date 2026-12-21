@@ -87,7 +87,8 @@ SETTINGS_FOLDER_NAME = "pyRevit"
 def _alert(message, **kwargs):
     """forms.alert, если pyrevit доступен; вне Revit — молча ничего."""
     try:
-        from pyrevit import forms
+        from lowlife.dialogs import Forms
+        forms = Forms()
     except Exception:
         return None
     return forms.alert(message, **kwargs)
@@ -633,13 +634,14 @@ class TextSettings(object):
 
         from System.Windows import (
             Window, WindowStartupLocation, Thickness,
-            FontWeights
+            FontWeights, SizeToContent
         )
         from System.Windows.Controls import (
             StackPanel, TextBox, Button, ComboBox
         )
 
-        from pyrevit import forms
+        from lowlife.dialogs import Forms
+        forms = Forms()
 
         from lowlife import param_autocomplete, settings_transfer
 
@@ -649,7 +651,11 @@ class TextSettings(object):
         win = Window()
         win.Title = tr(u"Настройки: {}").format(tr(self.button_name))
         win.Width = self.width
-        win.Height = max(self.height, 560)
+        # Keep searchable forms stable while filtering. Short forms fit their fields.
+        if len(self.fields) < ui_theme.SETTINGS_SEARCH_MIN_FIELDS:
+            win.SizeToContent = SizeToContent.Height
+        else:
+            win.Height = max(self.height, 560)
         win.WindowStartupLocation = WindowStartupLocation.CenterScreen
 
         boxes = {}    # TextBox controls used by autocomplete and form parsing

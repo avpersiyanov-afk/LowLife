@@ -3,7 +3,9 @@ __title__ = u'Фильтр\nнаборов и связей'
 __doc__ = u'Закрепляемая панель видимости рабочих наборов и связанных моделей на виде. Shift+клик — маски имён.'
 __persistentengine__ = True
 
-from pyrevit import HOST_APP, EXEC_PARAMS, forms
+from lowlife.dialogs import Forms
+from pyrevit import HOST_APP, EXEC_PARAMS
+forms = Forms()
 from lowlife import model_filter_panel
 from lowlife.i18n import tr
 
