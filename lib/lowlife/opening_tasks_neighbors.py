@@ -29,13 +29,14 @@ def envelope_solid(g):
     return GeometryCreationUtilities.CreateExtrusionGeometry(List[CurveLoop]([loop]),XYZ.BasisZ,h)
 
 
-def overlaps_volume(first, second, minimum_volume=0.0, retry_scaled=False):
-    """Test positive overlap in cubic feet, optionally retrying a failed Boolean once."""
+def overlaps_volume(first, second, minimum_volume=0.0, retry_scaled=False,
+                    allow_contact=None, strict=False):
+    """Test positive overlap in cubic feet. Inspect contact only in original coordinates."""
     try:
         intersection = BooleanOperationsUtils.ExecuteBooleanOperation(
             first, second, BooleanOperationsType.Intersect)
     except InvalidOperationException:
-        if not retry_scaled:
+        if not retry_scaled or allow_contact is not None:
             raise
         # Revit can fail on almost coincident edges. Apply the same similarity
         # to both copies near the origin, preserving contact and relative pose.
@@ -46,12 +47,15 @@ def overlaps_volume(first, second, minimum_volume=0.0, retry_scaled=False):
         try:
             for solid in (first, second):
                 copies.append(SolidUtils.CreateTransformed(solid, transform))
-            return overlaps_volume(copies[0], copies[1], minimum_volume * factor ** 3)
+            return overlaps_volume(copies[0], copies[1], minimum_volume * factor ** 3, strict=strict)
         finally:
             for solid in copies:
                 solid.Dispose()
     try:
-        return intersection.Volume > minimum_volume
+        volume = intersection.Volume
+        if strict and not (0 <= volume < float("inf")):
+            raise ValueError(tr(u"Некорректный объём пересечения.", u"Invalid intersection volume."))
+        return volume > minimum_volume and not (allow_contact and allow_contact(intersection))
     finally:
         intersection.Dispose()
 

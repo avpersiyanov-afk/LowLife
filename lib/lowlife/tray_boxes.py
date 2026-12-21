@@ -161,18 +161,32 @@ def _host_categories(settings,include_roofs=False):
     return cats
 
 
-def _solids(element, options):
+def _solids(element, options, strict=False):
+    """Read cut instance geometry. In strict mode reject partial solid coverage."""
+    if strict:
+        from Autodesk.Revit.DB import Mesh
     result = []
 
     def walk(geometry):
         if geometry is None:
+            if strict:
+                raise ValueError(tr(u"Нет геометрии элемента #{}",
+                                    u"No geometry for element #{}").format(element.Id))
             return
         for obj in geometry:
             if isinstance(obj, Solid):
-                if obj.Volume > 1e-9:
+                volume = obj.Volume
+                if strict and (not (0 <= volume < float("inf")) or
+                               (volume == 0 and obj.Faces.Size)):
+                    raise ValueError(tr(u"Некорректное тело элемента #{}",
+                                        u"Invalid solid for element #{}").format(element.Id))
+                if volume > (0 if strict else 1e-9):
                     result.append(obj)
             elif isinstance(obj, GeometryInstance):
                 walk(obj.GetInstanceGeometry())
+            elif strict and isinstance(obj, Mesh) and obj.NumTriangles:
+                raise ValueError(tr(u"Невозможно проверить сетку элемента #{}",
+                                    u"Cannot check mesh for element #{}").format(element.Id))
 
     walk(element.get_Geometry(options))
     return result

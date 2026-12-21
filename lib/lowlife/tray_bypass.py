@@ -12,7 +12,10 @@ import re
 from Autodesk.Revit import DB
 from Autodesk.Revit.DB.Electrical import CableTray, CableTrayType
 from Autodesk.Revit.UI.Selection import ObjectType
-from Autodesk.Revit.Exceptions import OperationCanceledException, RegenerationFailedException
+from Autodesk.Revit.Exceptions import (
+    CorruptModelException, InternalException, ModificationForbiddenException,
+    ModificationOutsideTransactionException, OperationCanceledException, RegenerationFailedException,
+)
 from System.Collections.Generic import List
 from lowlife.dialogs import Forms
 from pyrevit import script
@@ -22,9 +25,11 @@ from lowlife import fire_boxes, slab_marks, tray_boxes
 from lowlife import opening_tasks_mep, tray_boxes_core
 from lowlife import tray_bypass_core as core
 from lowlife.i18n import tr
+from lowlife.opening_tasks_core import guid
 
 FT_TO_MM = 304.8
 CLEARANCE_MM = 50.0
+_CONTACT_MM = 1.0
 _EXCLUDED_LINK_TOKENS = (u"\u0410\u0420", u"\u041a\u0420", u"AR", u"KR")
 _COMMUNICATION_CATEGORIES = (
     "OST_DuctCurves", "OST_DuctFitting", "OST_DuctAccessory", "OST_FlexDuctCurves",
@@ -32,6 +37,19 @@ _COMMUNICATION_CATEGORIES = (
     "OST_CableTray", "OST_CableTrayFitting", "OST_Conduit", "OST_ConduitFitting",
     "OST_MechanicalEquipment", "OST_PlumbingFixtures", "OST_ElectricalEquipment",
     "OST_Walls", "OST_Columns", "OST_StructuralColumns", "OST_StructuralFraming",
+)
+_VALIDATION_CATEGORIES = _COMMUNICATION_CATEGORIES + (
+    "OST_Floors", "OST_Roofs", "OST_Ceilings", "OST_StructuralFoundation", "OST_StructuralStiffener",
+    "OST_Stairs", "OST_StairsRuns", "OST_StairsLandings", "OST_Ramps",
+    "OST_CurtainWallPanels", "OST_CurtainWallMullions", "OST_Doors", "OST_Windows",
+    "OST_DuctInsulations", "OST_DuctLinings", "OST_PipeInsulations",
+    "OST_DuctTerminal", "OST_Sprinklers", "OST_SpecialityEquipment",
+    "OST_FabricationDuctwork", "OST_FabricationPipework", "OST_FabricationContainment",
+    "OST_FabricationHangers", "OST_PlumbingEquipment", "OST_MechanicalControlDevices",
+    "OST_MedicalEquipment", "OST_FoodServiceEquipment",
+    "OST_ElectricalFixtures", "OST_LightingFixtures", "OST_LightingDevices",
+    "OST_FireAlarmDevices", "OST_SecurityDevices", "OST_CommunicationDevices",
+    "OST_DataDevices", "OST_NurseCallDevices", "OST_TelephoneDevices",
 )
 
 
@@ -58,11 +76,29 @@ def linked_sources(doc):
     return result
 
 
-def _communication_filter():
-    categories = [getattr(DB.BuiltInCategory, name, None)
-                  for name in _COMMUNICATION_CATEGORIES]
-    categories = [category for category in categories if category is not None]
-    return DB.ElementMulticategoryFilter(List[DB.BuiltInCategory](categories))
+def _validation_sources(doc):
+    """Snapshot all placements once, before attempting any transaction."""
+    result = []
+    for key, (source, transform) in sorted(slab_marks.model_sources(doc, strict=True).items()):
+        link = None if key == -1 else doc.GetElement(DB.ElementId(key))
+        if key != -1 and link is None:
+            raise ValueError(tr(u"Недоступен экземпляр связи #{}",
+                                u"Link instance #{} is unavailable").format(key))
+        result.append((link, source, transform.Inverse))
+    return result
+
+
+def _communication_filter(final=False):
+    categories = List[DB.BuiltInCategory]()
+    for name in (_VALIDATION_CATEGORIES if final else _COMMUNICATION_CATEGORIES):
+        category = getattr(DB.BuiltInCategory, name, None)
+        if category is None:
+            if final:
+                raise ValueError(tr(u"Категория недоступна · {}",
+                                    u"Category unavailable · {}").format(name))
+            continue
+        categories.Add(category)
+    return DB.ElementMulticategoryFilter(categories)
 
 
 def _candidates(source_doc, transform, bbox):
@@ -196,27 +232,82 @@ def _create_segments(doc, tray, points):
     return result
 
 
-def _replace_route(doc, tray, points):
+def _connected_ends(port):
+    return [ref for ref in port.AllRefs if ref.Owner.Id != port.Owner.Id
+            and ref.ConnectorType == DB.ConnectorType.End and port.IsConnectedTo(ref)]
+
+
+def _inside_port(hit, port, tolerance):
+    """Bound the entire intersection in port coordinates, including rotated bends."""
+    if port.Shape != DB.ConnectorProfileType.Rectangular:
+        return False
+    width, height = fire_boxes.connector_dimensions(port)
+    local = DB.SolidUtils.CreateTransformed(hit, port.CoordinateSystem.Inverse)
+    try:
+        return all(abs(p.Z) <= tolerance and abs(p.X) <= width / 2.0 + tolerance
+                   and abs(p.Y) <= height / 2.0 + tolerance
+                   for p in tray_boxes._box_points(local.GetBoundingBox()))
+    finally:
+        local.Dispose()
+
+
+def _local_contact(element, other, hit):
+    tolerance = tray_boxes.ft(_CONTACT_MM)
+    for port in fire_boxes.connectors(element):
+        if not port.IsConnected:
+            continue
+        for ref in _connected_ends(port):
+            if (ref.Owner.Id == other.Id and ref.Owner.Document.Equals(other.Document)
+                    and ref.IsConnected and ref.IsConnectedTo(port)
+                    and port.Origin.DistanceTo(ref.Origin) <= tolerance
+                    and _inside_port(hit, port, tolerance) and _inside_port(hit, ref, tolerance)):
+                return True
+    return False
+
+
+def _check_route(elements, sources):
+    from lowlife.documentation_registry import _clashes
+    cache, notes = {}, set()
+    categories = _communication_filter(final=True)
+    options = DB.Options()
+    try:
+        options.DetailLevel = DB.ViewDetailLevel.Fine
+        for element in elements:
+            clashes = _clashes(element, sources, cache, notes, category_filter=categories,
+                               strict_options=options, allow_contact=_local_contact)
+            try:
+                clash = next(clashes, None)
+            finally:
+                clashes.close()
+            if clash is not None:
+                raise ValueError(tr(u"Обход пересекает {}.",
+                                    u"Bypass intersects {}.").format(clash))
+            if notes:
+                raise ValueError(next(iter(notes)))
+    finally:
+        options.Dispose()
+        categories.Dispose()
+
+
+def _replace_route(doc, tray, points, sources):
     """Keep the original start and reconnect the far end in one transaction."""
     end = DB.XYZ(*points[-1])
     port = fire_boxes.nearest_connector(tray, end)
     start_port = fire_boxes.nearest_connector(tray, DB.XYZ(*points[0]))
-    start_refs, refs = [
-        [ref for ref in connector.AllRefs if ref.Owner.Id != tray.Id
-         and ref.ConnectorType == DB.ConnectorType.End and connector.IsConnectedTo(ref)]
-        for connector in (start_port, port)]
+    start_refs, refs = [_connected_ends(connector) for connector in (start_port, port)]
     for ref in refs:
         port.DisconnectFrom(ref)
     tray.Location.Curve = DB.Line.CreateBound(DB.XYZ(*points[0]), DB.XYZ(*points[1]))
     created = [tray] + _create_segments(doc, tray, points[1:])
-    fittings = []
+    fittings = {}
     for first, second, point in zip(created, created[1:], points[1:-1]):
         fitting = fire_boxes.join(doc, [first, second], DB.XYZ(*point))
         doc.Regenerate()
-        connected = fire_boxes.connected_curves(fitting) if fitting is not None else {}
+        members = fire_boxes.fitting_members(fitting) if fitting is not None else {}
+        connected = fire_boxes.connected_curves(fitting, members)
         if not all(_id_int(el.Id) in connected for el in (first, second)):
             raise ValueError(tr(u"\u041d\u0435 \u0432\u0441\u0435 \u043e\u0442\u0432\u043e\u0434\u044b \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0435\u043d\u044b.", u"Some bends are disconnected."))
-        fittings.append(fitting)
+        fittings.update(members)
     last = fire_boxes.nearest_connector(created[-1], end)
     for ref in refs:
         last.ConnectTo(ref)
@@ -226,30 +317,25 @@ def _replace_route(doc, tray, points):
             any(not last.IsConnectedTo(ref) for ref in refs)):
         raise ValueError(tr(u"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u043a\u043e\u043d\u0435\u0446 \u043b\u043e\u0442\u043a\u0430.", u"Could not reconnect the tray end."))
 
-    from lowlife.documentation_registry import _clashes
-    links = [(doc.GetElement(DB.ElementId(key)), source, transform.Inverse)
-             for key, source, transform in linked_sources(doc)]
-    cache, notes = {}, set()
-    categories = _communication_filter()
-    for element in created + fittings:
-        clash = next(_clashes(element, links, cache, notes, category_filter=categories), None)
-        if clash:
-            raise ValueError(tr(u"Обход пересекает {}.",
-                                u"Bypass intersects {}.").format(clash))
-        if notes:
-            raise ValueError(next(iter(notes)))
+    _check_route(created + list(fittings.values()), sources)
     return created
 
 
 class _RejectFailedRoute(DB.IFailuresPreprocessor):
     """Reject invalid fittings at commit without asking Revit to repair them."""
+    __namespace__ = "LowLife.TrayBypass.Failures_" + guid().replace("-", "")
+    corrupted = False
+
     def PreprocessFailures(self, accessor):
-        if accessor.GetSeverity() == DB.FailureSeverity.Error:
+        severity = accessor.GetSeverity()
+        if severity == DB.FailureSeverity.DocumentCorruption:
+            self.corrupted = True
+        if self.corrupted or severity == DB.FailureSeverity.Error:
             return DB.FailureProcessingResult.ProceedWithRollBack
         return DB.FailureProcessingResult.Continue
 
 
-def _build_first_valid(doc, tray_id, routes):
+def _build_first_valid(doc, tray_id, routes, sources):
     last_error = None
     for angle, route in routes:
         tx = DB.Transaction(doc, tr(u"Обход коммуникации лотком",
@@ -259,21 +345,26 @@ def _build_first_valid(doc, tray_id, routes):
                 raise RuntimeError(tr(u"Не удалось начать транзакцию.", u"Cannot start transaction."))
             options = tx.GetFailureHandlingOptions()
             options.SetClearAfterRollback(True)
-            options.SetFailuresPreprocessor(_RejectFailedRoute())
+            handler = _RejectFailedRoute()
+            options.SetFailuresPreprocessor(handler)
             tx.SetFailureHandlingOptions(options)
             try:
-                created = _replace_route(doc, doc.GetElement(tray_id), route)
+                created = _replace_route(doc, doc.GetElement(tray_id), route, sources)
                 status = tx.Commit()
-            except (OperationCanceledException, RegenerationFailedException):
+            except (OperationCanceledException, RegenerationFailedException, CorruptModelException,
+                    InternalException, ModificationForbiddenException, ModificationOutsideTransactionException):
                 raise
             except Exception as exc:
                 last_error = unicode(exc)
                 if tx.GetStatus() == DB.TransactionStatus.Started:
                     tx.RollBack()
             else:
-                if status == DB.TransactionStatus.Committed:
+                if status == DB.TransactionStatus.Committed and not handler.corrupted:
                     return created
                 last_error = tr(u"Revit отклонил отводы.", u"Revit rejected the bends.")
+            if handler.corrupted:
+                raise RuntimeError(tr(u"Revit сообщил о повреждении документа.",
+                                      u"Revit reported document corruption."))
             if tx.GetStatus() != DB.TransactionStatus.RolledBack:
                 raise RuntimeError(tr(u"Revit не завершил транзакцию.",
                                       u"Revit has not finished the transaction."))
@@ -302,6 +393,7 @@ def run_tray_bypass(doc, uidoc):
                        u"Select a horizontal cable tray."))
         return
     crossings = find_linked_crossings(doc, tray)
+    sources = _validation_sources(doc)
     if not crossings:
         forms.alert(tr(u"\u0412 \u0441\u0432\u044f\u0437\u0430\u043d\u043d\u044b\u0445 \u043c\u043e\u0434\u0435\u043b\u044f\u0445 \u0438\u043d\u0436\u0435\u043d\u0435\u0440\u043d\u044b\u0435 \u043a\u043e\u043c\u043c\u0443\u043d\u0438\u043a\u0430\u0446\u0438\u0438 \u043d\u0435 \u043f\u0435\u0440\u0435\u0441\u0435\u043a\u0430\u044e\u0442 \u043b\u043e\u0442\u043e\u043a.",
                        u"No linked engineering communication crosses the tray."),
@@ -313,8 +405,11 @@ def run_tray_bypass(doc, uidoc):
         fire_boxes.coords(_side_vector(tray)), crossings, tray.Width / 2.0,
         CLEARANCE_MM / FT_TO_MM, tray.Height / 2.0,
         tolerance=doc.Application.ShortCurveTolerance)
-    created = _build_first_valid(doc, tray.Id, routes)
-    uidoc.Selection.SetElementIds(List[DB.ElementId]([element.Id for element in created]))
+    created = _build_first_valid(doc, tray.Id, routes, sources)
+    ids = List[DB.ElementId]()
+    for element in created:
+        ids.Add(element.Id)
+    uidoc.Selection.SetElementIds(ids)
 
 
 def run(doc, uidoc):
