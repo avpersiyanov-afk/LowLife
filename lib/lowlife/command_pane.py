@@ -186,6 +186,12 @@ def install(uiapp):
     return dock.install(uiapp, Commands, Pane)
 
 
+def waiting_for_host():
+    """Revit can register the provider before creating its dockable window."""
+    pid = dock.pane_id(Commands)
+    return DockablePane.PaneIsRegistered(pid) and not DockablePane.PaneExists(pid)
+
+
 def switch(uiapp, enabled, remember=True, theme=None):
     """Keep the ribbon usable if registration, showing or persistence fails."""
     pane = themes.active_window()
