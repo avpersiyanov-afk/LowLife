@@ -675,30 +675,48 @@ def restore_on_idle(app):
     достроена) включить запомненную тему. Тема читается сразу — до того,
     как комбобокс при построении ленты успеет что-то сохранить. app —
     UIApplication или UIControlledApplication (у обоих есть Idling).
+    На стартовом экране окно может быть только зарегистрировано. До его
+    создания оставляем доступной ленту с выбранной темой.
     """
     saved = load_selected()
     release = guard_window_reload()
-    state = {"done": False}
+    state = {"done": False, "waiting": False}
 
     def on_idle(sender, args):
         if state["done"]:
             return
         state["done"] = True
-        if release:
-            release()
         try:
-            app.Idling -= on_idle
-        except Exception:
-            pass
-        try:
-            enabled = window_enabled()
-            if enabled or active_window() is not None:
-                from lowlife import command_pane
-                command_pane.switch(sender, enabled, remember=False, theme=saved)
-            else:
+            waiting = state["waiting"]
+            if not waiting and release:
+                release()
+            # Avoid reading settings on every idle while the start screen is open.
+            enabled = waiting or window_enabled()
+            if not enabled and active_window() is None:
                 restore_theme(sender, saved)
+                return
+
+            from lowlife import command_pane
+            if enabled and command_pane.waiting_for_host():
+                if not waiting:
+                    restore_theme(sender, saved)
+                    state["waiting"] = True
+                state["done"] = False
+                return
+            if waiting:
+                # Respect changes made since startup, including another reload.
+                if not window_enabled() or active_window() is not None:
+                    return
+            command_pane.switch(sender, enabled, remember=False,
+                                theme=load_selected() if waiting else saved)
         except Exception:
             pass
+        finally:
+            if state["done"]:
+                try:
+                    app.Idling -= on_idle
+                except Exception:
+                    pass
 
     try:
         app.Idling += on_idle

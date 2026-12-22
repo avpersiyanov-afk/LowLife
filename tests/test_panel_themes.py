@@ -55,17 +55,67 @@ def appdata(tmpdir, monkeypatch):
     return tmpdir
 
 
+class Event(list):
+    def __iadd__(self, handler):
+        self.append(handler)
+        return self
+
+    def __isub__(self, handler):
+        self.remove(handler)
+        return self
+
+
+@pytest.fixture
+def startup(appdata, monkeypatch):
+    import lowlife
+
+    app = types.SimpleNamespace(Idling=Event(), ready=False)
+    calls = []
+    commands = types.SimpleNamespace(
+        waiting_for_host=lambda: not app.ready,
+        switch=lambda sender, enabled, remember, theme: calls.append(
+            ('window', enabled, remember, theme)))
+    monkeypatch.setattr(lowlife, 'command_pane', commands, raising=False)
+    monkeypatch.setattr(panel_themes, 'restore_theme',
+                        lambda sender, name: calls.append(('ribbon', name)))
+    panel_themes.save_selected('SCS')
+    return app, calls
+
+
+@pytest.mark.parametrize('enabled', [True, False])
+def test_ready_window_or_ribbon_restored_on_first_idle(startup, enabled):
+    app, calls = startup
+    app.ready = enabled
+    panel_themes.save_window(enabled)
+    panel_themes.restore_on_idle(app)
+    app.Idling[0](app, None)
+    assert not app.Idling
+    assert calls == ([('window', True, False, 'SCS')] if enabled else [('ribbon', 'SCS')])
+
+
+@pytest.mark.parametrize('keep_window', [True, False])
+def test_window_waits_for_revit_pane_without_blocking_ribbon(startup, keep_window):
+    app, calls = startup
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    idle = app.Idling[0]
+    idle(app, None)
+    idle(app, None)
+    assert calls == [('ribbon', 'SCS')]
+    assert app.Idling == [idle]
+
+    # Changes made on the ribbon while waiting take precedence over startup.
+    panel_themes.save_selected('ACS')
+    panel_themes.save_window(keep_window)
+    app.ready = True
+    idle(app, None)
+    idle(app, None)  # Some pyRevit engines can still invoke the old delegate.
+    assert not app.Idling
+    assert calls[1:] == ([('window', True, False, 'ACS')] if keep_window else [])
+
+
 def test_window_reload_keeps_only_controls_until_release(monkeypatch):
     from lowlife import ribbon_focus
-
-    class Event(list):
-        def __iadd__(self, handler):
-            self.append(handler)
-            return self
-
-        def __isub__(self, handler):
-            self.remove(handler)
-            return self
 
     def strip(name):
         return types.SimpleNamespace(Source=types.SimpleNamespace(Id=name, Title=name),
