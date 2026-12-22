@@ -74,7 +74,7 @@ replaced: ExportAddressesToExcel and DeleteViewCircuits were missing from
 THEMES, which pinned SCS.panel and Tools.panel visible under every theme).
 """
 
-from lowlife.ribbon_focus import TAB_NAME
+from lowlife.ribbon_focus import TAB_NAME, _cancel_pending
 
 # «Моя панель»: на вкладке остаются только свои панели пользователя («Мои панели», lowlife.favorites)
 # и панель LowLife с этим списком; прячутся и панели вне THEMES (см. _other_panels).
@@ -615,8 +615,28 @@ def command_groups(entries, custom, theme=None, query=u""):
     return groups
 
 
+_RESTORE_KEY = "LowLife.CommandPane.restore.v1"
+_LOCAL_RESTORE = {}
+
+
+def _restore_storage():
+    """Share only the pending restore across pyRevit startup and button engines."""
+    try:
+        from System import AppDomain
+    except ImportError:
+        return _LOCAL_RESTORE.get, _LOCAL_RESTORE.__setitem__
+    domain = AppDomain.CurrentDomain
+    return domain.GetData, domain.SetData
+
+
 def save_window(enabled):
-    return _store().update({"window": bool(enabled)})
+    saved = _store().update({"window": bool(enabled)})
+    if saved and not enabled:
+        get_data, _ = _restore_storage()
+        cancel = get_data(_RESTORE_KEY)
+        if cancel is not None:
+            cancel(True)  # Keep the first idle for ribbon restoration.
+    return saved
 
 
 def _theme_combobox(uiapp):
@@ -676,52 +696,74 @@ def restore_on_idle(app):
     как комбобокс при построении ленты успеет что-то сохранить. app —
     UIApplication или UIControlledApplication (у обоих есть Idling).
     На стартовом экране окно может быть только зарегистрировано. До его
-    создания оставляем доступной ленту с выбранной темой.
+    создания оставляем доступной ленту с выбранной темой. Успешный
+    переход на ленту отменяет ожидание, а Reload заменяет подписку.
     """
+    get_data, set_data = _restore_storage()
+    previous = get_data(_RESTORE_KEY)
+    if previous is not None:
+        previous()
+
     saved = load_selected()
-    release = guard_window_reload()
-    state = {"done": False, "waiting": False}
+    state = {"uiapp": app, "cancelled": False, "busy": False,
+             "waiting": False, "release": guard_window_reload()}
+
+    def cancel(waiting_only=False):
+        if state["cancelled"] or (waiting_only and not state["waiting"]):
+            return
+        _cancel_pending(state)
+        if get_data(_RESTORE_KEY) is cancel:
+            set_data(_RESTORE_KEY, None)
+        release = state.pop("release", None)
+        if release:
+            release()
 
     def on_idle(sender, args):
-        if state["done"]:
+        if state["cancelled"] or state["busy"]:
             return
-        state["done"] = True
+        state["busy"] = True
+        keep_waiting = False
         try:
-            waiting = state["waiting"]
-            if not waiting and release:
+            release = state.pop("release", None)
+            if release:
                 release()
-            # Avoid reading settings on every idle while the start screen is open.
-            enabled = waiting or window_enabled()
-            if not enabled and active_window() is None:
-                restore_theme(sender, saved)
-                return
-
-            from lowlife import command_pane
-            if enabled and command_pane.waiting_for_host():
-                if not waiting:
-                    restore_theme(sender, saved)
-                    state["waiting"] = True
-                state["done"] = False
-                return
-            if waiting:
-                # Respect changes made since startup, including another reload.
-                if not window_enabled() or active_window() is not None:
+            if state["waiting"]:
+                # save_window(False) cancels across engines without polling JSON.
+                if active_window() is not None:
                     return
-            command_pane.switch(sender, enabled, remember=False,
-                                theme=load_selected() if waiting else saved)
+                from lowlife import command_pane
+                if command_pane.waiting_for_host():
+                    keep_waiting = True
+                    return
+                # Recheck persisted preferences even if another process wrote them.
+                if not window_enabled():
+                    return
+                enabled, theme = True, load_selected()
+            else:
+                enabled, theme = window_enabled(), saved
+                if not enabled and active_window() is None:
+                    restore_theme(sender, theme)
+                    return
+                from lowlife import command_pane
+                if enabled and command_pane.waiting_for_host():
+                    state["waiting"] = True
+                    restore_theme(sender, theme)
+                    keep_waiting = True
+                    return
+            if not state["cancelled"]:
+                command_pane.switch(sender, enabled, remember=False, theme=theme)
         except Exception:
             pass
         finally:
-            if state["done"]:
-                try:
-                    app.Idling -= on_idle
-                except Exception:
-                    pass
+            if not keep_waiting:
+                cancel()
+            state["busy"] = False
 
+    state["idle"] = on_idle
     try:
+        set_data(_RESTORE_KEY, cancel)
         app.Idling += on_idle
     except Exception:
-        if release:
-            release()
+        cancel()
         raise
 
