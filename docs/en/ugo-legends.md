@@ -15,8 +15,18 @@ one label across all lists.
 
 Existing project IDs take priority. For a new model, the tool checks
 family and type names, allowing differences in case, spaces and underscores.
-It then tries matching family endings with the same type or a unique
-descriptive type name. Review **Similar name** rows. Select one missing,
+Unique exact matches are automatic. Before the editor opens, review each
+suggestion based on similar family names or a shared descriptive type name.
+Compare both types, the label, systems, lists and any defaults to be replaced.
+
+- **Confirm** transfers the source data to the suggested type.
+- **Replace…** lets you select another unused point type. OK confirms the
+  replacement. Cancel returns to the same suggestion.
+- **Reject** keeps the source unavailable and leaves the target unchanged.
+  Its own systems can still include it in a list.
+
+Closing the review discards all choices. Use the editor to save them.
+Select one missing,
 ambiguous or non-point-based row and use **Replace unavailable type** to transfer its label
 and memberships to an unused point-based detail type.
 

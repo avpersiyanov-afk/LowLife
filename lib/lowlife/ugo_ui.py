@@ -31,6 +31,68 @@ from lowlife import text_search, ugo_core as core, ugo_revit as api
 PROFILE = JsonStore('LowLifeUGO_settings.json', share=False)
 
 
+def _pick_unused(rows, source_name):
+    free = core.free_targets(rows)
+    if not free:
+        forms.alert(tr(u'Нет свободных типов.', u'No unused types.'))
+        return None
+    options = {r['name']: uid for uid, r in free.items()}
+    if len(options) != len(free):
+        # A displayed family/type name need not identify a single symbol.
+        options = {u'{} [{}]'.format(r['name'], uid): uid for uid, r in free.items()}
+    name = select_list.show_dropdown(
+        sorted(options), title=tr(u'Заменить на свободный тип', u'Replace with an unused type'),
+        prompt=tr(u'Исходный тип — {}. Найти замену', u'Source — {}. Find replacement').format(source_name))
+    return options.get(name)
+
+
+def _review_matches(rows):
+    """Review the entire catalog before applying list and search filters."""
+    pending = [r for r in rows if 'proposal' in r]
+    if not pending:
+        return True
+    by_uid = {r['uid']: r for r in rows}
+    confirm = tr(u'Подтвердить', u'Confirm')
+    replace = tr(u'Заменить…', u'Replace…')
+    reject = tr(u'Отклонить и оставить исходный тип недоступным',
+                u'Reject and keep the source unavailable')
+    cancel = tr(u'Отменить открытие списков', u'Cancel opening lists')
+    for index, source in enumerate(pending, 1):
+        proposal = source['proposal']
+        target = by_uid[proposal['uid']]
+        reason = (tr(u'Похожие имена семейств', u'Similar family names')
+                  if proposal['reason'] == 'family' else
+                  tr(u'Совпадает развёрнутое имя типа', u'Same descriptive type name'))
+        title = tr(u'Проверка УГО — {} из {}', u'UGO review — {} of {}').format(index, len(pending))
+        message = tr(u'Исходный тип\n{}\n\nПредложенный тип\n{}',
+                     u'Source type\n{}\n\nSuggested type\n{}').format(source['name'], target['name'])
+        details = tr(u'{}\n\nПеренести подпись «{}»\nСистемы — {}\nСписки — {}',
+                     u'{}\n\nTransfer label “{}”\nSystems — {}\nLists — {}').format(
+                         reason, source['label'], source['systems'] or u'—', source['groups'] or u'—')
+        if target['label'] != target['name'] or target['systems'] or target['groups']:
+            details += tr(u'\n\nПри подтверждении заменятся данные предложенного типа'
+                          u'\nПодпись «{}»\nСистемы — {}\nСписки — {}',
+                          u'\n\nConfirming will replace the suggested type’s data'
+                          u'\nLabel “{}”\nSystems — {}\nLists — {}').format(
+                              target['label'], target['systems'] or u'—', target['groups'] or u'—')
+        while True:
+            choice = forms.alert(message, title=title, sub_msg=details,
+                                 options=[confirm, replace, reject, cancel])
+            if choice == replace:
+                uid = _pick_unused(rows, source['name'])
+                if uid is None:
+                    continue
+                core.resolve_proposal(rows, source, 'replace', uid)
+            elif choice == confirm:
+                core.resolve_proposal(rows, source, 'confirm')
+            elif choice == reject:
+                core.resolve_proposal(rows, source, 'reject')
+            else:
+                return False
+            break
+    return True
+
+
 class Row(object):
     def __init__(self, data):
         self.uid = data['uid']
@@ -39,6 +101,7 @@ class Row(object):
         self.systems = data['systems']
         self.groups = data['groups']
         self.point = data['point']
+        self.matched = data.get('matched')
         self.available = data['available'] and self.point
         self.status = tr(u'Доступен', u'Available')
         if not data['available']:
@@ -46,9 +109,10 @@ class Row(object):
                            else tr(u'Нет в модели', u'Missing'))
         elif not self.point:
             self.status = tr(u'Не точечный', u'Not point-based')
-        elif data.get('matched'):
-            self.status = (tr(u'По имени', u'By name') if data['matched'] == self.name
-                           else tr(u'Похожее имя', u'Similar name'))
+        elif data.get('reviewed'):
+            self.status = tr(u'Подтверждено', u'Confirmed')
+        elif self.matched:
+            self.status = tr(u'По имени', u'By name')
 
     def data(self):
         return dict(uid=self.uid, name=self.name, label=self.label,
@@ -57,7 +121,11 @@ class Row(object):
 
 def show(doc, original):
     data = copy.deepcopy(original)
-    rows = [Row(r) for r in api.catalog(doc, data)]
+    catalog = api.catalog(doc, data)
+    if not _review_matches(catalog):
+        return None
+    core.require_reviewed(catalog)
+    rows = [Row(r) for r in catalog]
     window = Window()
     window.Title = tr(u'Списки УГО', u'UGO lists')
     window.Width, window.Height = 1150, 760
@@ -290,15 +358,13 @@ def show(doc, original):
             forms.alert(tr(u'Выберите одну строку с недоступным типом.', u'Select one unavailable type.'))
             return
         old = selected[0]
-        free = {r.name: r for r in rows if r.point and not r.groups and
-                not r.systems and r.label == r.name}
-        if not free:
-            forms.alert(tr(u'Нет свободных типов.', u'No unused types.'))
-            return
-        name = select_list.show_dropdown(sorted(free), title=tr(u'Заменить на свободный тип',
-                                                                u'Replace with an unused type'))
-        if name:
-            target = free[name]
+        options = [dict(r.data(), point=r.point, available=r.available, matched=r.matched)
+                   for r in rows]
+        uid = _pick_unused(options, old.name)
+        if uid is not None:
+            target = next(r for r in rows if r.uid == uid)
+            target.matched = old.name
+            target.status = tr(u'Подтверждено', u'Confirmed')
             target.groups, target.systems, target.label = old.groups, old.systems, old.label
             rows.remove(old)
             refresh()
