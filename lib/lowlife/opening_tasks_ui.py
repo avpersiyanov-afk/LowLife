@@ -35,7 +35,7 @@ def state_label(state):
         'moved':tr(u'Перемещено',u'Moved'), 'resized':tr(u'Изменены размеры',u'Resized'),
         'rotated':tr(u'Повёрнуто',u'Rotated'), 'rehosted':tr(u'Изменена конструкция',u'Host changed'),
         'level':tr(u'Уточнён уровень конструкции',u'Host level corrected'),
-        'sources':tr(u'Изменён состав труб',u'Pipe group changed'),
+        'sources':tr(u'Изменён состав коммуникаций',u'Route group changed'),
         'object_part':tr(u'Назначен номер корпуса',u'Building number assigned'),
         'reissued':tr(u'Повторная выдача после отзыва',u'Reissued after withdrawal'),
     }.get(state,state)
@@ -234,10 +234,20 @@ def report_coordination(out, result):
                          for inst, link, elements in result.conflicts],
                         columns=[tr(u'Бокс',u'Box'),tr(u'Модель',u'Model'),
                                  tr(u'ID соседних конструкций',u'Neighboring host IDs')])
+    if result.guidance:
+        out.print_table([[out.linkify(eid),position,note.replace(u'\r',u' · ')]
+                         for eid,position,note in result.guidance],
+                        columns=[tr(u'Бокс',u'Box'),tr(u'Позиция',u'Position'),
+                                 tr(u'Причина и рекомендация',u'Reason and guidance')])
     report_errors(result.warnings)
     text = tr(u'Планов — {}. Боксов с пересечениями — {}. Предупреждений — {}.',
               u'Plans — {}. Boxes with conflicts — {}. Warnings — {}.').format(
                   len(result.plans), len(set(i.UniqueId for i,link,els in result.conflicts)), len(result.warnings))
+    if result.guidance:
+        text += tr(u' Боксов с рекомендациями — {}.',u' Boxes with guidance — {}.').format(len(result.guidance))
+    if result.opening_conflicts:
+        text += tr(u' Не в створе проёма — {}.', u' Not aligned above openings — {}.').format(
+            result.opening_conflicts)
     if result.text_labels:
         text += tr(u' Подписей с текстовой выноской — {}.', u' Text labels with leaders — {}.').format(result.text_labels)
     out.print_md(text)

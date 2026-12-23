@@ -25,6 +25,12 @@ from lowlife.i18n import source_text, tr
 WALL = u"wall"
 FLOOR = u"floor"
 
+# Additional MEP solids shared by tray bypass validation and proposed box locations.
+MEP_LAYERS_AND_FABRICATION = (
+    "OST_DuctInsulations", "OST_DuctLinings", "OST_PipeInsulations",
+    "OST_FabricationDuctwork", "OST_FabricationPipework", "OST_FabricationContainment",
+)
+
 # Причины, по которым бокс не ставится (для отчёта).
 SKIP_SLOPED = u"лоток идёт наклонно"
 SKIP_ANGLE = u"лоток проходит слишком наискось"
@@ -245,6 +251,187 @@ def enlarge_opening(box, increase):
     return Box(box.kind, box.center, box.x_dir, width, depth, height, box.thickness)
 
 
+def _opening_limits(box, openings, distance, head_gap=0):
+    """Allowable offsets along wall X and up Z, measured from the untouched center."""
+    if box.kind != WALL:
+        return
+    x, z = _dot(box.center, box.x_dir), box.center[2]
+    w, h = box.width / 2.0, box.height / 2.0
+    for left, right, bottom, top, eid in openings:
+        gap = max(left - (x+w), x-w - right, 0.0)
+        if gap <= distance + 1e-8 and bottom < z+h:
+            rank = (gap, abs(z-h-top), abs(x-(left+right)/2.0), eid)
+            yield rank, left+w-x, right-w-x, top+head_gap+h-z
+
+
+def opening_alignment_warning(box, openings, distance, head_gap=0):
+    """Check the final box in wall X and world Z without changing placement."""
+    nearest, short = None, None
+    for rank, lo, hi, up in _opening_limits(box, openings, distance, head_gap):
+        if lo <= 1e-8 and hi >= -1e-8:
+            if up <= 1e-8:
+                return None
+            if up <= head_gap+1e-8 and (short is None or rank < short):
+                short = rank
+        if nearest is None or rank < nearest:
+            nearest = rank
+    if nearest is not None:
+        if short is not None:
+            return tr(u'Над проёмом (ID {}) зазор менее 200 мм.',
+                      u'Clearance above opening (ID {}) below 200 mm.').format(short[-1])
+        return tr(u'Не в створе проёма (ID {}).',
+                  u'Not aligned above the opening (ID {}).').format(nearest[-1])
+    return None
+
+
+def passage_axes(box):
+    x = box.x_dir
+    return x, (0,0,1) if box.kind == WALL else (-x[1],x[0],0)
+
+
+def end_clearance(wall, slab, corner):
+    """Slide 15 table in mm. Never extrapolate to unlisted thicknesses."""
+    if wall not in (200, 250, 300, 350):
+        return None
+    if corner:
+        return 2*wall
+    if slab in (200, 220, 250, 300):
+        return wall + slab/2.0
+    return None
+
+
+class KRRules(object):
+    """Local X/Z or X/Y constraints in mm, relative to the original center."""
+    def __init__(self, box):
+        self.wall = box.kind == WALL
+        self.w, self.h = [side/2.0 for side in opening_sides(box)]
+        self.ends = None
+        self.ribs, self.peers = [], []
+        self.exclusions = []
+        self.review = []
+        self.manual = False
+        self.soffits = []
+        self.slab_thickness = 0
+
+    def search_radius(self):
+        # Search beyond a 6h support zone, with room for the full opening.
+        return max(1000, 6*self.slab_thickness+2*(self.w+self.h))
+
+    def peer_gap(self, rect, a=0, b=0):
+        x,y,r,t = rect
+        return math.hypot(max(0,x-a-self.w,a-r-self.w),max(0,y-b-self.h,b-t-self.h))
+
+    def violations(self, a, b):
+        eps = 1e-6
+        left, right = a-self.w, a+self.w
+        bottom, top = b-self.h, b+self.h
+        issues = []
+        if self.ends and (left < self.ends[0]+400-eps or right > self.ends[1]-400+eps):
+            issues.append(tr(u'До торца стены менее 400 мм', u'Wall end clearance below 400 mm'))
+        if any(max(lo-right,left-hi) < 500-eps for lo,hi in self.ribs):
+            issues.append(tr(u'До поперечной опоры менее 500 мм', u'Transverse support clearance below 500 mm'))
+        for z,over in self.soffits:
+            if (z < top-eps or eps < z-top < 200-eps) and over(left,right):
+                issues.append(tr(u'Под плитой нужен зазор 0 или от 200 мм', u'Allow 0 or at least 200 mm below slab'))
+                break
+        for rect in self.peers:
+            if self.peer_gap(rect,a,b) < (200 if self.wall else 100)-eps:
+                issues.append(tr(u'Между отверстиями менее 200 мм',u'Wall opening gap below 200 mm')
+                              if self.wall else tr(u'Между отверстиями менее 100 мм',u'Slab opening gap below 100 mm'))
+                break
+        for x,y,r,t,reason in self.exclusions:
+            if min(right,r)-max(left,x)>eps and min(top,t)-max(bottom,y)>eps and reason not in issues:
+                issues.append(reason)
+        return issues
+
+    def seeds(self, xs, ys):
+        if self.ends:
+            lo,hi = self.ends
+            xs.update([math.ceil(lo+400+self.w),math.floor(hi-400-self.w)])
+        for lo,hi in self.ribs:
+            xs.update([math.floor(lo-500-self.w),math.ceil(hi+500+self.w)])
+        for z,over in self.soffits:
+            ys.update([round(z-self.h),math.floor(z-self.h-200+1e-7)])
+        for x,y,r,t in self.peers:
+            for d in ([200] if self.wall else [100,200]):
+                xs.update([math.floor(x-self.w-d),math.ceil(r+self.w+d)])
+                ys.update([math.floor(y-self.h-d),math.ceil(t+self.h+d)])
+        for x,y,r,t,_ in self.exclusions:
+            xs.update([math.floor(x-self.w),math.ceil(r+self.w)])
+            ys.update([math.floor(y-self.h),math.ceil(t+self.h)])
+
+    def midpoints(self):
+        if not self.ends:
+            return []
+        left, right = self.ends
+        result = []
+        for lo,hi in sorted(self.ribs)+[(right,right)]:
+            if lo > left:
+                result.append(round((left+lo)/2.0))
+            left = max(left,hi)
+        return result
+
+
+def suggest_move(box, openings, obstacles, accept, radius=1000, rules=None):
+    """Propose a whole-mm move in the passage plane. Only accept verified targets.
+
+    Obstacles are relative projected bounds. They seed candidates but do not
+    replace checking each proposed position against actual model solids.
+    """
+    from lowlife.detector_access_core import ring_offsets
+    limits = list(_opening_limits(box, openings, 1000, 200 if rules else 0))
+    u, v = passage_axes(box)
+    w, h = [n/2.0 for n in opening_sides(box)]
+    xs, ys = set([0]), set([0])
+    for left, bottom, right, top in obstacles:
+        xs.update([math.floor(left-w+1e-7), math.ceil(right+w-1e-7)])
+        ys.update([math.floor(bottom-h+1e-7), math.ceil(top+h-1e-7)])
+    preferred = set()
+    if rules:
+        if not rules.wall:
+            radius = rules.search_radius()
+        rules.seeds(xs,ys)
+        if limits:
+            for _,lo,hi,up in limits:
+                preferred.update([math.ceil(lo-1e-7),math.floor(hi+1e-7)])
+        elif not openings:
+            preferred.update(rules.midpoints())
+        xs.update(preferred)
+    candidates = set()
+    def add(a, b):
+        if a or b:
+            candidates.add((bool(preferred and a not in preferred), a*a+b*b, abs(b), a, b))
+    def consider(a, b):
+        if not limits:
+            add(a,b)
+        for _, lo, hi, up in limits:
+            lo,hi = math.ceil(lo-1e-7),math.floor(hi+1e-7)
+            if lo <= hi:
+                add(max(lo,min(hi,a)),max(math.ceil(up-1e-7),b))
+    bounded = (rules and not rules.wall) or (not rules and obstacles)
+    if bounded:
+        xs = [a for a in xs if abs(a) <= radius]
+        ys = [b for b in ys if abs(b) <= radius]
+    for a in xs:
+        for b in ys:
+            consider(a,b)
+    # A skew wall, a notch or a second obstruction can defeat the projected bounds.
+    for a,b in ring_offsets(max(100,radius/10.0), radius):
+        consider(round(a),round(b))
+    for d in range(100,int(radius)+1,100):
+        for a,b in ((d,0),(-d,0),(0,d),(0,-d)):
+            consider(a,b)
+    for secondary, length2, _, a, b in sorted(candidates):
+        if bounded and length2 > radius*radius:
+            continue
+        if rules and rules.violations(a,b):
+            continue
+        delta = tuple(a*i+b*j for i,j in zip(u,v))
+        if accept(delta):
+            return delta
+    return None
+
+
 def sized_type_name(base, width_mm, depth_mm, height_mm):
     u"""Имя типоразмера под размеры бокса — когда размеры в семействе —
     параметры типа: «<исходный тип> 350x250x150» (ширина×глубина×высота)."""
@@ -271,9 +458,11 @@ def name_has(name, words):
 def split_words(text):
     return [w.strip() for w in (text or u"").split(u",") if w.strip()]
 
-def is_architecture_or_structure_model(title):
+def is_architecture_or_structure_model(title, structural_only=False):
     """Match complete discipline tokens, shared by plan visibility and bypass routing."""
     tokens = set(re.findall(u"[A-Z\u0410-\u042f\u04010-9]+", (title or u"").upper()))
+    if structural_only:
+        return bool(tokens.intersection((source_text(u"КР"), u"KR")))
     return bool(tokens.intersection((u"\u0410\u0420", u"\u041a\u0420", u"AR", u"KR")))
 
 
@@ -321,6 +510,14 @@ class Positions(object):
         if old and old.rpartition(u'.')[0]+u'.' == prefix and self.owners.get(old) == uid:
             return old
         return prefix + u'{}'.format(self.maxima.get(prefix, 0) + 1)
+
+
+def accept_plan_tag(text, position, selected):
+    """Automatic labels must show the position. Explicit types define their own fields."""
+    value = (text or u'').strip()
+    if selected:
+        return bool(value.replace(u'?', u'').strip())
+    return value == position
 
 
 def plan_members(managed, touched):

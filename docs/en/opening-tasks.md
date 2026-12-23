@@ -60,15 +60,10 @@ Do not duplicate a model with its identifiers for another project.
 
 ## VIS
 
-Select all neighboring pipes in one run. VIS includes the outside diameter,
-insulation and EIR clearance on both sides. Overlapping rectangular footprints
-on the same host face are grouped transitively within one link and level.
-The axes must be compatible. Round pipes through slabs use common plan axes
-and include the drift through the slab, independent of connector rotation.
-Ducts remain independent. Apply ZNP once to the combined envelope. In auto mode,
+Select neighboring straight pipes, cable trays, ducts and conduits together. Overlapping footprints after insulation and EIR are grouped transitively within one host, link instance and level. Mixed groups and rotated slab footprints are supported. Apply ZNP once to the combined envelope. In auto mode,
 a 363 × 156 mm EIR envelope becomes a 463 × 256 mm opening.
 
-The report lists all source IDs. The 3D preview shows all member pipes.
+The report lists all source IDs. The 3D preview shows all member routes.
 Select the whole group to update it and retain the original task GUID.
 A partial selection or multiple existing tasks in one group require review.
 The command leaves these tasks intact. Withdraw issued tasks separately.
@@ -280,6 +275,10 @@ Boxes and native openings remain rectangular and aligned to the host. For manual
 Slanted wall cutting remains unsupported. Re-place and reissue changed drafts.
 
 
+## Opening alignment check
+
+VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edge gap on the same wall. The full box including EIR and ZNP must fit above the opening within its width. This check never moves the box. Misaligned boxes appear red on the plan. The report shows **Not aligned above the opening** and the opening ID. The note and green outline indicate the proposed move. KR link walls and slabs receive additional clearance checks. The report repeats the guidance. See [shared placement rules](tray-opening-boxes.md).
+
 ## Coordination plans on placement
 
 Each VIS plan shows all loaded architectural and structural link instances
@@ -289,9 +288,9 @@ beams, foundations and roofs. The task host link remains visible even with
 a custom name. No links are loaded automatically. The recipient still determines
 which tasks appear. Context links do not change clash checks or issue routing.
 
-VIS shares placement and pipe grouping with [Create intersection boxes](tray-opening-boxes.md). VIS retains drafts for subsequent issue. A coordination position is separate from task number and status. Repeating placement does not publish a revision.
+VIS shares placement and route grouping with [Create intersection boxes](tray-opening-boxes.md). VIS retains drafts for subsequent issue. A coordination position is separate from task number and status. Repeating placement does not publish a revision.
 
-VIS refreshes a floor plan for each affected level and recipient, showing structures and labeled boxes. A text leader is used when no tag displays the position. Red indicates overlap with a neighboring wall, slab or roof in the checked links. Blue means clear and orange means an incomplete check. The report lists plan links and neighboring element IDs. Status-based 3D views remain a separate command.
+VIS refreshes a floor plan for each affected level and recipient, showing structures and labeled boxes. In **Settings → Coordination plans → Box tag type**, select a loaded tag or keep **Automatic by position**. The selected type displays its own fields. If it is unavailable or empty, VIS adds a position text leader and a warning. VIS saves the choice independently and applies it on the next placement. Red indicates overlap with a neighboring wall, slab or roof in the checked links. Blue means clear and orange means an incomplete check. The report lists plan links and neighboring element IDs. Status-based 3D views remain a separate command.
 
 ## Group remarks
 

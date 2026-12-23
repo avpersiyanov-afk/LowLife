@@ -248,7 +248,7 @@ python -m pytest tests -v
   deleted-box history, geometry validation, same-host merge and revision-specific receipts.
 - `test_opening_tasks_mep.py` — connector envelopes, insulation and unsupported-route rejection
   with an API substitute; native Revit placement/openings are not exercised.
-- `test_coordination_boxes.py` — наклонные проходы, нумерация, состав планов и соседние конструкции.
+- `test_coordination_boxes.py` — наклонные проходы, проверка створа без смещения, направления переноса в плоскости конструкции, зазоры и зоны опор КР, отказ от неподтверждённого варианта, нумерация, выбор типа марки, состав планов и соседние конструкции. Проверка занятости предлагаемого места сетями в модели и связях, исключение собственных участков и изоляции — в `test_opening_neighbors.py`. Смешанные группы и сохранение EIR проверяются в `test_opening_placement_scope.py`.
 - `test_opening_tasks_coordinates.py` — host-local snapshot coordinates under link rotation,
   translation, bottom insertion and invalid tilted-link transforms.
 - `test_opening_tasks_settings.py` — blank project parameter defaults and scoped VIS/KR requirements.

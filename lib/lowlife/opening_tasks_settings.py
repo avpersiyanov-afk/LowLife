@@ -55,10 +55,10 @@ def make(role, doc=None):
                           u'Optional. Leave blank: data remains in JSON, the interface and Google journal. Fill only for a separate Revit schedule column.')
         if field.key in hints:
             field.hint=hints[field.key]
-    form=sc.TextSettings('LowLifeOpeningTasks' + role + '_settings.json',
+    form=trays.BoxSettings('LowLifeOpeningTasks' + role + '_settings.json',
                            N_(u'Задания ВИС') if role == 'VIS' else N_(u'Задания КР') if role=='KR' else N_(u'Задания АР'),
                            u'Задания на отверстия', u'заданий на отверстия', fields,
-                           width=780, height=700)
+                           width=780, height=700, doc=doc)
     if role=='VIS':
         def migrate(saved,values):
             # This optional family-specific field must be explicitly saved here.

@@ -3429,6 +3429,7 @@ ID категории приводится к Python `int` перед сериа
 - `tray_crossings` и `coalesce_crossings` объединяют участки оси внутри одной конструкции отдельно для каждого экземпляра связи. `placement_box` применяет `box_for`, запасы и проверку габарита по итоговому контуру. `in_scope` проверяет центр.
 - Только в ручном режиме `_clipped_passage` пересекает габарит прямой коммуникации с наклонной конструкцией. `tray_boxes_core.passage_box` строит охватывающий бокс. `_clip_prism` также используется для уточнения глубины и высоты по увеличенному контуру. Тесты в `tests/test_coordination_boxes.py`, `tests/test_roof_opening_geometry.py` и `tests/test_tray_boxes_core.py`.
 - `coordination_plans.refresh` проверяет соседние конструкции через `opening_tasks_neighbors.check_sources`, обновляет собственные планы по роли `coord_plan` и уровню. `PositionLabels` расширяет `TextAnnotation` для `equipment_tags.run`. При отсутствии подходящей марки остаётся выноска с текстом.
+- `tray_boxes_settings.BoxSettings` наполняет список `box_plan_tag` при открытии формы через `find_box_types` и `equipment_tags.tag_types_for_category`. Обе команды хранят подпись `tag_type_label` в своих настройках. Пустая строка включает автоматический подбор по позиции. `tray_boxes_core.accept_plan_tag` проверяет результат выбранной марки отдельно для каждого экземпляра.
 - `tray_boxes_core.Positions` резервирует позиции после фиксации бокса. `position_prefix` использует шаблон уровня. `plan_members` собирает уникальные боксы затронутых этажей. `placement_groups` использует `pipe_groups` и `merge_geometry` до ЗНП.
 - `run(doc, routes, symbol, settings, progress, workset, link=None, draft=None)` возвращает `Result` с созданными, обновлёнными, оставленными без изменений боксами и ошибками. `BoxPlacer.apply_geometry` проверяет параметры размеров экземпляра или типа. Ручной режим записывает через `opening_tasks_storage` привязку с ролью `coordination` и позицию, а в текстовый параметр экземпляра — позицию. `coordination_key` сопоставляет оригинал с участком, конструкцией и экземпляром связи. Роль `draft`, выдача и реестр остаются в ВИС.
 - `tray_boxes_settings.py` сохраняет параметры команды отдельно в `LowLifeTrayBoxes_settings.json`. Выбор модели `box_source_model` допускает `SOURCE_HOST`, `SOURCE_ALL` или имя файла загруженной связи.
@@ -3607,10 +3608,36 @@ FIREBOX — одно свободное пространство с `firebox_wid
 `opening_tasks_mep.py` — trays/ducts/pipes/conduits envelope adapter for `tray_boxes` geometry.
 `opening_tasks_storage.py` — JSON parameter writes and model DataStorage/Extensible Storage.
 `opening_tasks_revit.py` — draft placement, publication, native KR openings and VIS confirmations.
-`tray_boxes.placement_groups` groups pipe crossings per host, link and resolved level.
+`tray_boxes.placement_groups` groups all supported MEP crossings per host, link and resolved level.
+`_Source.wall_openings` caches rectangular Revit openings and door heads from
+`parking_marks.solid_faces` and generating door IDs in host coordinates transformed into the active model.
+`tray_boxes_core.opening_alignment_warning` checks the final width and bottom elevation
+within a 1,000 mm horizontal edge gap. It returns only a warning and never adjusts the box.
+Placement stores conflicts on each managed box for partial plan refreshes.
+`opening_tasks_neighbors.kr_review` builds `tray_boxes_core.KRRules` for walls and
+slabs of links identified by the KR title token. Calculations use millimetres
+along the opening axes relative to its center. The rules add clearance checks,
+preferred wall positions, projected support zones and review messages only.
+`suggest_move` combines these boundaries with `detector_access_core.ring_offsets`.
+`proposed_move` checks the original host and calls `check_sources` with a
+translated envelope in each source frame. `coordination_plans._guidance` uses
+the plan frame, `detector_access._arrow` and `envelope_loop` for the target,
+then passes the same text to the leader layout and coordination report.
+`MoveRoutes` checks proposed positions only, using `tray_boxes.sources` for the
+active document and every loaded link instance, independent of host selection.
+It combines `detector_access.OBSTACLE_CATEGORIES` with the layers and fabrication
+categories shared with tray bypass validation. `_other_routes` skips the original
+`source_ids` and their layers only in the active model. The link shortlist
+covers the box half-diagonal plus 1 m and is rebuilt outside that margin.
+`check_sources` checks the exact candidate using strict solids and link-local
+offsets. An unreadable solid disqualifies that candidate.
+Only plan-owned labels and detail curves are replaced on refresh.
+See [scope and limitations](../docs/en/tray-opening-boxes.md).
 `opening_tasks_core.pipe_groups` projects EIR rectangles to the host face and uses
 `parking_marks_core.group_boxes` for connected components. `merge_geometry` supplies
-the envelope before ZNP. `source_ids` reads legacy source_uid and grouped source_uids.
+the envelope before ZNP. Placement opts into `rotate_floors` to test both sets of
+rectangle axes before grouping and to project the group into its first member's frame.
+Explicit merging of issued tasks keeps the original orientation check. `source_ids` reads legacy source_uid and grouped source_uids.
 `opening_levels_core.level_pairs` parses per-model exact level overrides before mask matching.
 `opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and three role windows.
 `opening_tasks_core.model_id` uses the central GUID on Revit Server. For file-based

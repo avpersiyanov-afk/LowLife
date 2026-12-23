@@ -102,4 +102,4 @@ if result.touched:
 if not (result.entries or result.existing or result.failed):
     lines.append(tr(u"В выбранной области пересечений не найдено.", u"No crossings in the selected scope."))
 forms.alert(u"\n".join(lines) + tr(u"\n\nПодробности — в окне вывода."), title=TITLE,
-            warn_icon=bool(result.failed or result.existing or result.filter_errors or result.warnings or result.conflicts))
+            warn_icon=bool(result.failed or result.existing or result.filter_errors or result.warnings or result.conflicts or result.guidance))

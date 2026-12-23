@@ -194,3 +194,183 @@ def test_neighbor_hits_keep_known_conflicts_when_another_host_has_no_solid():
     assert ns['neighbor_hits']('box',[bad,wall],None,lambda el:[] if el==bad else [1],
                                errors.append)==[wall]
     assert len(errors)==1 and 'bad' in str(errors[0])
+
+
+def test_plan_tag_setting_is_separate_for_manual_and_vis(tmp_path, monkeypatch):
+    from lowlife import opening_tasks_settings, tray_boxes_settings as cfg
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+    manual=cfg._make_settings([])
+    vis=opening_tasks_settings.make('VIS')
+    for form in (manual, vis):
+        assert form.get_settings_silent()['box_plan_tag']==''
+    manual.save_values(dict(box_plan_tag='Family: Type A'))
+    vis.save_values(dict(box_plan_tag='Family: Type B'))
+    assert cfg._make_settings([]).get_settings_silent()['box_plan_tag']=='Family: Type A'
+    assert opening_tasks_settings.make('VIS').get_settings_silent()['box_plan_tag']=='Family: Type B'
+    for role in ('AR','KR'):
+        assert 'box_plan_tag' not in opening_tasks_settings.make(role).get_settings_silent()
+
+
+def test_plan_tag_dropdown_deduplicates_and_preserves_unloaded_selection(monkeypatch):
+    import lowlife
+    from lowlife import tray_boxes_settings as cfg, settings_core
+    a,b=NS(Id=1),NS(Id=2)
+    selected='Missing: A'
+    calls=[]
+    def types(doc,category):
+        calls.append(category.Id)
+        return ['Shared: X','Family: '+str(category.Id)]
+    monkeypatch.setattr(lowlife,'tray_boxes', NS(find_box_types=lambda doc,values:[
+        ('t',NS(Category=cat)) for cat in [a,a,b]], _id_int=int), raising=False)
+    monkeypatch.setattr(lowlife,'equipment_tags',NS(tag_types_for_category=types,
+                                                  tag_type_label=lambda t:t), raising=False)
+    monkeypatch.setattr(settings_core.TextSettings,'show_settings_form',
+        lambda self,values,allow_transfer:next(f for f in self.fields if f.key=='box_plan_tag'))
+    form=cfg._make_settings([],doc=object())
+    assert not calls
+    field=form.show_settings_form(dict(box_plan_tag=selected))
+    assert sorted(calls)==[1,2]
+    assert [v for v,label in field.choices]==['','Family: 1','Family: 2','Shared: X',selected]
+    for value,label in field.choices:
+        assert field.parse(field.display(value))==(value,None)
+    assert field.display(selected)!=field.display('')
+
+
+def test_plan_tag_auto_requires_position_explicit_accepts_other_valid_text():
+    assert core.accept_plan_tag('  СС-2.С.1 ', 'СС-2.С.1', '')
+    assert not core.accept_plan_tag('Type A', 'СС-2.С.1', '')
+    assert core.accept_plan_tag('Type A', 'СС-2.С.1', 'Family: Type A')
+    for blank in (None, '', '  ', ' ? ', '?\r\n?'):
+        assert not core.accept_plan_tag(blank, 'СС-2.С.1', 'Family: Type A')
+
+
+def test_opening_check_on_rotated_wall_is_read_only():
+    box=core.Box(core.WALL,(42,90,2090),(0,1,0),200,300,200,300)
+    # Check lateral and vertical misses independently and together.
+    for left,top in [(0,1990),(-10,2000),(0,2000)]:
+        warning=core.opening_alignment_warning(box,[(left,900,0,top,11)],1000)
+        assert 'Не в створе проёма' in warning and '11' in warning
+        assert box.center==(42,90,2090) and (box.width,box.depth,box.height)==(200,300,200)
+    assert core.opening_alignment_warning(box,[(-10,190,0,1990,11)],1000) is None
+
+
+def test_opening_distance_height_and_too_wide_fallback():
+    box=core.Box(core.WALL,(0,0,2200),(1,0,0),300,200,200,200)
+    for gap in (999,1000,1001):
+        problem=core.opening_alignment_warning(box,[(150+gap,1550+gap,0,2000,1)],1000)
+        assert bool(problem)==(gap<=1000)
+    for opening in [(-100,100,0,2000,11),(-500,500,0,2350,12)]:
+        problem=core.opening_alignment_warning(box,[opening],1000)
+        assert str(opening[-1]) in problem
+    assert core.opening_alignment_warning(box,[(-500,500,3000,5000,3)],1000) is None
+    assert core.opening_alignment_warning(box,[(200,700,0,2100,1),(-400,180,0,2100,2)],1000) is None
+
+
+def test_plan_guidance_never_moves_the_box_and_accounts_for_rotated_wall_and_lintel():
+    b=core.Box(core.WALL,(42,90,2090),(0,1,0),200,300,200,300)
+    # Left edge misses by 10 mm, bottom misses by 10 mm.
+    cuts=[(0,900,0,2000,11)]
+    assert core.suggest_move(b,cuts,[],lambda v: True)==(0,10,10)
+    assert b.center==(42,90,2090)
+    assert core.suggest_move(b,[(0,190,0,2000,11)],[],lambda v: True) is None
+    assert core.suggest_move(b,cuts,[],lambda v: False) is None
+
+
+def test_guidance_checks_alternatives_and_respects_both_opening_and_neighbor():
+    b=core.Box(core.WALL,(0,0,2200),(1,0,0),200,300,200,300)
+    # Obstacle projection is in the box frame, relative to center.
+    cuts=[(-100,900,0,2100,11)]
+    hits=[(-110,-500,-50,500)]
+    seen=[]
+    def clear(v):
+        seen.append(v)
+        return v[0]>=50
+    move=core.suggest_move(b,cuts,hits,clear)
+    assert move==(50,0,0) and move in seen
+    assert core.suggest_move(b,cuts,hits,lambda v:v[0]<0) is None
+    assert core.suggest_move(b,[],hits,lambda v:v[0]<0)[0]<0
+
+
+def test_floor_guidance_stays_in_plan_and_checks_actual_geometry():
+    b=core.Box(core.FLOOR,(0,0,0),(0,1,0),200,300,200,200)
+    move=core.suggest_move(b,[],[(-500,-300,500,-120)],lambda v:v[0]<=-30)
+    assert move==(-30,0,0)
+    assert core.suggest_move(b,[],[(-500,-300,500,-120)],lambda v:v[2]!=0) is None
+
+
+def test_kr_link_scope_and_lintel_clearance():
+    for title in ('Model-КР_R24','A_KR.rvt','кр'):
+        assert core.is_architecture_or_structure_model(title, structural_only=True)
+    for title in ('АР','Model_AR_R24','Микрорайон','КР1',''):
+        assert not core.is_architecture_or_structure_model(title, structural_only=True)
+    box=core.Box(core.WALL,(0,0,2200),(1,0,0),200,300,200,300)
+    cuts=[(-500,600,0,2100,1)]
+    assert not core.opening_alignment_warning(box,cuts,1000)
+    assert '200' in core.opening_alignment_warning(box,cuts,1000,200)
+    assert not core.opening_alignment_warning(box,[(-500,600,0,1900,1)],1000,200)
+    rules=core.KRRules(box)
+    assert core.suggest_move(box,cuts,[],lambda v: True,rules=rules)==(-400,0,200)
+    assert box.center==(0,0,2200)
+
+
+def test_kr_wall_edge_rib_and_slab_constraints():
+    b=core.Box(core.WALL,(0,0,0),(1,0,0),200,300,200,300)
+    rules=core.KRRules(b)
+    rules.ends=(-800,1500)
+    rules.ribs.append((-900,-400))
+    rules.soffits.append((250,lambda lo,hi: hi>-800 and lo<1500))
+    assert rules.violations(0,0)
+    assert rules.violations(199,-50)
+    assert not rules.violations(200,-50)
+    assert not rules.violations(200,150)
+    assert rules.violations(1001,150)
+    assert rules.violations(200,149)
+    assert core.suggest_move(b,[],[],lambda v: True,rules=rules)==(550,0,-50)
+    rules.ends=(-200,400)
+    assert core.suggest_move(b,[],[],lambda v: True,rules=rules) is None
+
+
+def test_kr_opening_spacing_and_manual_review():
+    for kind,gap in [(core.WALL,200),(core.FLOOR,100)]:
+        b=core.Box(kind,(0,0,0),(1,0,0),200,200,200,200)
+        rules=core.KRRules(b)
+        rules.peers.append((100+gap,-100,300+gap,100))
+        assert not rules.violations(0,0)
+        assert rules.violations(1,0)
+        assert not rules.violations(1,500)
+    assert core.end_clearance(200,220,False)==310
+    assert core.end_clearance(350,300,True)==700
+    assert core.end_clearance(210,220,False) is None
+    assert core.end_clearance(200,210,False) is None
+
+
+def test_slab_support_search_extends_beyond_6h_and_avoids_other_openings():
+    b=core.Box(core.FLOOR,(0,0,0),(1,0,0),200,200,200,200)
+    rules=core.KRRules(b)
+    rules.exclusions.append((-1300,-1300,1300,1300,'zone'))
+    rules.slab_thickness=200
+    rules.peers.append((1350,-100,1550,100))
+    assert core.suggest_move(b,[],[],lambda v:v[0]>0 and v[1]==0,rules=rules) is None
+    assert core.suggest_move(b,[],[],lambda v:True,rules=rules)==(-1400,0,0)
+
+
+def test_lintel_warning_references_the_opening_that_fits_width():
+    b=core.Box(core.WALL,(0,0,2200),(1,0,0),200,300,200,300)
+    cuts=[(-50,50,0,2100,1),(-400,600,0,2000,2)]
+    assert '2)' in core.opening_alignment_warning(b,iter(cuts),1000,200)
+
+
+def test_coordination_report_includes_the_plan_note_and_position():
+    path=Path(__file__).parents[1]/'lib/lowlife/opening_tasks_ui.py'
+    node=next(f for f in ast.parse(path.read_text('utf8')).body
+              if isinstance(f,ast.FunctionDef) and f.name=='report_coordination')
+    env=dict(tr=lambda ru,en:en,report_errors=lambda errors:None)
+    exec(compile(ast.Module(body=[node],type_ignores=[]),'ui','exec'),env)
+    tables=[]
+    output=NS(linkify=str,print_table=lambda rows,columns:tables.append(rows),print_md=lambda text:None)
+    result=NS(touched=True,plans=[],warnings=[],conflicts=[],opening_conflicts=1,text_labels=0,
+              guidance=[(42,'A-2.1','Outside opening span\rRight 20 mm\rRaise 225 mm')])
+    summary=env['report_coordination'](output,result)
+    assert tables==[[['42','A-2.1','Outside opening span · Right 20 mm · Raise 225 mm']]]
+    assert 'Boxes with guidance — 1' in summary
+    assert 'Not aligned above openings — 1' in summary

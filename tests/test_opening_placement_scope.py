@@ -7,7 +7,7 @@ from lowlife import tray_boxes_core as core
 ROOT=Path(__file__).parents[1]
 
 
-def placement_fixture(monkeypatch):
+def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto"):
     """All four axes are inside the neighboring family's expanded bounds."""
     import sys
     from unittest.mock import Mock
@@ -16,7 +16,7 @@ def placement_fixture(monkeypatch):
     from lowlife.level_name_template import LevelNameTemplate, DEFAULT_TEMPLATE
     from datetime import datetime
     import lowlife
-    level=NS(UniqueId='level',Name='Этаж 1')
+    level=NS(UniqueId='level',Name='Этаж 1',ProjectElevation=-1000)
     resolver=NS(level_template=LevelNameTemplate(DEFAULT_TEMPLATE),
                 resolve=lambda c:(level,dict(box_level_uid='level')))
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_revit.py').read_text(encoding='utf-8'))
@@ -41,7 +41,7 @@ def placement_fixture(monkeypatch):
         return inst
     placer._create.side_effect=create
     def shape(r,*args):
-        return core.Box('wall',(r.Id*70,0,0),(1,0,0),150,200,150,200),None
+        return core.Box('wall',(r.Id*spacing,0,0),(1,0,0),150,200,150,200),None
     placer._apply_sizes.side_effect=lambda i,b:setattr(i,'sizes',dict(w=b.width,d=b.depth,h=b.height))
     store=Mock(registry=lambda doc:tasks.empty_registry(),model_id=lambda doc:'model',
                read=lambda inst:inst.data,write=lambda inst,data:setattr(inst,'data',data))
@@ -61,7 +61,7 @@ def placement_fixture(monkeypatch):
              passage=lambda r,*a:(shape(r)[0],False),fit_vertical_host=lambda b,*a,**kw:b,
              cfg=NS(ORIGIN_BOTTOM='bottom'),safe_element_name=str,LocationPoint=object,
              FilteredElementCollector=lambda doc:NS(OfClass=collect),FamilyInstance=object,
-             Options=NS,ViewDetailLevel=Mock(),_Source=lambda d,l:NS(doc=d,link=l),
+             Options=NS,ViewDetailLevel=Mock(),_Source=lambda d,l:NS(doc=d,link=l,wall_openings=lambda *a:(openings or [],[])),
              _host_categories=lambda *a,**kw:[],tray_crossings=lambda *a:[crossing],
              coalesce_crossings=lambda r,c:c,SubTransaction=lambda doc:Mock(Commit=lambda:1),
              TransactionStatus=NS(Committed=1,Started=0),tr=lambda ru,en:en,
@@ -77,7 +77,7 @@ def placement_fixture(monkeypatch):
     scope=dict(core=tasks,store=store,boxes=boxes,host_geometry=Mock(),
                visible_issue=Mock(),tr=lambda ru,en:en)
     exec(compile(ast.Module(body=methods,type_ignores=[]),'place','exec'),scope)
-    settings=dict(opening_increase='auto',opening_json_param='',box_width_param='w',
+    settings=dict(opening_increase=increase,opening_json_param='',box_width_param='w',
                   box_depth_param='d',box_height_param='h')
     settings.update(box_family_words='box',opening_discipline='СС')
     def place(rr):
@@ -86,8 +86,8 @@ def placement_fixture(monkeypatch):
     return routes,instances,placer,place
 
 
-def test_vis_duct_neighbors_keep_independent_drafts_and_manual_boxes_still_block(monkeypatch):
-    routes,instances,placer,place=placement_fixture(monkeypatch)
+def test_vis_duct_neighbors_with_disjoint_eir_keep_independent_drafts_and_manual_boxes_still_block(monkeypatch):
+    routes,instances,placer,place=placement_fixture(monkeypatch, spacing=165)
     entries,errors=place(routes)
     assert not errors
     assert len(entries)==4 and entries[0][2].data['task_id']=='old-task'
@@ -124,7 +124,7 @@ def test_pipe_placement_preserves_guid_reverses_order_and_rejects_partial_update
         assert inst.data['source_uids']==['0','1','2','3']
         assert inst.sizes==dict(w=460,d=200,h=250)
     entries,errors=place(routes[1:2])
-    assert not entries and 'all pipes' in errors[0][1]
+    assert not entries and 'all routes' in errors[0][1]
     assert inst.sizes['w']==460
 
 
@@ -219,3 +219,39 @@ def test_scope_picker_offers_existing_areas_and_filters_eligible_routes():
     assert 'scopes' not in offered[-1]
     mode[0]=None
     assert scope['pick_routes']({})==[]
+
+
+def test_mixed_routes_make_one_box_and_keep_all_source_ids(monkeypatch):
+    routes,instances,placer,place=placement_fixture(monkeypatch)
+    for i,route in enumerate(routes):
+        route.Category.Id=10+i
+    for selection in (routes, routes[::-1]):
+        entries,errors=place(selection)
+        assert not errors and len(entries)==len(instances)==1
+        assert instances[0].data['task_id']=='old-task'
+        assert instances[0].data['source_uids']==['0','1','2','3']
+        assert instances[0].sizes==dict(w=460,d=200,h=250)
+    entries,errors=place(routes[:2])
+    assert not entries and len(errors)==2
+
+
+def test_placement_never_shifts_for_opening_even_with_znp_and_clears_warning(monkeypatch):
+    # The finished envelope starts at -125 on both axes. Moving it 50 mm is forbidden.
+    cuts=[(-75,900,-900,-75,101)]
+    routes,instances,placer,place=placement_fixture(monkeypatch, openings=cuts, increase='100')
+    entries,errors=place(routes[:1])
+    assert not errors and entries[0][3].center==(0,0,0)
+    assert '101' in instances[0].data['opening_warning']
+    cuts[:]=[(-125,900,-900,-125,101)]
+    entries,errors=place(routes[:1])
+    assert not errors and entries[0][3].center==(0,0,0)
+    assert 'opening_warning' not in instances[0].data
+    assert len(instances)==1
+
+
+def test_placement_without_znp_leaves_offset_group_at_route(monkeypatch):
+    cuts=[(-73,900,-900,-75,102)]
+    routes,instances,placer,place=placement_fixture(monkeypatch, openings=cuts, increase='none')
+    entries,errors=place(routes)
+    assert not errors and entries[0][3].center==(105,0,0)
+    assert '102' in instances[0].data['opening_warning']

@@ -72,6 +72,7 @@ def test_logical_envelope_respects_rotation_and_final_dimensions():
                boxes=NS(_xyz=lambda values:Point(*values),ft=lambda n:n),
                Line=NS(CreateBound=lambda a,b:(a,b)),
                GeometryCreationUtilities=NS(CreateExtrusionGeometry=lambda loops,axis,height:(loops,axis,height)))
+    function('envelope_loop',scope)
     solid=function('envelope_solid',scope)
     loops,axis,height=solid(dict(center_mm=[10,20,30],x_dir=[0,1,0],size_mm=[400,200,300]))
     points=[a for a,b in loops[0]]
@@ -118,3 +119,73 @@ def test_retry_intersection_on_scaled_copies(volume, minimum, expected):
         assert 'intersection' in disposed
     assert len(attempts) == 3
     assert disposed.count(first) == disposed.count(second) == 1
+
+
+def test_move_excludes_only_own_routes_and_their_insulation_in_local_model():
+    items = [NS(UniqueId=k) for k in ('box','a','b','other')]
+    items.extend([NS(UniqueId='ins_a',HostElementId=1), NS(UniqueId='ins_other',HostElementId=3)])
+    doc = NS(GetElement=lambda eid:items[eid])
+    own = {'box','a','b'}
+    others = function('_other_routes',{})
+    local = list(others(NS(link=None,doc=doc),items,own))
+    assert [i.UniqueId for i in local] == ['other','ins_other']
+    assert list(others(NS(link='link',doc=doc),items,own)) == items
+
+
+def test_move_uses_other_route_solids_for_the_whole_translated_box():
+    linked = NS(UniqueId='link')
+    route = NS(UniqueId='route')
+    calls=[]
+    class Body:
+        def __init__(self,g):self.g=g
+        def GetBoundingBox(self):return self.g['center_mm']
+        def Dispose(self):pass
+    src = NS(link=linked,inverse=NS(OfVector=lambda xyz:(xyz[1],-xyz[0],xyz[2])),
+             hosts=lambda cats,region: [route] if region[0]==110 else [],
+             solids=lambda el,opts,strict=False:calls.append((el,strict)) or ['pipe'])
+    data = dict(host_link_uid='structure',host_uid='other',source_uid='route')
+    env=dict(boxes=NS(ft=lambda n:n,_outline=lambda p:p,_box_points=lambda b:b,_xyz=tuple,_t=tuple),
+             BuiltInCategory=NS(OST_Walls=1,OST_Floors=2,OST_Roofs=3),
+             envelope_solid=Body, overlaps_volume=lambda *a,**kw:True, unicode=str)
+    for name in ('_other_routes','neighbor_hits','check_sources'):
+        function(name,env)
+    frames={'link':dict(center_mm=[100,0,200])}
+    def check(y):
+        return env['check_sources'](NS(Id=1),data,{'link':src},None,(0,y,0),frames,
+                                    routes=([9],{'route'}))
+    hits,errors=check(10)
+    assert not errors and hits[0][1:]==(linked,[route])
+    assert calls==[(route,True)]
+    assert check(20)==([],[])
+    assert frames['link']['center_mm']==[100,0,200]
+
+
+def test_route_search_rechecks_links_beyond_margin_and_skips_unreadable_geometry():
+    tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_neighbors.py').read_text(encoding='utf-8'))
+    node=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='MoveRoutes')
+    samples=[]
+    def check(inst,data,near,opts,delta,frames,routes):
+        samples.append(delta)
+        if delta[0]==1000:
+            return [],[(1,'geometry error')]
+        return [(inst,None,[NS(Id=23)])],[]
+    env=dict(check_sources=check,boxes=NS(_id_int=int),tr=lambda ru,en:en)
+    exec(compile(ast.Module(body=[node],type_ignores=[]),'neighbors','exec'),env)
+    cls=env['MoveRoutes']
+    trial=cls.__new__(cls)
+    trial.own={'a'}
+    trial.data=trial.frames={}
+    trial.inst=trial.options=trial.anchor=trial.blocked=trial.error=None
+    trial.categories=[]
+    queries=[]
+    def nearby(delta):
+        queries.append(delta)
+        return {'':1} if delta[0]<=1000 else {}
+    trial._nearby=nearby
+    assert not trial.clear((0,0,1))
+    assert '23' in trial.blocked
+    assert not trial.clear((1000,0,1))
+    assert 'geometry error' in trial.error
+    assert trial.clear((1001,0,1))
+    assert queries==[(0,0,1),(1001,0,1)]
+    assert samples==[(0,0,1),(1000,0,1)]

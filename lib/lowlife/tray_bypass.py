@@ -21,7 +21,7 @@ forms = Forms()
 
 from lowlife import fire_boxes, slab_marks, tray_boxes
 from lowlife import opening_tasks_mep, tray_boxes_core
-from lowlife.tray_boxes_core import is_architecture_or_structure_model
+from lowlife.tray_boxes_core import is_architecture_or_structure_model, MEP_LAYERS_AND_FABRICATION
 from lowlife import tray_bypass_core as core
 from lowlife.i18n import tr
 from lowlife.opening_tasks_core import guid
@@ -36,13 +36,11 @@ _COMMUNICATION_CATEGORIES = (
     "OST_MechanicalEquipment", "OST_PlumbingFixtures", "OST_ElectricalEquipment",
     "OST_Walls", "OST_Columns", "OST_StructuralColumns", "OST_StructuralFraming",
 )
-_VALIDATION_CATEGORIES = _COMMUNICATION_CATEGORIES + (
+_VALIDATION_CATEGORIES = _COMMUNICATION_CATEGORIES + MEP_LAYERS_AND_FABRICATION + (
     "OST_Floors", "OST_Roofs", "OST_Ceilings", "OST_StructuralFoundation", "OST_StructuralStiffener",
     "OST_Stairs", "OST_StairsRuns", "OST_StairsLandings", "OST_Ramps",
     "OST_CurtainWallPanels", "OST_CurtainWallMullions", "OST_Doors", "OST_Windows",
-    "OST_DuctInsulations", "OST_DuctLinings", "OST_PipeInsulations",
     "OST_DuctTerminal", "OST_Sprinklers", "OST_SpecialityEquipment",
-    "OST_FabricationDuctwork", "OST_FabricationPipework", "OST_FabricationContainment",
     "OST_FabricationHangers", "OST_PlumbingEquipment", "OST_MechanicalControlDevices",
     "OST_MedicalEquipment", "OST_FoodServiceEquipment",
     "OST_ElectricalFixtures", "OST_LightingFixtures", "OST_LightingDevices",

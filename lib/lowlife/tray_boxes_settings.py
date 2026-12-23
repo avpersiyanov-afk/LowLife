@@ -27,9 +27,7 @@ SOURCE_ALL = "__all__"
 
 
 class SourceField(settings_core.ChoiceField):
-    u"""Выбор модели. Варианты-связи берутся из открытой модели (окно
-    строится заново при каждом Shift+клике), поэтому сохранённое имя связи,
-    которой сейчас нет в списке, не сбрасывается на умолчание."""
+    u"""Сохранять выбор из модели даже при отсутствии связи или марки в другом проекте."""
 
     def coerce(self, value):
         return value or self.default
@@ -69,8 +67,37 @@ def link_titles(doc):
     return sorted(titles, key=lambda t: t.lower())
 
 
-def _make_settings(titles):
-    return settings_core.TextSettings(
+class BoxSettings(settings_core.TextSettings):
+    """Populate loaded tags only when the editor opens, including after import."""
+    def __init__(self, *args, **kwargs):
+        self.doc = kwargs.pop('doc', None)
+        settings_core.TextSettings.__init__(self, *args, **kwargs)
+
+    def show_settings_form(self, values, allow_transfer=True):
+        field = next((f for f in self.fields if f.key == 'box_plan_tag'), None)
+        if field is not None:
+            names = set()
+            if self.doc is not None:
+                from lowlife import tray_boxes, equipment_tags
+                categories = {}
+                for _, symbol in tray_boxes.find_box_types(self.doc, values):
+                    cat = symbol.Category
+                    if cat is not None:
+                        categories[tray_boxes._id_int(cat.Id)] = cat
+                for cat in categories.values():
+                    names.update(equipment_tags.tag_type_label(t)
+                                 for t in equipment_tags.tag_types_for_category(self.doc, cat))
+            field.choices = field.choices[:1] + [(n, n) for n in sorted(names, key=lambda n:n.lower())]
+            saved = values.get(field.key)
+            if saved and saved not in names:
+                field.choices.append((saved, tr(u'Недоступно в модели — {}',
+                                                u'Unavailable in model — {}').format(saved)))
+        return settings_core.TextSettings.show_settings_form(self, values, allow_transfer)
+
+
+def _make_settings(titles, doc=None):
+    return BoxSettings(
+        doc=doc,
         file_name="LowLifeTrayBoxes_settings.json",
         button_name=u"Создать боксы на пересечениях",
         heading=u"Создать боксы на пересечениях",
@@ -181,6 +208,13 @@ def _make_settings(titles):
                         u"For slanted hosts the box encloses the entire passage."),
             ),
             _source_field(titles),
+            SourceField(
+                'box_plan_tag', tr(u'⑥ Координационные планы', u'⑥ Coordination plans'),
+                tr(u'Тип марки бокса', u'Box tag type'),
+                [(u'', tr(u'Автоматически по позиции', u'Automatic by position'))],
+                hint=tr(u'Список зависит от сохранённого семейства бокса. Выбранная марка показывает данные своего типа. Если она недоступна или пуста, ставится выноска с позицией.',
+                        u'Types depend on the saved box family. The selected tag shows its own fields. If unavailable or empty, a text leader shows the position.'),
+            ),
         ],
         width=760, height=640,
         migrate=_migrate,
@@ -203,7 +237,7 @@ def get_settings_interactive(doc=None):
     saved = SETTINGS.load_saved_values().get("box_source_model")
     if saved not in (SOURCE_HOST, SOURCE_ALL) and saved and saved not in titles:
         titles.append(saved)
-    return _make_settings(titles).get_settings_interactive()
+    return _make_settings(titles, doc).get_settings_interactive()
 
 
 get_settings_silent = SETTINGS.get_settings_silent
