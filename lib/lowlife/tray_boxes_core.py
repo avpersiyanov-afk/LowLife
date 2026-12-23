@@ -271,6 +271,12 @@ def name_has(name, words):
 def split_words(text):
     return [w.strip() for w in (text or u"").split(u",") if w.strip()]
 
+def is_architecture_or_structure_model(title):
+    """Match complete discipline tokens, shared by plan visibility and bypass routing."""
+    tokens = set(re.findall(u"[A-Z\u0410-\u042f\u04010-9]+", (title or u"").upper()))
+    return bool(tokens.intersection((u"\u0410\u0420", u"\u041a\u0420", u"AR", u"KR")))
+
+
 def position_prefix(discipline, level_name, template, kind):
     """Project floor token, preserving prefixes such as П1 and roof designations."""
     from lowlife.level_views_core import level_tokens, TOKEN_FLOOR

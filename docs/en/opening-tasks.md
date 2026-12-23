@@ -282,6 +282,13 @@ Slanted wall cutting remains unsupported. Re-place and reissue changed drafts.
 
 ## Coordination plans on placement
 
+Each VIS plan shows all loaded architectural and structural link instances
+together. Separate AR, KR, АР and КР tokens in model titles identify these
+links. The plan includes walls, floors, architectural and structural columns,
+beams, foundations and roofs. The task host link remains visible even with
+a custom name. No links are loaded automatically. The recipient still determines
+which tasks appear. Context links do not change clash checks or issue routing.
+
 VIS shares placement and pipe grouping with [Create intersection boxes](tray-opening-boxes.md). VIS retains drafts for subsequent issue. A coordination position is separate from task number and status. Repeating placement does not publish a revision.
 
 VIS refreshes a floor plan for each affected level and recipient, showing structures and labeled boxes. A text leader is used when no tag displays the position. Red indicates overlap with a neighboring wall, slab or roof in the checked links. Blue means clear and orange means an incomplete check. The report lists plan links and neighboring element IDs. Status-based 3D views remain a separate command.

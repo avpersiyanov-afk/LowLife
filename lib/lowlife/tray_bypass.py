@@ -7,8 +7,6 @@ try:
 except NameError:
     unicode = str
 
-import re
-
 from Autodesk.Revit import DB
 from Autodesk.Revit.DB.Electrical import CableTray, CableTrayType
 from Autodesk.Revit.UI.Selection import ObjectType
@@ -23,6 +21,7 @@ forms = Forms()
 
 from lowlife import fire_boxes, slab_marks, tray_boxes
 from lowlife import opening_tasks_mep, tray_boxes_core
+from lowlife.tray_boxes_core import is_architecture_or_structure_model
 from lowlife import tray_bypass_core as core
 from lowlife.i18n import tr
 from lowlife.opening_tasks_core import guid
@@ -30,7 +29,6 @@ from lowlife.opening_tasks_core import guid
 FT_TO_MM = 304.8
 CLEARANCE_MM = 50.0
 _CONTACT_MM = 1.0
-_EXCLUDED_LINK_TOKENS = (u"\u0410\u0420", u"\u041a\u0420", u"AR", u"KR")
 _COMMUNICATION_CATEGORIES = (
     "OST_DuctCurves", "OST_DuctFitting", "OST_DuctAccessory", "OST_FlexDuctCurves",
     "OST_PipeCurves", "OST_PipeFitting", "OST_PipeAccessory", "OST_FlexPipeCurves",
@@ -61,11 +59,6 @@ def _title(document):
 
 
 _id_int = id_value
-
-
-def is_architecture_or_structure_model(title):
-    tokens = set(re.findall(u"[A-Z\u0410-\u042f\u04010-9]+", (title or u"").upper()))
-    return bool(tokens.intersection(_EXCLUDED_LINK_TOKENS))
 
 
 def linked_sources(doc):

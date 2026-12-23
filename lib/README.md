@@ -3819,7 +3819,7 @@ because selection filters do not evaluate parameter changes themselves. A schedu
 failure rolls back only its subtransaction, preserving graphical control views.
 
 
-`opening_tasks_visibility.configure(doc, view, elements, structures=False)`
+`opening_tasks_visibility.configure(doc, view, elements, structures=False, cache=None, source_ids=None)`
 configures owned control views: boxes only in general 3D, structures and openings
 on control plans/sections. Reuses `loi_check._hide_other_categories`,
 `_keep_with_nested` and `_hide_by_filter` to exclude unrelated families in the
@@ -3845,7 +3845,13 @@ RefreshActiveView/ZoomToFit. Control views use shading with edges and explicitly
 visible solid status fills.
 
 
-`opening_tasks_visibility.transparent_structures(doc, view, links=None)` unifies
+For coordination plans, `source_ids` retains each explicit host instance.
+The build cache adds loaded AR/KR instances selected by
+`tray_boxes_core.is_architecture_or_structure_model`, the same title-token
+test used by tray bypass routing. This only broadens display. Placement,
+task ownership and neighbor checks keep their original source sets.
+
+`opening_tasks_visibility.transparent_structures(doc, view, links=None, categories=None)` unifies
 structural category and link-instance transparency at 70% across control plans,
 sections, structural source views and focused previews. Existing override settings
 are preserved; box overrides are untouched. `configure` shares a native link
