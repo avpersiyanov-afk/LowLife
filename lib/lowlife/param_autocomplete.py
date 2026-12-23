@@ -432,9 +432,11 @@ def collect_param_values(doc, param_name, budget_ms=3000):
     return sorted(values, key=normalize)
 
 
-def active_doc():
-    """Активный документ Revit (для окон, которым doc не передают)."""
+def active_doc(uiapp=None):
+    """Активный документ переданного экземпляра Revit или текущей команды pyRevit."""
     try:
+        if uiapp is not None:
+            return getattr(uiapp.ActiveUIDocument, 'Document', None)
         from pyrevit import revit
         return revit.doc
     except Exception:

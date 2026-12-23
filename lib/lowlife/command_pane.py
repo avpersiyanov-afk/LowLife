@@ -10,6 +10,7 @@ import uuid
 from lowlife import datum_filter_panel as dock
 from lowlife import favorites, panel_themes as themes, ribbon_catalog, ribbon_search, ui_theme
 from lowlife.i18n import tr
+from lowlife.param_autocomplete import active_doc
 from lowlife import favorites_core
 from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEvent,
                               ExternalEventRequest, IExternalEventHandler)
@@ -54,6 +55,7 @@ class Pane(IDockablePaneProvider):
     __namespace__ = _NS
 
     def __init__(self, uiapp, definition):
+        self.uiapp = uiapp
         self.active = False
         self.pending = self.theme = None
         self.entries = []
@@ -63,6 +65,10 @@ class Pane(IDockablePaneProvider):
         self.filtered = False
         self.skin = ui_theme.current_theme()
         self.page = ui_theme.command_page(self.skin)
+        # Reuse the wrapping line below LowLife only in the command pane.
+        self.model = self.page.FindName('tagline')
+        self.model.Foreground = self.page.Foreground
+        self.tagline = self.model.Text
         for name in ('label', 'search', 'only_theme', 'scroll', 'groups', 'count', 'clear'):
             setattr(self, name, self.page.FindName(name))
         self.clear.Click += lambda s, e: self.search.Clear()
@@ -75,6 +81,17 @@ class Pane(IDockablePaneProvider):
     def SetupDockablePane(self, data):
         dock.setup_page(data, self.page)
 
+    def subscribe(self):
+        self.uiapp.ViewActivated += self.update_model
+        self.uiapp.Application.DocumentClosed += self.update_model
+        self.uiapp.Application.DocumentSavedAs += self.update_model
+
+    def update_model(self, sender=None, args=None):
+        if not self.active:
+            return
+        doc = active_doc(self.uiapp)
+        self.model.Text = doc.Title if doc is not None and doc.IsValidObject else self.tagline
+
     def select_theme(self, theme):
         if self.theme == theme:
             return
@@ -85,6 +102,7 @@ class Pane(IDockablePaneProvider):
     def show(self, uiapp, refresh=False):
         if not DockablePane.PaneExists(dock.pane_id(Commands)):
             raise RuntimeError(tr(u'Панель зарегистрирована. Перезапустите Revit, чтобы открыть закрепляемую панель.'))
+        self.update_model()
         if refresh or not self.entries:
             self.entries = ribbon_catalog.list_buttons()
             self.custom = favorites.load()
