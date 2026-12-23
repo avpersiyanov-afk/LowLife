@@ -12,6 +12,7 @@ from lowlife import equipment_tags as tags, equipment_tags_settings
 from lowlife import opening_tasks_storage as store, opening_tasks_neighbors as neighbors
 from lowlife import opening_tasks_views as views, tray_boxes as boxes, tray_boxes_core as core
 from lowlife.ar_task_annotations import TextAnnotation
+from lowlife.opening_tasks_core import MoveTargets
 from lowlife.i18n import source_text, tr
 
 
@@ -130,7 +131,7 @@ def _guidance(doc, plan, level, proposals, labels):
     return notes
 
 
-def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposals):
+def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposals, targets):
     plan, saved = found or (None, {})
     if plan is None:
         if not rows:
@@ -174,7 +175,7 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
                                 u'Could not label every box on plan {}.').format(plan.Name))
     store.write(plan, dict(schema=1, role='coord_plan', owner_uid=plan.UniqueId, mode=mode,
                            level_uid=level.UniqueId, labels=labels.labels + detail_ids,
-                           members=[inst.UniqueId for inst in instances]))
+                           members=[inst.UniqueId for inst in instances], targets=targets))
     return plan, labels.fallback, advice
 
 
@@ -185,24 +186,35 @@ def refresh(doc, placer, sources, options):
     mode = source_text(u'Боксы') if placer.manual else source_text(u'ВИС-') + placer.settings.get('opening_recipient', 'KR')
     groups = core.plan_members(placer.managed.values(), result.touched)
     by_source = {s.link.UniqueId if s.link is not None else '':s for s in sources}
-    plans = {}
+    plans, saved_targets = {}, {}
     for plan in FilteredElementCollector(doc).OfClass(ViewPlan):
         if plan.IsTemplate:
             continue
         data = store.read(plan)
-        if (data and data.get('role') == 'coord_plan' and data.get('mode') == mode
-                and data.get('owner_uid') == plan.UniqueId):
+        if not (data and data.get('role') == 'coord_plan' and data.get('owner_uid') == plan.UniqueId):
+            continue
+        if data.get('mode') == mode:
             plans[data['level_uid']] = (plan, data)
+        if data.get('targets'):
+            saved_targets[plan.UniqueId] = [g for g in data['targets']
+                                            if doc.GetElement(g['owner_uid']) is not None]
     solid = next((p.Id for p in FilteredElementCollector(doc).OfClass(FillPatternElement)
                   if p.GetFillPattern().IsSolidFill), None)
     styles = {key: views.box_style(rgb, solid) for key, rgb in
               [('clear',(30,100,240)), ('conflict',(220,35,35)), ('error',(240,140,40))]}
     cache = {}
     route_sources = None
-    for level_uid, rows in groups.items():
+    for level_uid, rows in sorted(groups.items()):
         level = doc.GetElement(level_uid)
         if level is None:
             continue
+        # Rebuild this plan from scratch. Other modes and untouched plans keep
+        # their destinations until their own plan transaction succeeds.
+        found = plans.get(level_uid)
+        previous = found[0].UniqueId if found else None
+        targets = MoveTargets(g for uid in sorted(saved_targets) if uid != previous
+                              for g in saved_targets[uid])
+        rows.sort(key=lambda row:boxes._id_int(row[0].Id))
         plan_sources = dict(by_source)
         for inst, data in rows:
             uid = data['host_link_uid']
@@ -258,7 +270,7 @@ def refresh(doc, placer, sources, options):
                             # VIS may select just a structural link. MEP can be in any loaded model.
                             route_sources = boxes.sources(doc, {})
                         box, delta = neighbors.proposed_move(inst, data, plan_sources, options, level,
-                                                             hits, rules, route_sources, reasons)
+                                                             hits, rules, route_sources, reasons, targets)
                     except Exception as ex:
                         errors.append((inst.Id, unicode(ex)))
                 if reasons and delta is None:
@@ -271,10 +283,12 @@ def refresh(doc, placer, sources, options):
         sub = SubTransaction(doc)
         sub.Start()
         try:
-            built = _plan(doc, level, rows, mode, plans.get(level_uid), cache, styles, state, selected, proposals)
+            built = _plan(doc, level, rows, mode, found, cache, styles, state, selected,
+                          proposals, targets.current)
             if sub.Commit() != TransactionStatus.Committed:
                 raise ValueError(tr(u'План не сохранён.', u'Plan was not saved.'))
             if built:
+                saved_targets[built[0].UniqueId] = targets.current
                 result.plans.append(built[0])
                 result.text_labels += built[1]
                 for inst, data in rows:

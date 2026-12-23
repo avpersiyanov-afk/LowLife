@@ -218,3 +218,55 @@ def test_mixed_floor_passages_project_rotated_sections_and_require_real_overlap(
     assert c.pipe_groups([a,distant],rotate_floors=True)==[[0],[1]]
     with pytest.raises(ValueError):
         c.merge_geometry([a,b])
+
+
+def test_move_targets_compare_full_rotated_volumes_across_hosts_and_modes():
+    d=math.sqrt(.5)
+    first=dict(geometry((0,0,0),(300,40,200),'floor',axis=(d,d,0)),
+               owner_uid='one',position='A-1',host_link_uid='L1')
+    moves=c.MoveTargets([])
+    moves.reserve(first)
+    def other(x,y,z):
+        return dict(geometry((x,y,z),(10,10,200),host='another'),
+                    owner_uid='two',position='B-1',host_link_uid='L2')
+    assert moves.blocker(other(95,95,199))=='A-1'
+    assert moves.blocker(other(-95,95,0)) is None  # only world bounds overlap
+    assert moves.blocker(other(0,0,200)) is None  # touching by height
+    assert moves.blocker(dict(first,owner_uid='two'))=='A-1'
+    saved=c.loads(c.dumps(dict(schema=1,targets=moves.current)))['targets']
+    refreshed=c.MoveTargets(saved)
+    assert refreshed.current==[]
+    assert refreshed.blocker(first) is None
+    assert refreshed.blocker(other(0,0,0))=='A-1'
+
+
+@pytest.mark.parametrize('kind,gap',[('wall',200),('floor',100)])
+def test_move_targets_keep_kr_clearance_only_on_the_same_host_instance(kind,gap):
+    from lowlife import tray_boxes_core as core
+    box=core.Box(kind,(0,0,1000),(1,0,0),400,200,300,200)
+    rules=core.KRRules(box)
+    a=dict(geometry(kind=kind),owner_uid='a',position='A',host_link_uid='link')
+    moves=c.MoveTargets([a])
+    b=dict(a,owner_uid='b',position='B',center_mm=[400+gap-1,0,1000])
+    assert moves.blocker(b) is None
+    assert moves.blocker(b,rules)=='A'
+    assert moves.blocker(dict(b,host_link_uid='other'),rules) is None
+    assert moves.blocker(dict(b,center_mm=[400+gap,0,1000]),rules) is None
+    assert moves.blocker(dict(b,center_mm=[400,0,1000])) is None
+
+
+def test_move_targets_find_another_position_and_report_exhaustion():
+    from lowlife import tray_boxes_core as core
+    first=dict(geometry((150,0,2225),(300,200,250)),owner_uid='a',position='A',host_link_uid='')
+    b=core.Box('wall',(-100,0,2200),(1,0,0),300,200,250,200)
+    second=dict(first,owner_uid='b',position='B',center_mm=list(b.center))
+    moves=c.MoveTargets([first])
+    def accept(delta):
+        target=dict(second,center_mm=[x+d for x,d in zip(b.center,delta)])
+        return not moves.blocker(target)
+    cuts=[(0,300,0,2100,1)]
+    assert core.suggest_move(b,cuts,[],accept,reserved=moves.edges(second))==(250,0,275)
+    assert core.suggest_move(b,cuts,[],lambda v:v[2]<275 and accept(v),
+                             reserved=moves.edges(second)) is None
+    assert moves.current==[]
+    assert first['center_mm']==[150,0,2225]

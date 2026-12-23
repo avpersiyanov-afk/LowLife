@@ -272,7 +272,7 @@ def _model_box(g):
 
 def kr_review(g, source, options, level, peers):
     """Evaluate only linked KR walls/slabs, using the final, unmodified dimensions."""
-    from lowlife.opening_tasks_core import _host_axes, _host_ranges
+    from lowlife.opening_tasks_core import opening_rect
     host = source.doc.GetElement(g['host_uid'])
     box = _model_box(g)
     rules = core.KRRules(box)
@@ -300,16 +300,10 @@ def kr_review(g, source, options, level, peers):
                                u'Side over 500 mm — verify early design issue'))
     if any(abs(s-10*round(s/10.0)) > .001 for s in core.opening_sides(box)):
         rules.review.append(tr(u'Габариты не кратны 10 мм',u'Dimensions are not multiples of 10 mm'))
-    axes = _host_axes(g)
-    k = 2 if rules.wall else 1
-    x,y = [core._dot(box.center,axes[i]) for i in (0,k)]
     for other in peers:
         if other is g:
             continue
-        spans = _host_ranges(other,axes)
-        l,r = spans[0]
-        b,t = spans[k]
-        rect = (l-x,b-y,r-x,t-y)
+        rect = opening_rect(g,other)
         gap = rules.peer_gap(rect)
         if not rules.wall and gap > rules.search_radius()+200:
             continue
@@ -384,12 +378,14 @@ class MoveRoutes(object):
         return not hits and not errors
 
 
-def proposed_move(inst, data, sources, options, level, hits, rules, route_sources, reasons):
+def proposed_move(inst, data, sources, options, level, hits, rules, route_sources, reasons, targets):
     """Check translated logical solids only. Never edit the family or its routes."""
     from lowlife.loi_fill import point_in_solid
     source = sources[data['host_link_uid']]
     host = source.doc.GetElement(data['host_uid'])
-    g = api.host_geometry(inst, data, None)
+    g = dict(api.host_geometry(inst, data, None), owner_uid=inst.UniqueId,
+             host_link_uid=data['host_link_uid'], position=data['coord_position'])
+    blocked = []
     width, depth, height = g['size_mm']
     box = _model_box(g)
     u, v = core.passage_axes(box)
@@ -422,6 +418,12 @@ def proposed_move(inst, data, sources, options, level, hits, rules, route_source
             target = core.Box(box.kind, center, u, width, depth, height, box.thickness)
             if core.opening_alignment_warning(target, cuts, 1000, 200 if rules else 0):
                 return False
+        candidate = dict(g,center_mm=center)
+        occupied = targets.blocker(candidate,rules)
+        if occupied:
+            if not blocked:
+                blocked.append(occupied)
+            return False
         # Reject a move off the original wall/slab or into a void.
         for a,b in ((0,0),(-1,-1),(1,-1),(1,1),(-1,1)):
             point = boxes._xyz([boxes.ft(c+a*half_u*x+b*half_v*y)
@@ -430,10 +432,16 @@ def proposed_move(inst, data, sources, options, level, hits, rules, route_source
             if not any(point_in_solid(s, local, boxes.ft(.01)) for s in bodies):
                 return False
         conflicts, errors = check_sources(inst, data, sources, options, delta, frames)
-        return not conflicts and not errors and routes.clear(delta)
+        if conflicts or errors or not routes.clear(delta):
+            return False
+        targets.reserve(candidate)
+        return True
 
-    delta = core.suggest_move(box, cuts, obstacles, accept, rules=rules)
+    delta = core.suggest_move(box, cuts, obstacles, accept, rules=rules, reserved=targets.edges(g,rules))
     if delta is None:
+        if blocked:
+            reasons.append(tr(u'Место уже предложено для бокса {}',
+                              u'Location already proposed for box {}').format(blocked[0]))
         reasons.extend(note for note in (routes.blocked,routes.error) if note)
     return box, delta
 

@@ -183,6 +183,72 @@ def _host_ranges(g, axes):
     return [(v-size/2.0,v+size/2.0) for v,size in zip(center,spans+[height])]
 
 
+def _intersects(first, second, include_height=False):
+    """Separating axes for two upright oriented envelopes in the same frame."""
+    count = 3 if include_height else 2
+    for axes in (_host_axes(first), _host_axes(second)):
+        for a,b in zip(_host_ranges(first,axes)[:count], _host_ranges(second,axes)[:count]):
+            if min(a[1],b[1])-max(a[0],b[0]) <= 1e-6:
+                return False
+    return True
+
+
+def opening_rect(g, other):
+    """Peer bounds in the passage plane, relative to the center of g (mm)."""
+    axes = _host_axes(g)
+    spans = _host_ranges(other,axes)
+    k = 2 if g['kind']=='wall' else 1
+    x,y = [sum(v*a for v,a in zip(g['center_mm'],axes[i])) for i in (0,k)]
+    l,r = spans[0]
+    b,t = spans[k]
+    return (l-x,b-y,r-x,t-y)
+
+
+class MoveTargets(object):
+    """Model-space reservations from other plans plus accepted moves on this plan."""
+    def __init__(self, previous):
+        from lowlife.slab_marks_core import BoxGrid
+        self.grid = BoxGrid()
+        self.current = []
+        for g in previous:
+            self.grid.add(g,self._bounds(g))
+
+    def _bounds(self, g, pad=0):
+        (l,r),(b,t),_ = _host_ranges(g, ((1,0,0),(0,1,0),(0,0,1)))
+        return l-pad,b-pad,r+pad,t+pad
+
+    def reserve(self, g):
+        self.grid.add(g,self._bounds(g))
+        self.current.append(g)
+
+    def _others(self, g, pad):
+        for other in self.grid.overlapping(self._bounds(g,pad)):
+            if other['owner_uid'] != g['owner_uid']:
+                same = (other['host_link_uid']==g['host_link_uid'] and
+                        other['host_uid']==g['host_uid'])
+                yield other,same
+
+    def blocker(self, g, rules=None):
+        gap = rules.minimum_gap if rules else 0
+        for other,same in self._others(g,gap):
+            if _intersects(g,other,include_height=True):
+                return other['position']
+            if same and rules and rules.peer_gap(opening_rect(g,other)) < gap-1e-6:
+                return other['position']
+        return None
+
+    def edges(self, g, rules=None):
+        """Add exact alternatives at nearby target edges, including narrow slots."""
+        radius = rules.search_radius() if rules else 1000
+        if rules and rules.ends:
+            radius = max(radius,abs(rules.ends[0]),abs(rules.ends[1]))
+        for other,same in self._others(g,radius+max(g['size_mm'])):
+            if same:
+                gap = rules.minimum_gap if rules else 0
+                l,b,r,t = opening_rect(g,other)
+                yield l-gap,b-gap,r+gap,t+gap
+
+
 def pipe_groups(geometries, rotate_floors=False):
     """Connected EIR footprints of any MEP routes, before ZNP. Keep legacy grouping by default."""
     from lowlife.parking_marks_core import group_boxes
@@ -198,12 +264,7 @@ def pipe_groups(geometries, rotate_floors=False):
     groups = []
     for key, items in buckets.items():
         def intersects(i, j):
-            first, second = geometries[items[i][0]], geometries[items[j][0]]
-            for axes in (_host_axes(first), _host_axes(second)):
-                for a, b in zip(_host_ranges(first, axes)[:2], _host_ranges(second, axes)[:2]):
-                    if min(a[1],b[1])-max(a[0],b[0]) <= 1e-6:
-                        return False
-            return True
+            return _intersects(geometries[items[i][0]], geometries[items[j][0]])
         for indices in group_boxes([rect for _,rect in items],tol=-1e-6,
                                    intersects=intersects if key[-1] is None else None):
             groups.append([items[j][0] for j in indices])
