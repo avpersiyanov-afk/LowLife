@@ -652,6 +652,54 @@ def _theme_combobox(uiapp):
     return None
 
 
+def style_theme_dropdown(sender):
+    """Style only the open LowLife theme list, leaving the closed caption alone."""
+    from System.Windows.Controls import ComboBox
+    from lowlife import ribbon_focus, ui_theme
+
+    suffix = u"%{}%{}%{}".format(TAB_NAME, THEME_PANEL_FOLDER, sender.Name)
+    for box in ribbon_focus.visible_elements():
+        if not isinstance(box, ComboBox):
+            continue
+        if (getattr(box.DataContext, "Id", None) or u"").endswith(suffix):
+            _style_theme_items(box, ui_theme.current_theme())
+            return
+
+
+def _style_theme_items(box, theme):
+    """Keep Revit's own colours on selected and highlighted rows."""
+    import clr
+    from System.Windows import MultiTrigger, Condition, Setter, Style
+    from System.Windows.Controls import ComboBoxItem, Control
+    from System.Windows.Media import Brushes
+
+    # DropDownOpened runs after Revit has generated the containers. Derive
+    # from their actual styles so we never replace Autodesk's style selector.
+    key = "LowLife.ThemeSelector.Dark"
+    styles = {}
+    for index in range(box.Items.Count):
+        item = box.ItemContainerGenerator.ContainerFromIndex(index)
+        if not isinstance(item, ComboBoxItem):
+            continue
+        base = item.Style
+        if base is not None and base.Resources.Contains(key):
+            if theme != "dark":
+                item.Style = base.BasedOn
+            continue
+        if theme != "dark":
+            continue
+        if base not in styles:
+            style = Style(clr.GetClrType(ComboBoxItem), base)
+            style.Resources[key] = True
+            normal = MultiTrigger()
+            normal.Conditions.Add(Condition(ComboBoxItem.IsSelectedProperty, False))
+            normal.Conditions.Add(Condition(ComboBoxItem.IsHighlightedProperty, False))
+            normal.Setters.Add(Setter(Control.ForegroundProperty, Brushes.White))
+            style.Triggers.Add(normal)
+            styles[base] = style
+        item.Style = styles[base]
+
+
 def _combobox_theme(cmb):
     """Тема, которую показывает комбобокс сейчас, или None."""
     try:
