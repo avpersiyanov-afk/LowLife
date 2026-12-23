@@ -72,3 +72,14 @@ def test_optional_host_filter_is_not_inherited_and_explicit_clear_is_preserved(t
     assert form.get_settings_silent()['box_host_filter_param']=='Explicit classification'
     form.save_values({'box_host_filter_param':''})
     assert form.get_settings_silent()['box_host_filter_param']==''
+
+
+def test_explicit_level_pairs_are_local_to_one_model(tmp_path,monkeypatch):
+    from types import SimpleNamespace as NS
+    monkeypatch.setenv('APPDATA',str(tmp_path))
+    a,b=[NS(ProjectInformation=NS(UniqueId=k,Number='P')) for k in ('a','b')]
+    form=settings.make('VIS',a)
+    key=next(f.key for f in form.fields if f.key.startswith('opening_level_pairs_'))
+    form.save_values({key:'linked => local'})
+    assert settings.for_document(form.get_settings_silent(),a)['opening_level_pairs']=='linked => local'
+    assert not settings.for_document(settings.make('VIS',b).get_settings_silent(),b)['opening_level_pairs']

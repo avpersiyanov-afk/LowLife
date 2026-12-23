@@ -35,6 +35,7 @@ def state_label(state):
         'moved':tr(u'Перемещено',u'Moved'), 'resized':tr(u'Изменены размеры',u'Resized'),
         'rotated':tr(u'Повёрнуто',u'Rotated'), 'rehosted':tr(u'Изменена конструкция',u'Host changed'),
         'level':tr(u'Уточнён уровень конструкции',u'Host level corrected'),
+        'sources':tr(u'Изменён состав труб',u'Pipe group changed'),
         'object_part':tr(u'Назначен номер корпуса',u'Building number assigned'),
         'reissued':tr(u'Повторная выдача после отзыва',u'Reissued after withdrawal'),
     }.get(state,state)
@@ -171,16 +172,17 @@ def place(settings):
         workset = worksets[0] if len(worksets)==1 else choose({w.Name:w for w in worksets},tr(u'Рабочий набор',u'Workset'))
         if workset is None:
             return
-    with forms.ProgressBar(title=tr(u'Поиск пересечений: {value}/{max_value}',u'Finding crossings: {value}/{max_value}'),
+    with forms.ProgressBar(title=tr(u'Поиск пересечений и расстановка боксов — {value}/{max_value}',u'Finding crossings and placing boxes — {value}/{max_value}'),
                            step=max(1,len(routes)//100)) as bar:
         with revit.Transaction(tr(u'Боксы заданий ВИС',u'VIS task boxes')):
             entries, errors = api.place(doc,routes,link,symbol,settings,workset,
                                        lambda i,n:bar.update_progress(i,n))
     out = script.get_output()
     if entries:
-        out.print_table([[out.linkify(route.Id),u'{:.0f} × {:.0f}'.format(float(boxes.mm(mep.Route(route).Width)),float(boxes.mm(mep.Route(route).Height))),
+        out.print_table([[u', '.join(out.linkify(doc.GetElement(uid).Id) for uid in core.source_ids(api.metadata(inst))),
+                      u'{:.1f} × {:.1f}'.format(*[float(boxes.mm(v)) for v in api.geometry.opening_sides(box)]),
                       crossing.host_label(),out.linkify(inst.Id)] for route,crossing,inst,box in entries],
-                    columns=[tr(u'Источник',u'Source'),tr(u'Сечение, мм',u'Cross-section, mm'),
+                    columns=[tr(u'Источники',u'Sources'),tr(u'Проём, мм',u'Opening, mm'),
                              tr(u'Конструкция',u'Host'),tr(u'Бокс',u'Box')])
     report_placement_result(len(entries),errors)
 
@@ -196,7 +198,7 @@ def publish(settings, elements=None):
     with revit.Transaction(tr(u'Проверить статус выдачи',u'Check issue status')):
         for inst,draft in zip(elements,drafts):
             record = registry['tasks'].get(draft['task_id'])
-            api.visible_issue(inst,settings,record,bool(record and record['status']=='issued' and (not core.geometry_equal(record['geometry'],draft['geometry']) or
+            api.visible_issue(inst,settings,record,bool(record and record['status']=='issued' and (core.source_ids(record)!=core.source_ids(draft) or not core.geometry_equal(record['geometry'],draft['geometry']) or
                 record.get('level')!=draft.get('level') or record.get('object_part','')!=draft.get('object_part',''))))
         from lowlife.opening_tasks_views import sync_selection_filters
         sync_selection_filters(doc,settings,registry)

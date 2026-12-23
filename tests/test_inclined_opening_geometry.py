@@ -20,6 +20,17 @@ def test_inclined_wall_passage_includes_vertical_drift_across_wall():
     assert box.thickness==pytest.approx(200)
 
 
+def test_round_pipe_slab_footprint_ignores_connector_roll_and_keeps_drift():
+    s=math.sqrt(.5)
+    for axis in [(0,1,0),(s,0,-s),(-s,0,s)]:
+        box,reason=g.floor_box((0,0,0),(s,0,s),axis,200/s,100,100,10,20,1,
+                               allow_sloped=True,round_section=True,align_pipe=True)
+        assert reason is None
+        assert box.x_dir==(1,0,0)
+        assert box.width==pytest.approx(100/s+200+20)
+        assert box.depth==pytest.approx(120)
+
+
 def test_inclined_floor_passage_includes_horizontal_drift_across_slab():
     s=math.sqrt(.5)
     box,reason=g.floor_box((0,0,0),(s,0,s),(s,0,-s),200/s,100,50,10,20,1,allow_sloped=True)

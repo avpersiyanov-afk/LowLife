@@ -28,6 +28,43 @@ def test_release_is_snapshot_and_not_live_geometry():
     assert registry['issues'][0]['tasks'][0]['geometry']['center_mm'][0] == 0
 
 
+def test_pipe_groups_follow_host_axes_and_merge_transitive_eir_before_znp():
+    from lowlife.tray_boxes_core import recommended_increase_mm
+    pipes=[geometry((0,y,0),(w,200,w),axis=(0,1,0))
+           for y,w in [(0,155.88),(70,149.52),(140,155.88),(210,149.52)]]
+    pipes.extend([geometry((0,0,500),(160,200,160),axis=(0,1,0)),
+                  geometry((0,0,0),(160,200,160),host='elsewhere',axis=(0,1,0))])
+    groups=c.pipe_groups(pipes)
+    assert groups==[[0,1,2,3],[4],[5]]
+    combined=c.merge_geometry(pipes[:4])
+    assert combined['size_mm']==pytest.approx([362.70,200,155.88])
+    assert combined['center_mm']==pytest.approx([0,103.41,0])
+    assert recommended_increase_mm(combined['size_mm'][0])==100
+
+
+def test_floor_groups_use_xy_and_keep_different_orientations_separate():
+    pipes=[geometry((x,y,0),(150,150,300),'floor') for x,y in [(0,0),(80,0),(80,100),(80,300)]]
+    pipes.append(geometry((0,0,0),(150,150,300),'floor',axis=(0,1,0)))
+    assert c.pipe_groups(pipes)==[[0,1,2],[3],[4]]
+
+
+def test_pipe_groups_do_not_bridge_levels_links_or_a_shared_edge():
+    first=dict(geometry(size=(150,200,150)),level_uid='P1')
+    touching=dict(first,center_mm=(150,0,1000))
+    nearby=dict(first,center_mm=(320,0,1000))
+    shapes=[first,touching,nearby,dict(first,level_uid='P2'),dict(first,host_model='other-link')]
+    assert c.pipe_groups(shapes)==[[0],[1],[2],[3],[4]]
+
+
+def test_source_membership_is_versioned_even_when_dimensions_do_not_change():
+    registry,_=issued()
+    grouped=dict(draft(),source_uids=['pipe1','pipe2'])
+    updated,changes=issued([grouped],registry)
+    assert changes[0]['revision']==2
+    assert c.change_kinds(registry['tasks']['a'],changes[0])==['sources']
+    assert not issued([dict(grouped,source_uids=['pipe2','pipe1'])],updated)[1]
+
+
 def test_unchanged_issue_is_idempotent_and_keeps_dates():
     registry, _ = issued()
     again, changes = issued(registry=registry,time='t2')

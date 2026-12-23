@@ -9,7 +9,7 @@ from Autodesk.Revit.DB import (Color, ElementId, ElementParameterFilter, FamilyI
 from lowlife.dialogs import Forms
 from pyrevit import revit, script
 forms = Forms()
-from lowlife.i18n import tr
+from lowlife.i18n import source_text, tr
 from lowlife.opening_tasks_names import safe_name
 from lowlife.opening_tasks_visibility import configure
 from lowlife.loi_check import _selection_filter
@@ -17,8 +17,8 @@ from lowlife import opening_tasks_storage as store
 from lowlife import opening_tasks_revit as api
 from lowlife import opening_tasks_settings as cfg
 
-STATUSES = [(u'Черновик',(130,130,130)),(u'Выдано',(45,165,80)),
-            (u'Изменено после выдачи',(240,140,40)),(u'Отозвано',(220,55,55))]
+STATUSES = [(source_text(u'Черновик'),(130,130,130)),(source_text(u'Выдано'),(45,165,80)),
+            (source_text(u'Изменено после выдачи'),(240,140,40)),(source_text(u'Отозвано'),(220,55,55))]
 REQUIRED_KEYS = ['opening_status_param','opening_json_param']
 KEYS = ['opening_status_param','opening_issue_param','opening_revision_param','opening_date_param','opening_json_param']
 

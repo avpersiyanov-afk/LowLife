@@ -34,7 +34,8 @@ def adapter():
         return ['insulation']
     ns=dict(ISelectionFilter=object,math=math,tr=lambda ru,en=None:ru,BuiltInCategory=bic,ConnectorProfileType=NS(Round=1,Rectangular=2,Oval=3),
             InsulationLiningBase=NS(GetInsulationIds=insulation),Line=Line,LocationCurve=LocationCurve,
-            boxes=NS(_id_int=lambda v:v))
+            boxes=NS(_id_int=lambda v:v,ft=lambda v:v/304.8),
+            _param_mm=lambda el,name:getattr(el,'diameters',{}).get(name))
     exec(compile(ast.Module(body=body,type_ignores=[]),str(path),'exec'),ns)
     return ns['Route'],calls
 
@@ -66,6 +67,14 @@ def test_rectangular_duct_envelope_includes_insulation(adapter):
     Route,_=adapter
     route=Route(element(2))
     assert (route.Width,route.Height)==(320,120)
+
+
+def test_pipe_envelope_uses_outer_diameter_before_adding_insulation(adapter):
+    Route,_=adapter
+    pipe=element(3,shape=1)
+    pipe.diameters={'RBS_PIPE_OUTER_DIAMETER':108*304.8}
+    route=Route(pipe)
+    assert (route.Width,route.Height)==pytest.approx((128,128))
 
 
 def test_rolled_section_keeps_its_frame_and_fittings_are_rejected(adapter):
