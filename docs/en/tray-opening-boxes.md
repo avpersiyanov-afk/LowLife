@@ -60,6 +60,10 @@ The command checks the proposed envelope against the original host and neighbori
 
 Occupied or unverifiable candidates are skipped. If no suitable target is found, the arrow is omitted. When MEP blocks a candidate and the search fails, the note and report identify one blocking model and element ID. Check the route on either side of the opening separately.
 
+**Competing proposals.** On each plan the command considers boxes in ascending Revit ID order. It reserves each accepted target and compares subsequent proposals against its full rotated volume, even across different hosts. Outlines may coincide on plan at different elevations. On the same KR host, proposed openings must maintain 200 mm separation in walls or 100 mm in slabs.
+
+If a location is taken, the command tries another. If no alternative is found, the note and report identify the box that reserved the location. Refreshing a plan replaces its proposals. Both commands honor saved targets from other coordination plans in the same model. Rerun placement once on each relevant level for plans created before this check was added.
+
 ### Additional checks in structural links
 
 Walls and slabs in links with a separate **KR** or **КР** model title token use the supplied structural openings presentation dated 9 Dec 2025, slides 4–17, regardless of material.

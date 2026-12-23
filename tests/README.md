@@ -244,7 +244,7 @@ python -m pytest tests -v
 была добавлена и проверена только построчным прослеживанием логики — с тех
 пор это устранено, весь набор реально выполняется.
 
-- `test_opening_tasks_core.py` — immutable VIS issues, stable revisions, explicit withdrawals,
+- `test_opening_tasks_core.py` — competing move targets, rotated volumes, KR clearances, immutable VIS issues, stable revisions, explicit withdrawals,
   deleted-box history, geometry validation, same-host merge and revision-specific receipts.
 - `test_opening_tasks_mep.py` — connector envelopes, insulation and unsupported-route rejection
   with an API substitute; native Revit placement/openings are not exercised.

@@ -277,7 +277,7 @@ Slanted wall cutting remains unsupported. Re-place and reissue changed drafts.
 
 ## Opening alignment check
 
-VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edge gap on the same wall. The full box including EIR and ZNP must fit above the opening within its width. This check never moves the box. Misaligned boxes appear red on the plan. The report shows **Not aligned above the opening** and the opening ID. The note and green outline indicate the proposed move. KR link walls and slabs receive additional clearance checks. The report repeats the guidance. See [shared placement rules](tray-opening-boxes.md).
+VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edge gap on the same wall. The full box including EIR and ZNP must fit above the opening within its width. This check never moves the box. Misaligned boxes appear red on the plan. The report shows **Not aligned above the opening** and the opening ID. The note and green outline indicate the proposed move. KR link walls and slabs receive additional clearance checks. The report repeats the guidance. VIS checks for other proposed boxes on this plan and other refreshed plans in the model. See [shared placement rules](tray-opening-boxes.md).
 
 ## Coordination plans on placement
 

@@ -304,6 +304,7 @@ class KRRules(object):
     """Local X/Z or X/Y constraints in mm, relative to the original center."""
     def __init__(self, box):
         self.wall = box.kind == WALL
+        self.minimum_gap = 200 if self.wall else 100
         self.w, self.h = [side/2.0 for side in opening_sides(box)]
         self.ends = None
         self.ribs, self.peers = [], []
@@ -335,7 +336,7 @@ class KRRules(object):
                 issues.append(tr(u'Под плитой нужен зазор 0 или от 200 мм', u'Allow 0 or at least 200 mm below slab'))
                 break
         for rect in self.peers:
-            if self.peer_gap(rect,a,b) < (200 if self.wall else 100)-eps:
+            if self.peer_gap(rect,a,b) < self.minimum_gap-eps:
                 issues.append(tr(u'Между отверстиями менее 200 мм',u'Wall opening gap below 200 mm')
                               if self.wall else tr(u'Между отверстиями менее 100 мм',u'Slab opening gap below 100 mm'))
                 break
@@ -372,7 +373,7 @@ class KRRules(object):
         return result
 
 
-def suggest_move(box, openings, obstacles, accept, radius=1000, rules=None):
+def suggest_move(box, openings, obstacles, accept, radius=1000, rules=None, reserved=()):
     """Propose a whole-mm move in the passage plane. Only accept verified targets.
 
     Obstacles are relative projected bounds. They seed candidates but do not
@@ -383,7 +384,7 @@ def suggest_move(box, openings, obstacles, accept, radius=1000, rules=None):
     u, v = passage_axes(box)
     w, h = [n/2.0 for n in opening_sides(box)]
     xs, ys = set([0]), set([0])
-    for left, bottom, right, top in obstacles:
+    for left, bottom, right, top in list(obstacles)+list(reserved):
         xs.update([math.floor(left-w+1e-7), math.ceil(right+w-1e-7)])
         ys.update([math.floor(bottom-h+1e-7), math.ceil(top+h-1e-7)])
     preferred = set()

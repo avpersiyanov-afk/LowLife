@@ -3645,6 +3645,13 @@ categories shared with tray bypass validation. `_other_routes` skips the origina
 covers the box half-diagonal plus 1 m and is rebuilt outside that margin.
 `check_sources` checks the exact candidate using strict solids and link-local
 offsets. An unreadable solid disqualifies that candidate.
+`opening_tasks_core.MoveTargets` indexes accepted destinations in model mm with
+`slab_marks_core.BoxGrid`. Grouping and reservations share the oriented
+separating-axis test. Reservations also compare heights and enforce peer
+spacing with `opening_rect` and `KRRules.peer_gap` on a common KR host.
+`coordination_plans.refresh` replaces the current plan's `targets` in the
+same subtransaction as its annotations. Other plans retain their targets,
+including those in other modes. Legacy plans acquire targets on refresh.
 Only plan-owned labels and detail curves are replaced on refresh.
 See [scope and limitations](../docs/en/tray-opening-boxes.md).
 `opening_tasks_core.pipe_groups` projects EIR rectangles to the host face and uses
