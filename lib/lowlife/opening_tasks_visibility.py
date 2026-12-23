@@ -32,13 +32,16 @@ def transparent_structures(doc, view, links=None):
         view.SetElementOverrides(link.Id,overrides)
 
 
-def configure(doc, view, elements, structures=False, cache=None):
+def configure(doc, view, elements, structures=False, cache=None, source_ids=None):
     """Only supplied boxes in 3D; structures plus supplied openings on plans."""
     view.ViewTemplateId=ElementId.InvalidElementId
     view.DisplayStyle=DisplayStyle.ShadingWithEdges
     keep=_keep_with_nested(doc,set(boxes._id_int(e.Id) for e in elements))
     allowed=set(boxes._id_int(e.Category.Id) for e in elements if e.Category is not None)
     structural=structural_categories() if structures else set()
+    if source_ids is not None:
+        structural.intersection_update(int(c) for c in (BuiltInCategory.OST_Walls,
+                                        BuiltInCategory.OST_Floors, BuiltInCategory.OST_Roofs))
     allowed.update(structural)
     if structures:
         allowed.add(int(BuiltInCategory.OST_RvtLinks))
@@ -49,7 +52,15 @@ def configure(doc, view, elements, structures=False, cache=None):
     if structures:
         if "links" not in cache:
             cache["links"]=list(FilteredElementCollector(doc).OfClass(RevitLinkInstance))
-        transparent_structures(doc,view,cache["links"])
+        links = cache["links"]
+        if source_ids is not None:
+            for link in links:
+                if link.UniqueId in source_ids and link.IsHidden(view):
+                    view.UnhideElements(List[ElementId]([link.Id]))
+                elif link.UniqueId not in source_ids and not link.IsHidden(view) and link.CanBeHidden(view):
+                    view.HideElements(List[ElementId]([link.Id]))
+            links = [link for link in links if link.UniqueId in source_ids]
+        transparent_structures(doc, view, links)
     scoped=allowed-structural-set([int(BuiltInCategory.OST_RvtLinks)])
     key=tuple(sorted(scoped))
     if key not in cache:

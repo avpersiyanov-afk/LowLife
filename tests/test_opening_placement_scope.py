@@ -13,23 +13,27 @@ def placement_fixture(monkeypatch):
     from unittest.mock import Mock
     from lowlife import opening_tasks_core as tasks
     from lowlife import opening_levels_core
+    from lowlife.level_name_template import LevelNameTemplate, DEFAULT_TEMPLATE
+    from datetime import datetime
+    import lowlife
+    level=NS(UniqueId='level',Name='Этаж 1')
+    resolver=NS(level_template=LevelNameTemplate(DEFAULT_TEMPLATE),
+                resolve=lambda c:(level,dict(box_level_uid='level')))
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_revit.py').read_text(encoding='utf-8'))
     methods=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('place','placement_groups')]
-    monkeypatch.setitem(sys.modules,'lowlife.opening_levels',NS(assign_level=lambda *a:None))
+    monkeypatch.setitem(sys.modules,'lowlife.opening_levels',NS(assign_level=lambda *a:None,Resolver=lambda d:resolver))
     monkeypatch.setitem(sys.modules,'lowlife.opening_tasks_views',NS(sync_selection_filters=lambda *a:None))
     host=NS(UniqueId='wall',Category=NS(Id=1))
     crossing=NS(host=host,kind='wall')
     source=NS(UniqueId='link',GetLinkDocument=lambda:object())
+    crossing.link=source
     routes=[NS(UniqueId=str(i),Id=i,element=i,Category=NS(Id=1),Location=NS(Curve=NS(Direction=None))) for i in range(4)]
     doc=Mock()
-    existing=NS(Id=22,UniqueId='old',data=dict(owner_uid='old',task_id='old-task',source_uid='0',
+    existing=NS(Id=22,UniqueId='old',data=dict(role='draft',owner_uid='old',task_id='old-task',source_uid='0',
                 host_uid='wall',host_link_uid='link',recipient='KR'),Location=Mock())
     existing.Location.Rotation=0
     instances=[existing]
     placer=Mock(at_bottom=False,existing=list(instances),result=NS(filter_errors=[],missing_params=set()))
-    placer.level_resolver.resolve.return_value=(NS(UniqueId='level'),{})
-    placer._existing_at.side_effect=lambda origin,center,candidates=None:next(iter(
-        placer.existing if candidates is None else candidates),None)
     def create(*args):
         inst=NS(UniqueId=str(len(instances)),data=None)
         instances.append(inst)
@@ -38,23 +42,48 @@ def placement_fixture(monkeypatch):
     placer._create.side_effect=create
     def shape(r,*args):
         return core.Box('wall',(r.Id*70,0,0),(1,0,0),150,200,150,200),None
-    boxes=Mock(BoxPlacer=lambda *args:placer,box_for=shape,mm=float,ft=float,
-               fit_vertical_host=lambda box,*args:box,_id_int=int)
-    boxes._Source.return_value=NS(link=source,doc=object())
     placer._apply_sizes.side_effect=lambda i,b:setattr(i,'sizes',dict(w=b.width,d=b.depth,h=b.height))
     store=Mock(registry=lambda doc:tasks.empty_registry(),model_id=lambda doc:'model',
-               write=lambda inst,data:setattr(inst,'data',data))
-    scope=dict(core=tasks,geometry=core,store=store,metadata=lambda i:i.data,boxes=boxes,unicode=str,opening_levels_core=opening_levels_core,
-               FilteredElementCollector=lambda doc:NS(OfClass=lambda cls:instances),FamilyInstance=object,
-               Options=NS,ViewDetailLevel=Mock(),coalesce_crossings=lambda *args:[crossing],
-               SubTransaction=lambda doc:Mock(Commit=lambda:1),TransactionStatus=NS(Committed=1,Started=0),
-               LocationPoint=object,ElementTransformUtils=Mock(),XYZ=Mock(),Line=Mock(),
-               read_size=lambda i,k:i.sizes[k],BuiltInCategory=NS(OST_Roofs=2,OST_PipeCurves=3),host_geometry=Mock(),
+               read=lambda inst:inst.data,write=lambda inst,data:setattr(inst,'data',data))
+    monkeypatch.setitem(sys.modules,'lowlife.opening_tasks_storage',store)
+    monkeypatch.setattr(lowlife,'coordination_plans',NS(refresh=lambda *a:None),raising=False)
+    symbol=NS(Family='box',IsActive=True)
+    def collect(cls):
+        for item in placer.existing:
+            item.Location=Mock()
+            item.Symbol=symbol
+        return placer.existing
+    engine=ast.parse((ROOT/'lib/lowlife/tray_boxes.py').read_text(encoding='utf-8'))
+    names={'run','placement_groups','Result','BoxPlacer','placement_box','in_scope'}
+    units=[n for n in engine.body if getattr(n,'name',None) in names]
+    env=dict(core=core,tasks=tasks,opening_levels_core=opening_levels_core,datetime=datetime,
+             _id_int=int,mm=float,ft=float,_t=lambda d:d,_xyz=lambda x:x,unicode=str,
+             passage=lambda r,*a:(shape(r)[0],False),fit_vertical_host=lambda b,*a,**kw:b,
+             cfg=NS(ORIGIN_BOTTOM='bottom'),safe_element_name=str,LocationPoint=object,
+             FilteredElementCollector=lambda doc:NS(OfClass=collect),FamilyInstance=object,
+             Options=NS,ViewDetailLevel=Mock(),_Source=lambda d,l:NS(doc=d,link=l),
+             _host_categories=lambda *a,**kw:[],tray_crossings=lambda *a:[crossing],
+             coalesce_crossings=lambda r,c:c,SubTransaction=lambda doc:Mock(Commit=lambda:1),
+             TransactionStatus=NS(Committed=1,Started=0),tr=lambda ru,en:en,
+             BuiltInCategory=NS(OST_Roofs=2,OST_PipeCurves=3))
+    exec(compile(ast.Module(body=units,type_ignores=[]),'tray_boxes','exec'),env)
+    cls=env['BoxPlacer']
+    cls._create=placer._create
+    cls._align=Mock()
+    cls._set_host_filter=Mock()
+    cls._existing_at=lambda self,*a:next(iter(self.existing),None)
+    cls.apply_geometry=lambda self,i,b,l:placer._apply_sizes(i,b)
+    boxes=NS(run=env['run'])
+    scope=dict(core=tasks,store=store,boxes=boxes,host_geometry=Mock(),
                visible_issue=Mock(),tr=lambda ru,en:en)
     exec(compile(ast.Module(body=methods,type_ignores=[]),'place','exec'),scope)
     settings=dict(opening_increase='auto',opening_json_param='',box_width_param='w',
                   box_depth_param='d',box_height_param='h')
-    return routes,instances,placer,lambda rr:scope['place'](doc,rr,source,None,settings,None)
+    settings.update(box_family_words='box',opening_discipline='СС')
+    def place(rr):
+        result=scope['place'](doc,rr,source,symbol,settings,None)
+        return result.entries,[(r.Id,msg) for r,c,msg in result.failed]
+    return routes,instances,placer,place
 
 
 def test_vis_duct_neighbors_keep_independent_drafts_and_manual_boxes_still_block(monkeypatch):
@@ -116,12 +145,13 @@ def test_pipe_group_with_two_previous_drafts_preserves_both_for_review(monkeypat
 
 def test_preflight_cancel_stops_before_selection_or_model_operations():
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_ui.py').read_text(encoding='utf-8'))
-    fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='place')
-    fn.body=[n for n in fn.body if not isinstance(n,ast.ImportFrom)]
+    functions=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('place','prepare_routes')]
+    for fn in functions:
+        fn.body=[n for n in fn.body if not isinstance(n,ast.ImportFrom)]
     def fail(*args):raise AssertionError('must not proceed after cancelling the scheme')
     scope=dict(parts=NS(require_choice=lambda *a:None),revit=NS(doc=None,uidoc=None),
                tray_boxes_result=NS(show=lambda *a,**kw:(False,0)),pick_routes=fail)
-    exec(compile(ast.Module(body=[fn],type_ignores=[]),'place','exec'),scope)
+    exec(compile(ast.Module(body=functions,type_ignores=[]),'place','exec'),scope)
     scope['place'](dict(opening_project='P',opening_increase='auto',size_extra_mm=50))
 
 
@@ -137,22 +167,18 @@ def test_shared_scheme_preflight_example_uses_eir_per_side_and_znp_rule():
 
 
 def test_scope_check_excludes_crossings_outside_selected_area():
-    tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_revit.py').read_text(encoding='utf-8'))
-    assignment=next(n for n in ast.walk(tree) if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id=='scope_bounds')
-    condition=next(n for n in ast.walk(tree) if isinstance(n,ast.If) and isinstance(n.test,ast.BoolOp)
-                   and isinstance(n.test.values[0],ast.Name) and n.test.values[0].id=='scope_bounds')
-    append=ast.parse('accepted.append(box.center)').body[0]
-    loop=ast.For(target=ast.Name(id='box',ctx=ast.Store()),iter=ast.Name(id='boxes_to_test',ctx=ast.Load()),
-                 body=[assignment,condition,append],orelse=[])
-    loop=ast.fix_missing_locations(loop)
+    tree=ast.parse((ROOT/'lib/lowlife/tray_boxes.py').read_text(encoding='utf-8'))
+    fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='in_scope')
     class Outline:
         def __init__(self,lo,hi):self.lo,self.hi=lo,hi
         def Contains(self,p,tol):return all(a-tol<=v<=b+tol for a,v,b in zip(self.lo,p,self.hi))
     bound=NS(Min=(0,0,0),Max=(10,10,10),Transform=NS(Inverse=NS(OfPoint=lambda p:p)))
-    scope=dict(settings={'_opening_scope_bounds':[bound]},Outline=Outline,boxes=NS(_xyz=lambda p:p),
-               boxes_to_test=[NS(center=(5,5,5)),NS(center=(50,5,5))],accepted=[])
-    exec(compile(ast.Module(body=[loop],type_ignores=[]),'scope','exec'),scope)
-    assert scope['accepted']==[(5,5,5)]
+    scope=dict(Outline=Outline,_xyz=lambda p:p)
+    exec(compile(ast.Module(body=[fn],type_ignores=[]),'scope','exec'),scope)
+    settings={'_opening_scope_bounds':[bound]}
+    assert scope['in_scope'](NS(center=(5,5,5)),settings)
+    assert not scope['in_scope'](NS(center=(50,5,5)),settings)
+    assert scope['in_scope'](NS(center=(50,5,5)),{})
 
 
 def test_scope_picker_offers_existing_areas_and_filters_eligible_routes():

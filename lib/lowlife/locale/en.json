@@ -1,4 +1,8 @@
 {
+ "В какой модели искать стены, перекрытия и кровли, сквозь которые проходят коммуникации: в этой, в одной из загруженных связей (например, АР или КР) или везде.": "Search for walls, floors and roofs in this model, a loaded link (e.g. AR or KR), or all models.",
+ "В стене — вдоль стены, в перекрытии — вдоль ширины коммуникации.": "Along the wall or across the width of the route in a floor.",
+ "В стене — по высоте сечения, в перекрытии — по толщине перекрытия. Если параметр — параметр типа, кнопка создаёт типоразмер под размер («<тип> ШxГxВ»).": "Route section height in a wall or slab thickness in a floor. A type parameter creates a matching family type (<type> W x D x H).",
+ "В стене — по толщине стены, в перекрытии — вдоль высоты сечения.": "Wall thickness in a wall or route section height in a floor.",
  "Раскрыть группу": "Expand group",
  "Важность": "Priority",
  "Открыть вид": "Open view",
