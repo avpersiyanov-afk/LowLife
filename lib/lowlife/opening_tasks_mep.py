@@ -73,7 +73,8 @@ class RouteSelectionFilter(ISelectionFilter):
                 route=Route(element)
                 z=abs(route.Location.Curve.Direction.Z)
                 hosts=self.settings.get('box_hosts','walls_floors')
-                self.cache[key]=((hosts in ('walls','walls_floors') and z<1.0-1e-10) or
+                self.cache[key]=(self.settings.get('_coordination', False) or
+                                 (hosts in ('walls','walls_floors') and z<1.0-1e-10) or
                                  (hosts in ('floors','walls_floors') and z>1e-6))
             except Exception:
                 self.cache[key]=False

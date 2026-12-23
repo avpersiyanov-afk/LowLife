@@ -3423,30 +3423,15 @@ ID категории приводится к Python `int` перед сериа
 элемента, сечение и тип системы первого выбранного участка.
 
 ## tray_boxes_core.py / tray_boxes.py / tray_boxes_settings.py
-Боксы на пересечениях лотков со стенами/перекрытиями
-(`Tools.panel/TrayOpeningBoxes`, подробно — `docs/tray-opening-boxes.md`).
+[Координационные боксы](../docs/tray-opening-boxes.md) для ручной передачи видов.
 
-- `tray_boxes_core.py` — чистая геометрия, **без Revit API** (покрыта
-  `tests/test_tray_boxes_core.py`): `merge_intervals` (куски одного
-  пересечения), `wall_box`/`floor_box` → `Box` (центр, направление оси X,
-  ширина/глубина/высота, толщина) или причина пропуска, `Box.angle`/
-  `Box.origin`, `sized_type_name`, `creation_comment` (текст «Комментариев»:
-  пользователь, дата и время), `name_has`/`split_words`.
-- `tray_boxes.py` — Revit-часть: `find_box_types` (семейство/тип по словам,
-  через `OfClass(Family)`), `placement_supported`, `tray_crossings` (ось
-  лотка × тела стен/перекрытий модели и связей, `Solid.IntersectWithCurve`),
-  `find_box_worksets` (рабочие наборы по словам `box_workset_words`),
-  `run(doc, trays, symbol, settings, progress, workset)` → `Result` (created/existing/skipped/
-  failed, missing_params, new_types). Размеры — параметры экземпляра, а если
-  это параметры типа — типоразмер «<тип> ШxГxВ». Если на пересечении уже
-  стоит бокс (семейство по `box_family_words`; точка вставки рядом или
-  габарит накрывает середину пересечения), новый не ставится, стоящий не
-  меняется — `Result.existing`, кнопка предупреждает.
-- `tray_boxes_settings.py` — JSON `%APPDATA%\pyRevit\LowLifeTrayBoxes_settings.json`:
-  `box_family_words`, `box_type_words`, `box_workset_words`, `box_origin`, `box_width_param`,
-  `box_depth_param`, `box_height_param`, `size_extra_mm`, `depth_extra_mm`,
-  `box_source_model` (`SOURCE_HOST`/`SOURCE_ALL` или имя файла связи; варианты-связи — из
-  открытой модели: `get_settings_interactive(doc)`), `box_hosts`, `max_slope_deg`, `max_wall_angle_deg`.
+- Обе команды используют `opening_tasks_ui.prepare_routes` (схема EIR/ЗНП, `pick_routes`, `opening_tasks_mep.Route`) и `choose_placement` (тип и рабочий набор).
+- `tray_crossings` и `coalesce_crossings` объединяют участки оси внутри одной конструкции отдельно для каждого экземпляра связи. `placement_box` применяет `box_for`, запасы и проверку габарита по итоговому контуру. `in_scope` проверяет центр.
+- Только в ручном режиме `_clipped_passage` пересекает габарит прямой коммуникации с наклонной конструкцией. `tray_boxes_core.passage_box` строит охватывающий бокс. `_clip_prism` также используется для уточнения глубины и высоты по увеличенному контуру. Тесты в `tests/test_coordination_boxes.py`, `tests/test_roof_opening_geometry.py` и `tests/test_tray_boxes_core.py`.
+- `coordination_plans.refresh` проверяет соседние конструкции через `opening_tasks_neighbors.check_sources`, обновляет собственные планы по роли `coord_plan` и уровню. `PositionLabels` расширяет `TextAnnotation` для `equipment_tags.run`. При отсутствии подходящей марки остаётся выноска с текстом.
+- `tray_boxes_core.Positions` резервирует позиции после фиксации бокса. `position_prefix` использует шаблон уровня. `plan_members` собирает уникальные боксы затронутых этажей. `placement_groups` использует `pipe_groups` и `merge_geometry` до ЗНП.
+- `run(doc, routes, symbol, settings, progress, workset, link=None, draft=None)` возвращает `Result` с созданными, обновлёнными, оставленными без изменений боксами и ошибками. `BoxPlacer.apply_geometry` проверяет параметры размеров экземпляра или типа. Ручной режим записывает через `opening_tasks_storage` привязку с ролью `coordination` и позицию, а в текстовый параметр экземпляра — позицию. `coordination_key` сопоставляет оригинал с участком, конструкцией и экземпляром связи. Роль `draft`, выдача и реестр остаются в ВИС.
+- `tray_boxes_settings.py` сохраняет параметры команды отдельно в `LowLifeTrayBoxes_settings.json`. Выбор модели `box_source_model` допускает `SOURCE_HOST`, `SOURCE_ALL` или имя файла загруженной связи.
 
 ## pnotes/ (отдельный пакет рядом с `lowlife/`) — «Заметки по проекту»
 Панель `Notes.panel` (кнопки «Заметка», «Сводка», «Настройка») и напоминания
@@ -3622,7 +3607,7 @@ FIREBOX — одно свободное пространство с `firebox_wid
 `opening_tasks_mep.py` — trays/ducts/pipes/conduits envelope adapter for `tray_boxes` geometry.
 `opening_tasks_storage.py` — JSON parameter writes and model DataStorage/Extensible Storage.
 `opening_tasks_revit.py` — draft placement, publication, native KR openings and VIS confirmations.
-`opening_tasks_revit.placement_groups` groups pipe crossings per host, link and resolved level.
+`tray_boxes.placement_groups` groups pipe crossings per host, link and resolved level.
 `opening_tasks_core.pipe_groups` projects EIR rectangles to the host face and uses
 `parking_marks_core.group_boxes` for connected components. `merge_geometry` supplies
 the envelope before ZNP. `source_ids` reads legacy source_uid and grouped source_uids.
@@ -3814,11 +3799,9 @@ ExternalEvent с проверкой документа и вида; Idling об�
 поиск и перевод — `settings_core`, `text_search` и `xaml_i18n` / `i18n`.
 
 
-`tray_boxes._host_categories(settings, include_roofs=True)` is used by VIS while
-legacy tray defaults stay unchanged. `_Source.horizontal_host` caches the flat-slab
+`tray_boxes._host_categories(settings, include_roofs=True)` is used by both placement commands. `_Source.horizontal_host` caches the flat-slab
 fast path. `fit_vertical_host` clips source solids with the final vertical opening
-prism after EIR/ZNP and disposes transient geometry; non-flat hosts require vertical
-routes. It updates box Z extent/center without rotating it along the roof slope.
+prism after EIR/ZNP and disposes transient geometry; VIS requires vertical routes for non-flat hosts. It updates box Z extent/center without rotating it along the roof slope.
 `geometry.get_element_level` falls back to the built-in roof base/reference level. Native
 Floor/RoofBase openings use NewOpening(..., False), explicitly vertical as documented
 by Autodesk; KR plan ranges include accepted roof hosts.
@@ -3971,7 +3954,7 @@ is hardcoded and valid configured names are not silently removed.
 
 VIS construction classification is optional and independent from issue status.
 The existing `_set_host_filter(..., required=True)` retains strict behaviour for
-the legacy tray button; VIS calls it with required=False so an unavailable optional
+the manual coordination command; VIS calls it with required=False so an unavailable optional
 field cannot generate placement warnings. The VIS form no longer inherits this
 family-specific field automatically from shared memory. Explicitly configured
 valid text fields still receive wall/floor; status uses opening_status_param only.

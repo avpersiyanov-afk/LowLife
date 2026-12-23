@@ -19,7 +19,8 @@ tray_boxes.py, настройки — tray_boxes_settings.py.
 """
 
 import math
-from lowlife.i18n import tr
+import re
+from lowlife.i18n import source_text, tr
 
 WALL = u"wall"
 FLOOR = u"floor"
@@ -184,6 +185,34 @@ def floor_box(center, tray_dir, width_dir, crossing_len, tray_width, tray_height
                thickness + depth_extra, thickness), None
 
 
+def passage_box(kind, points, x_dir, extra, depth_extra):
+    """Enclose the clipped route in an upright frame, including off-axis extrema."""
+    x = horizontal(x_dir) or (1.0, 0.0, 0.0)
+    axes = (x, (-x[1], x[0], 0.0), (0.0, 0.0, 1.0))
+    center = [0.0, 0.0, 0.0]
+    spans = []
+    for axis in axes:
+        coords = [_dot(point, axis) for point in points]
+        if not coords or max(coords) - min(coords) < 1e-9:
+            raise ValueError(tr(u'Не удалось определить объём прохода.',
+                                u'Could not determine the passage volume.'))
+        mid = (max(coords) + min(coords)) / 2.0
+        center = [c + mid * a for c, a in zip(center, axis)]
+        spans.append(max(coords) - min(coords))
+    normal = 1 if kind == WALL else 2
+    thickness = spans[normal]
+    spans[normal] += depth_extra
+    return enlarge_opening(Box(kind, tuple(center), x, spans[0], spans[1], spans[2],
+                               thickness), 2.0 * extra)
+
+
+def coordination_key(uid, data):
+    """Only original manual coordination instances may be moved on a rerun."""
+    if data and data.get('role') == 'coordination' and data.get('owner_uid') == uid:
+        return data['source_uid'], data['host_uid'], data['host_link_uid']
+    return None
+
+
 def opening_sides(box):
     u"""Две стороны отверстия; толщина конструкции не участвует."""
     return (box.width, box.height if box.kind == WALL else box.depth)
@@ -241,3 +270,62 @@ def name_has(name, words):
 
 def split_words(text):
     return [w.strip() for w in (text or u"").split(u",") if w.strip()]
+
+def position_prefix(discipline, level_name, template, kind):
+    """Project floor token, preserving prefixes such as П1 and roof designations."""
+    from lowlife.level_views_core import level_tokens, TOKEN_FLOOR
+    from lowlife.opening_tasks_manifest import canonical_discipline
+    parsed = template.parse(level_name)
+    floor = level_tokens(level_name, 0, parsed)[TOKEN_FLOOR] or level_name
+    floor = re.sub(source_text(u'^(?:этаж|floor)\\s*'), u'', floor.strip(), flags=re.I)
+    floor = re.sub(source_text(u'\\s+(?:этаж|floor)$'), u'', floor, flags=re.I).strip()
+    if floor.isdigit():
+        floor = u'{}'.format(int(floor))
+    discipline = canonical_discipline(discipline)
+    if not discipline or not floor:
+        raise ValueError(tr(u'Для позиции нужны дисциплина и этаж.', u'Position requires a discipline and floor.'))
+    return u'{}-{}.{}.'.format(discipline, floor, source_text(u'С' if kind == WALL else u'П'))
+
+
+def position_parameter(names):
+    """Resolve a unique project-prefixed field without hardcoding the project prefix."""
+    from lowlife.fop_catalog import _tokens
+    matches = [name for name in names if _tokens(name)[-2:] == source_text(u'позиция текст').split()]
+    return matches[0] if len(matches) == 1 else None
+
+
+class Positions(object):
+    """Keep issued numbers stable. Reserve only after the individual box commits."""
+    def __init__(self):
+        self.by_owner = {}
+        self.maxima = {}
+        self.owners = {}
+
+    def reserve(self, uid, value):
+        prefix, sep, number = (value or u'').strip().rpartition(u'.')
+        if not sep or not number.isdigit() or int(number) < 1:
+            return
+        prefix += sep
+        self.maxima[prefix] = max(int(number), self.maxima.get(prefix, 0))
+        self.owners.setdefault(value, uid)
+        self.by_owner[uid] = value
+
+    def next(self, uid, prefix):
+        old = self.by_owner.get(uid)
+        if old and old.rpartition(u'.')[0]+u'.' == prefix and self.owners.get(old) == uid:
+            return old
+        return prefix + u'{}'.format(self.maxima.get(prefix, 0) + 1)
+
+
+def plan_members(managed, touched):
+    """Refresh all known positions on affected levels, including the vacated level."""
+    groups = {uid: [] for uid in touched}
+    seen = set()
+    for inst, data in managed:
+        if inst.UniqueId in seen:
+            continue
+        seen.add(inst.UniqueId)
+        uid = (data.get('level') or {}).get('box_level_uid')
+        if uid in groups and data.get('coord_position'):
+            groups[uid].append((inst, data))
+    return groups

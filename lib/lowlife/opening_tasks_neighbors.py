@@ -60,6 +60,50 @@ def overlaps_volume(first, second, minimum_volume=0.0, retry_scaled=False,
         intersection.Dispose()
 
 
+def neighbor_hits(body, candidates, host_uid, solids, on_error=None):
+    """The host is excluded only within its actual source instance."""
+    hits = []
+    for element in candidates:
+        if element.UniqueId == host_uid:
+            continue
+        try:
+            bodies = solids(element)
+            if not bodies:
+                raise ValueError(tr(u'Нет геометрии соседней конструкции {}.',
+                                    u'Missing neighboring structure geometry {}.').format(element.UniqueId))
+            if any(overlaps_volume(body, solid, boxes.ft(1.0)**3, retry_scaled=True, strict=True)
+                   for solid in bodies):
+                hits.append(element)
+        except Exception as ex:
+            if on_error is None:
+                raise
+            on_error(ex)
+    return hits
+
+
+def check_sources(inst, data, sources, options):
+    """Test the actual sized box in each selected source frame, including local hosts."""
+    categories = [BuiltInCategory.OST_Walls, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Roofs]
+    hits, errors = [], []
+    for uid, source in sources.items():
+        body = None
+        try:
+            body = envelope_solid(api.host_geometry(inst, data, source.link))
+            region = boxes._outline(boxes._box_points(body.GetBoundingBox()))
+            own = data['host_uid'] if uid == data['host_link_uid'] else None
+            adjacent = neighbor_hits(body, source.hosts(categories, region), own,
+                                     lambda el:source.solids(el, options),
+                                     lambda ex:errors.append((inst.Id, unicode(ex))))
+            if adjacent:
+                hits.append((inst, source.link, adjacent))
+        except Exception as ex:
+            errors.append((inst.Id, unicode(ex)))
+        finally:
+            if body is not None:
+                body.Dispose()
+    return hits, errors
+
+
 def check(doc, elements):
     """Return [(box, link, [walls])], [(box, error)]. No model writes."""
     matches,errors=[],[]
@@ -77,19 +121,14 @@ def check(doc, elements):
                 raise ValueError(tr(u'Связь конструкции не загружена.',u'Host link is unloaded.'))
             body=envelope_solid(api.host_geometry(inst,data,link))
             region=BoundingBoxIntersectsFilter(boxes._outline(boxes._box_points(body.GetBoundingBox())))
-            walls=[]
-            for wall in FilteredElementCollector(linked).OfCategory(BuiltInCategory.OST_Walls).WhereElementIsNotElementType().WherePasses(region):
-                if wall.UniqueId==data['host_uid']:
-                    continue
-                key=(link.UniqueId,wall.UniqueId)
+            def cached(wall):
+                key = (link.UniqueId, wall.UniqueId)
                 if key not in solids:
-                    solids[key]=boxes._solids(wall,options)
-                if not solids[key]:
-                    raise ValueError(tr(u'Не удалось получить тело соседней стены: {}.',u'Cannot obtain solid geometry for neighboring wall: {}.').format(wall.UniqueId))
-                for solid in solids[key]:
-                    if overlaps_volume(body, solid, boxes.ft(1.0)**3):
-                        walls.append(wall)
-                        break
+                    solids[key] = boxes._solids(wall, options)
+                return solids[key]
+            candidates = FilteredElementCollector(linked).OfCategory(
+                BuiltInCategory.OST_Walls).WhereElementIsNotElementType().WherePasses(region)
+            walls = neighbor_hits(body, candidates, data['host_uid'], cached)
             if walls:
                 matches.append((inst,link,walls))
         except Exception as ex:

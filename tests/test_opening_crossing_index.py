@@ -69,7 +69,11 @@ def test_large_batch_reuses_index_and_keeps_category_height_and_boundary_checks(
 def test_placement_reads_issue_registry_once_before_processing_routes():
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_revit.py').read_text(encoding='utf-8'))
     place=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='place')
-    route_loop=next(n for n in place.body if isinstance(n,ast.For) and isinstance(n.target,ast.Tuple))
+    assert sum(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=='registry'
+               for n in ast.walk(place))==1
+    engine=ast.parse((ROOT/'lib/lowlife/tray_boxes.py').read_text(encoding='utf-8'))
+    run=next(n for n in engine.body if isinstance(n,ast.FunctionDef) and n.name=='placement_groups')
+    route_loop=next(n for n in run.body if isinstance(n,ast.For) and isinstance(n.target,ast.Tuple))
     assert not any(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
                    and isinstance(n.func.value,ast.Name) and n.func.value.id=='store' and n.func.attr=='registry'
                    for n in ast.walk(route_loop))

@@ -275,12 +275,20 @@ Inclined VIS passages project the actual connector section frame along the route
 onto both host faces and include drift through host thickness. Round sections use
 elliptical projection bounds; rectangular sections include roll. Oval profiles use
 a conservative rectangular envelope. Insulation precedes EIR and ZNP clearances.
-Boxes and native openings remain rectangular and aligned to the host. The legacy
-tray button retains its previous slope restrictions; VIS no longer shows that setting.
+Boxes and native openings remain rectangular and aligned to the host. For manual handover use
+[Create intersection boxes](tray-opening-boxes.md) for slanted walls or inclined routes through pitched roofs.
 Slanted wall cutting remains unsupported. Re-place and reissue changed drafts.
 
 
-Group remarks: KR/AR select tasks across disciplines and enter one comment via
+## Coordination plans on placement
+
+VIS shares placement and pipe grouping with [Create intersection boxes](tray-opening-boxes.md). VIS retains drafts for subsequent issue. A coordination position is separate from task number and status. Repeating placement does not publish a revision.
+
+VIS refreshes a floor plan for each affected level and recipient, showing structures and labeled boxes. A text leader is used when no tag displays the position. Red indicates overlap with a neighboring wall, slab or roof in the checked links. Blue means clear and orange means an incomplete check. The report lists plan links and neighboring element IDs. Status-based 3D views remain a separate command.
+
+## Group remarks
+
+KR/AR select tasks across disciplines and enter one comment via
 Group remark. One receiver-scoped sequence number and permanent group GUID bind
 the member task revisions. Existing merged openings require all members to be
 selected; assigning a remark preserves their opening identity. VIS refresh shows
@@ -302,8 +310,8 @@ Flat-slab shape checks are cached and retain the fast path. KR/AR use Floor/Roof
 native openings with bPerpendicularFace=False for a vertical cut. Roof base levels
 use the shared geometry.get_element_level reader; KR plans include roof openings.
 Roof classification is stored as host_category=roof while the compatible internal
-passage kind remains floor. Inclined routes through inclined hosts remain explicitly
-unsupported; re-place after changing clearances. No new family parameters are required.
+passage kind remains floor. VIS still excludes inclined routes through inclined hosts from issuance.
+Please re-place after changing clearances. No new family parameters are required.
 
 
 ## Consolidated register and placement scope

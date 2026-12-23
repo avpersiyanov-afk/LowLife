@@ -1,46 +1,53 @@
 [Русский](../tray-opening-boxes.md) | **English**
 
-# Create intersection boxes (Tools.panel → «Create intersection boxes»)
+# Create intersection boxes
 
-Places a box (a temporary opening) at every spot where the selected cable tray passes through a wall or floor of the model chosen in the settings: this model, one of the loaded links (for example architectural or structural) or all at once (the default).
+Use this Tools command to place temporary boxes in the active model for manual handover of coordination views. Review and share the views yourself. This command does not cut openings, issue tasks or change issue statuses. Use [VIS](opening-tasks.md) for exchanges with KR and AR.
 
-After placement the command writes a detailed report to the pyRevit output window. The boxes are standalone and do not create VIS task JSON or issue status.
+## Setup
 
-## How to use
+Open **Shift + click** settings. Load a level-based or work-plane-based family. The default search looks for «бокс» in the family name and «временный» in the type name. Set the insertion point to center or bottom center. Check width, depth and height parameter names. The tool writes instance dimensions or creates and reuses sized types.
 
-1. Load a box family into the project: its family name contains «бокс» and its type name «временный» (the words can be changed in the settings). The family is unhosted (level-based) or work-plane-based. If several types fit, the button asks which one to place.
-2. In a model with worksets you need a workset with «боксы» in its name: new boxes are created in it (several matching — the button asks, none — it stops with a hint).
-3. Select the trays (or pick them with a window after pressing; fittings aren't taken) and press the button.
+Specify a text instance parameter for the host filter. Walls receive «стена» and floors and roofs receive «перекрытие». Check the report for write failures. In a workshared model the default workset search uses «боксы». Clear the field to use the active workset.
 
-The box sits in the middle of the crossing of the tray axis with the wall/floor:
+Search this model, all instances of one loaded link or this model and all loaded links. Choose walls, floors and roofs, or both groups.
 
-| Where | Width (family X axis) | Depth (Y axis) | Height (Z axis) |
-|---|---|---|---|
-| in a wall | the tray's footprint on the wall + 100 mm (for a tray at a right angle — tray width + 100) | wall thickness | tray height + 100 mm |
-| in a floor | tray width + 100 mm | tray height + 100 mm | floor thickness |
+## Placement
 
-In a wall, the box's X axis runs along the wall, in a floor — along the tray width; the box always stands level (it only rotates around the vertical). Through walls — only horizontal trays, through floors — only vertical ones; sloped trays and those passing through a wall at too sharp an angle are skipped (in the report).
+1. Review the EIR clearance and ZNP increase on the example diagram. Actual sizes come from the selected routes.
+2. Choose the entire project, one or more scope boxes or manual selection. Scope boxes filter by the final opening center. Manual mode accepts preselected elements and their local tags.
+3. Select straight cable trays, ducts, pipes and conduits in the active model. Duct and pipe insulation is included. Curved and flexible runs and fittings are excluded.
+4. Choose a family type and workset if several match. New boxes receive the Revit username, date and time in Comments. Review the pyRevit report with links to routes and boxes before sharing your view.
 
-The «Comments» parameter of each new box gets the Revit user name and the creation date and time (for example «ivanov 05.03.2026 09:07»).
+## Geometry
 
-Sizes are written to the box's instance parameters. If a size parameter in the family is a type parameter, the button creates a type «<type> WxDxH» (or takes an identical one already created).
+The route axis must intersect the host solid. Edge contact alone is insufficient. Wall openings use width and height, floor and roof openings use width and depth. The remaining dimension covers the host plus an optional thickness allowance.
 
-If there's already a box at the crossing (any family with «бокс» in its name: its insertion point is close by or it covers the middle of the crossing), no new one is created there and the existing one isn't changed — the button shows a warning with the number of such spots, and the output window lists them. The report is in the pyRevit output window.
+EIR defaults to 50 mm per side. ZNP adds a total of 50, 100, 150 or 200 mm to both opening dimensions, or can be disabled. Automatic increases are based on the larger side after EIR.
 
-## Settings (Shift+click)
+| Larger side | ZNP increase |
+|---|---|
+| Up to 300 mm | 50 mm |
+| Over 300 through 600 mm | 100 mm |
+| Over 600 through 1200 mm | 150 mm |
+| Over 1200 mm | 200 mm |
 
-- words in the box family and type names;
-- words in the box workset name (by default «боксы»; empty — the active workset);
-- where the family's insertion point is — the middle of the box or the middle of its bottom;
-- the width/depth/height parameter names (by default «Ширина», «Глубина», «Высота»);
-- how much bigger than the tray cross-section the box is (50 mm per side by default) and thicker than the wall/floor (0 by default);
-- the model to look for crossings in: only this one, one of the loaded links (the list of links comes from the open model; for a link placed several times, all instances are taken) or this model together with all links;
-- what to cross (walls and/or floors);
-- the tray slope tolerance and the largest angle of passing through a wall.
+A 300 × 100 mm tray crossing a 200 mm wall at right angles needs 400 × 200 mm after a 50 mm clearance and 500 × 300 mm with automatic ZNP. Depth remains 200 mm with no extra thickness.
 
-## Testing
+For slanted walls, extreme oblique crossings and inclined routes through sloped slabs or roofs, the tool intersects the rectangular route envelope with the host solid. The box stays upright and covers the entry and exit, including slope variation across the enlarged opening. Round and oval sections may receive extra clearance on complex crossings.
 
-The pure geometry (`lib/lowlife/tray_boxes_core.py`) is covered by `tests/test_tray_boxes_core.py`; the Revit part (`tray_boxes.py`) has only been checked by reading the code.
+Both commands group pipes whose EIR footprints overlap in one host on one level. ZNP is applied once per group. Select all member pipes to update their shared box.
 
+## Positions and plans
 
-Set the host filter parameter in settings (Shift+click); its name has no project-specific default. Choose a text instance parameter: new wall boxes receive «стена», floor boxes receive «перекрытие».
+- Set the discipline in settings or leave it blank to use the VIS discipline. Set the exact position text parameter name or leave it blank to find a unique writable instance text field whose name ends in the words «Позиция» and «Текст». A failed position write rolls back that box.
+- Numbering is independent for each discipline, floor and host kind. The first wall boxes on floor 2 are **СС-2.С.1** and **СС-2.С.2**. The first floor box is **СС-2.П.1**. Roofs share the floor sequence. Existing positions stay stable within their sequence. New numbers follow the highest occupied number.
+- Open the floor plans from the report. Both commands refresh their own plans on affected levels, including previously placed boxes and corresponding structures. VIS plans are separate by recipient. Placement creates floor plans only.
+- Red indicates overlap with another wall, slab or roof in the checked models. Touching alone does not count. Blue means clear, orange indicates an incomplete check. See the report for the model and neighboring element IDs.
+- The tool uses a loaded tag if it displays the expected position. Otherwise it places a text note with a leader, refreshed on the next placement. If a plan fails, the report lists a warning. Boxes are retained and that plan's changes roll back.
+
+## Running again
+
+The tool updates its own box for the same route, host and link instance, preserving identity. It checks the position, orientation, level and dimensions. Levels come from the host or, for walls, a support below the crossing in the same source. Failed changes roll back per crossing.
+
+Unlinked legacy boxes, copies and VIS boxes at the crossing are reported and left untouched. If routes are replaced or removed or a crossing disappears, review obsolete boxes manually. The tool does not delete them.

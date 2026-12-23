@@ -50,6 +50,11 @@ def fitting(shape='plane',offset=0,empty=False,failed=False):
         assert operation=='intersect'
         if failed:raise RuntimeError('Boolean failure')
         xs=[p.X for p in prism.footprint]
+        if shape=='wall':
+            zs=[p.Z for p in prism.footprint]
+            assert prism.direction.Y==1 and prism.direction.Z==0
+            return NS(Volume=1,Dispose=lambda:None,GetBoundingBox=lambda:bbox(
+                (-1,.5*min(zs),min(zs)),(1,.5*max(zs)+1,max(zs))))
         if shape=='plane':low,high=.5*min(xs),.5*max(xs)+1
         else:
             low=0 if min(xs)<=0<=max(xs) else .5*min(abs(x) for x in xs)
@@ -61,6 +66,8 @@ def fitting(shape='plane',offset=0,empty=False,failed=False):
             Line=NS(CreateBound=lambda a,b:(a,b)),GeometryCreationUtilities=NS(CreateExtrusionGeometry=extrusion),
             BooleanOperationsUtils=NS(ExecuteBooleanOperation=intersect),BooleanOperationsType=NS(Intersect='intersect'),
             tr=lambda ru,en=None:en or ru)
+    function('lib/lowlife/tray_boxes.py','_t',ns)
+    function('lib/lowlife/tray_boxes.py','_clip_prism',ns)
     ns['needs_vertical_fit']=function('lib/lowlife/tray_boxes.py','needs_vertical_fit',ns)
     fit=function('lib/lowlife/tray_boxes.py','fit_vertical_host',ns)
     host=NS(get_BoundingBox=lambda view:bbox((-20,-20,-11),(20,20,12)))
@@ -191,3 +198,13 @@ def test_flat_host_detection_is_cached_and_accepts_vertical_cylindrical_sides():
 
     faces[1]=Plane(1,(1e-5,0,math.sqrt(1-1e-10)))
     assert not ns['horizontal_host'](source,NS(Id=3),None)
+
+
+def test_slanted_wall_depth_covers_entire_enlarged_opening_height():
+    fit,source,crossing,created=fitting(shape='wall')
+    box=core.Box(core.WALL,(0,1,1),(1,0,0),3,1,4,1)
+    result=fit(box,crossing,source,None,(0,1,0),.2,projected=True)
+    assert result.depth==pytest.approx(3.2)
+    assert result.center==pytest.approx((0,1,1))
+    assert result.width==3 and result.height==4
+    assert created[0].disposed
