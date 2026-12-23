@@ -5,18 +5,29 @@ import json
 import math
 import uuid
 from lowlife.i18n import tr
+from lowlife.model_paths import central_model_path, model_path
 
 VERSION = 1
 
 
 def model_id(doc):
-    """ProjectInformation is copied by templates. A central GUID survives local copies."""
-    central = getattr(doc, 'WorksharingCentralGUID', None) if getattr(doc, 'IsWorkshared', False) else None
-    if central and str(central) != '00000000-0000-0000-0000-000000000000':
-        return 'central-' + str(central).lower()
-    if getattr(doc, 'PathName', None):
+    """Local copies and links must identify the same central model."""
+    path = getattr(doc, 'PathName', None)
+    if getattr(doc, 'IsWorkshared', False):
+        central_path = central_model_path(doc)
+        # Revit 2024 can throw InternalException for file-based worksharing.
+        if central_path is None or central_path.ServerPath:
+            try:
+                central = doc.WorksharingCentralGUID
+            except Exception:
+                central = None
+            if central and str(central) != '00000000-0000-0000-0000-000000000000':
+                return 'central-' + str(central).lower()
+        if central_path is not None:
+            path = model_path(doc, central_path)
+    if path:
         from lowlife.engineering_revit import profile_token
-        token = profile_token(doc)
+        token = profile_token(doc, path)
         if token:
             return 'file-' + token
     return doc.ProjectInformation.UniqueId

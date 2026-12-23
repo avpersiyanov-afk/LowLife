@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """Multi-document workflow with real issue, receive, discussion and summary logic."""
 import ast
+import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest.mock import PropertyMock
 
 import pytest
 
@@ -135,6 +137,50 @@ def test_model_keys_and_project_fallback_are_scoped(monkeypatch,tmp_path):
     b.PathName='C:/Models/АР.rvt'
     assert core.model_id(a)!=core.model_id(b)
     assert 'Models' not in core.model_id(a)
+
+
+def test_file_central_matches_local_and_link_without_reading_server_guid(monkeypatch):
+    class FileModel(Model):
+        def GetWorksharingCentralModelPath(self):
+            return NS(ServerPath=False, path=self.central)
+
+    local, link, other = FileModel('local'), FileModel('link'), FileModel('other')
+    local.PathName = 'C:/Local/ОВ_user.rvt'
+    link.PathName = 'S:/Models/ОВ.rvt'
+    other.PathName = 'C:/Local/КР_user.rvt'
+    local.central = 'S:/Models/ОВ.rvt'
+    link.central = 's:/models/ОВ.rvt'
+    other.central = 'S:/Models/КР.rvt'
+    utils = NS(ConvertModelPathToUserVisiblePath=lambda central: central.path)
+    monkeypatch.setitem(sys.modules, 'Autodesk.Revit.DB', NS(ModelPathUtils=utils))
+    guid = PropertyMock(side_effect=RuntimeError('An internal error has occurred.'))
+    monkeypatch.setattr(FileModel, 'WorksharingCentralGUID', guid, raising=False)
+    key = core.model_id(local)
+    assert key.startswith('file-') and 'Models' not in key
+    assert key == core.model_id(link) != core.model_id(other)
+    guid.assert_not_called()
+    from lowlife.model_paths import model_path
+    assert model_path(local) == local.central
+    local.IsWorkshared = False
+    assert model_path(local) == local.PathName
+
+
+def test_unavailable_central_guid_falls_back_to_saved_file_or_project(monkeypatch):
+    model = Model('unavailable')
+    model.PathName = 'C:/Models/ВИС.rvt'
+    monkeypatch.setattr(Model, 'WorksharingCentralGUID',
+                        PropertyMock(side_effect=RuntimeError('An internal error has occurred.')),
+                        raising=False)
+    assert core.model_id(model).startswith('file-')
+    model.PathName = ''
+    assert core.model_id(model) == model.ProjectInformation.UniqueId
+
+
+def test_server_guid_still_takes_priority_over_local_path():
+    model = Model('DEADBEEF')
+    model.PathName = 'C:/Local/ВИС.rvt'
+    model.GetWorksharingCentralModelPath = lambda: NS(ServerPath=True)
+    assert core.model_id(model) == 'central-deadbeef'
 
 
 def test_legacy_withdrawal_uses_receipt_only_when_receiver_is_unambiguous():
