@@ -8,7 +8,12 @@ puts it back after pyRevit rebuilds the ribbon (start, reload, update).
 """
 #pylint: disable=C0103,E0401
 
-from lowlife.panel_themes import apply_theme, save_selected
+from lowlife.panel_themes import apply_theme, save_selected, style_theme_dropdown
+
+
+def __cmb_dropdown_open__(sender, args, ctx):
+    """Recheck the Revit theme each time the list opens."""
+    style_theme_dropdown(sender)
 
 
 def __cmb_on_change__(sender, args, ctx):
