@@ -25,8 +25,9 @@ Search includes comments and authors. Confirmed openings are a subset of accepte
 Reopen the summary after reloading links. Update the optional Google journal deployment
 to display new decisions and comments.
 
-Update all participants together. Workshared files use the central GUID to distinguish
-models created from a common template. Standalone saved files require a consistent path.
+Update all participants together. Revit Server models use the central GUID.
+File-based worksharing uses the central model path. Standalone RVT files use the
+saved file path. All participants should use the same network path.
 For a legacy model ID, check the host link and reissue from VIS to retain task identity
 and release history. Legacy active releases are hidden from recipients until reissued.
 Missing optional issue fields produce a warning. The release remains in JSON and the registry.

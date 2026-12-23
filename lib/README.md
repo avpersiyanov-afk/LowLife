@@ -3619,8 +3619,11 @@ FIREBOX — одно свободное пространство с `firebox_wid
 `opening_tasks_storage.py` — JSON parameter writes and model DataStorage/Extensible Storage.
 `opening_tasks_revit.py` — draft placement, publication, native KR openings and VIS confirmations.
 `opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and three role windows.
-`opening_tasks_core.model_id` identifies shared models by central GUID and reuses
-`engineering_revit.profile_token` for saved standalone models.
+`opening_tasks_core.model_id` uses the central GUID on Revit Server. For file-based
+worksharing it passes the central path to `engineering_revit.profile_token` so local
+copies and links match. Standalone files keep their local path key.
+`model_paths.central_model_path` reads the native ModelPath and `model_paths.model_path`
+resolves the display path for both opening tasks and project notes.
 `opening_tasks_review.record_review` records agreement or a neutral comment.
 `events` and `timeline` join issue, decision, confirmation and comment history by source and GUID.
 `opening_tasks_revit.project_review` reads each loaded document once for
