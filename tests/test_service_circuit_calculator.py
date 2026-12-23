@@ -6,18 +6,141 @@ from lowlife.service_circuit_adapters import CircuitRecord
 from lowlife.service_circuit_calculator import calculate_circuit_paths
 
 
-def test_scs_shaft_exclusion_is_configurable_and_does_not_change_other_networks():
+@pytest.mark.parametrize("kind,expected", [
+    ("SCS", 31), ("SPS", 32), ("SOUE", 32), (u"СПА", 32),
+    ("SKUD", 31), (u"СОТС", 31), (u"АУГПТ", 31), (u"РФ", 31)])
+def test_shaft_is_selected_by_system_even_on_assigned_fire_lines(kind, expected):
     from lowlife.service_circuit_runtime import build_document_graph
-    from lowlife.service_circuit_adapters import SCS_NETWORK
-    line = dict(id=1, network="data", workset="SCS", p0=(-3, 0, 0), p1=(0, 0, 0), install="tray")
+    c = CircuitRecord(kind, 1, 10, [11])
+    c.network, c.route_ids = "fire", [1]
+    line = dict(id=1, network="fire", workset=kind, p0=(0, 0, 0), p1=(20, 0, 0), install="tray")
+    curves = [line, dict(line, id=2, p0=(0, 0, 12), p1=(20, 0, 12))]
+    shafts = [(30+i, (i*4-1, -1, -1), (i*4+1, 1, 14)) for i in (1, 2, 3)]
+    graph = build_document_graph(None, curves=curves, shafts=shafts, circuits=[c],
+                                 shaft_names={31: u"Test_CБ", 32: u"Test_СПЗ", 33: u"Test_CC"},
+                                 options={"shaft_margin": 0, "system": "auto"})
+    row = calculate_circuit_paths(graph.networks[c.network], [c], {10: (0, 0, 0), 11: (0, 0, 12)})[0]
+    assert set(row["paths"][0].edge_ids) == {1, 2, expected}
+
+
+def test_only_security_and_shared_lines_for_access_control():
+    from lowlife.service_circuit_runtime import build_document_graph
+    c = CircuitRecord("SKUD", 1, 1, [2])
+    c.network = "security"
+    curves = [dict(id=i, network="security", workset=ws, p0=(0, i, 0),
+                   p1=(5, i, 0), install="pipe")
+              for i, ws in enumerate(("SKUD", u"СОТС", u"СПА", 33), 1)]
+    graph = build_document_graph(None, curves=curves, circuits=[c], options={"shaft_margin": 0})
+    assert {e["id"] for e in graph.networks[c.network].edges.values()} == {1, 4}
+
+
+def test_branch_counts_only_shared_portions_once_and_preserves_vertical_drops():
+    from lowlife.service_circuit_adapters import configure_circuit
+    from lowlife.service_circuit_marks import output_values
+    from lowlife import service_circuit_lengths as lengths
+    g = build_graph([dict(id=4, p0=(0, 0, 0), p1=(20, 0, 0), install="tray")])
+    pts = {1: (0, 0, -2), 2: (5, 0, -3), 3: (17, 0, -4)}
+    for kind, expected in [("SKUD", 26), ("SCS", 33), (u"СОТС", 26)]:
+        c = configure_circuit(CircuitRecord(kind, 10, 1, [2, 3]), kind, {})
+        r = calculate_circuit_paths(g, [c], pts)[0]
+        assert r["length"] == pytest.approx(expected)
+        if kind != "SCS":
+            assert r["parts"].tray == 17 and r["parts"].pipe == 9
+            lengths.apply_route_stock(r, 15)
+            lengths.apply_route_stock(r, 15)
+            assert output_values(r)["total"] == pytest.approx(29.9)
+            assert r["length"] == 26
+
+
+def test_no_crossing_through_other_shaft_on_physical_tray_or_retry():
+    from lowlife.service_circuit_runtime import build_document_graph
+    line = dict(id=1, p0=(-3, 0, 0), p1=(0, 0, 0), install="tray")
     curves = [line, dict(line, id=2, p0=(0, 0, 12), p1=(3, 0, 12))]
     shafts = [(99, (-1, -1, -1), (1, 1, 14))]
-    for exclude, count in [(u"СПЗ", 2), (u"", 1)]:
-        graph = build_document_graph(None, curves=curves, shafts=shafts,
-                                     shaft_names={99: u"Test_СПЗ"},
-                                     options={"shaft_margin": 0, "scs_excluded_shafts": exclude})
-        assert len(set(graph.networks[SCS_NETWORK].components.values())) == count
-        assert len(set(graph.networks["data"].components.values())) == 1
+    graph = build_document_graph(None, curves=curves, shafts=shafts,
+                                 shaft_names={99:u"Test_СПЗ"}, options={"shaft_margin": 0})
+    assert len(set(graph.components.values())) == 2
+    assert len(set(graph.fire_physical.components.values())) == 1
+
+
+def test_scoped_retry_uses_connected_run_when_same_floor_stub_is_isolated():
+    c = CircuitRecord("SPS", 100, 1, [2])
+    c.network, c.workset_id, c.level_ids = "fire", 4, {1:2,2:2}
+    g = build_graph([
+        dict(id=1, p0=(0,0,0), p1=(20,0,0), level_id=2, workset_id=7, install="tray"),
+        dict(id=2, p0=(0,1,0), p1=(2,1,0), level_id=2, workset_id=4, install="tray")])
+    r = calculate_circuit_paths(g,[c],{1:(1,.2,0),2:(19,0,0)})[0]
+    assert r["status"] == "ok" and r["length"] == pytest.approx(18.2)
+    assert r["alternate_attachment"]
+
+
+def test_branch_prefers_one_component_and_one_feed_for_all_loads():
+    g = build_graph([
+        dict(id=1, p0=(0,0,0), p1=(10,0,0), install="tray"),
+        dict(id=2, p0=(0,2,0), p1=(20,2,0), install="tray")])
+    c = CircuitRecord("SKUD",1,10,[11,12],route_mode="branch")
+    r = calculate_circuit_paths(g,[c],{10:(0,.1,0),11:(8,.1,0),12:(19,2,0)})[0]
+    assert r["length"] == pytest.approx(19 + 1.9 + 1.9)
+    assert r["paths"][0].node_ids[0] == r["paths"][1].node_ids[0]
+
+
+def test_shaft_panel_can_also_feed_an_actual_drawn_line_at_its_level():
+    g = build_graph([
+        dict(id=1, p0=(0,0,0), p1=(0,0,12), install="shaft", terminals=[(0,0,0)]),
+        dict(id=2, p0=(1,0,1), p1=(20,0,1), install="tray")])
+    c = CircuitRecord(u"СОТС", 1, 1, [2])
+    c.network = "security"
+    r = calculate_circuit_paths(g,[c],{1:(0,0,0),2:(20,0,1)})[0]
+    assert r["status"] == "ok" and r["length"] == 21
+
+
+def test_estimated_junction_does_not_substitute_for_a_required_riser():
+    from lowlife.service_circuit_risers import junction_candidates
+    a = dict(id=1, workset="SPS", network="fire", host_z=0, level_id=11,
+             p0=(-5,0,0), p1=(0,0,0), install="pipe")
+    b = dict(a, id=2, host_z=10, level_id=12, p0=(0,0,10), p1=(5,0,10))
+    graph = build_graph([a, b])
+    assert not junction_candidates(graph, {1:a, 2:b}, "SPS", .1, require_shaft=True)
+
+
+def test_same_level_panel_inside_shaft_prefers_local_graph_to_floor_detour():
+    g = build_graph([
+        dict(id=1, p0=(0,0,0), p1=(0,0,12), install="shaft", terminals=[(0,0,0)]),
+        dict(id=2, p0=(0,0,12), p1=(20,0,12), install="tray"),
+        dict(id=3, p0=(20,0,12), p1=(20,0,1), install="shaft"),
+        dict(id=4, p0=(1,0,1), p1=(20,0,1), install="tray", level_id=10)])
+    c = CircuitRecord(u"СОТС", 1, 1, [2])
+    c.network, c.level_ids = "security", {1:10,2:10}
+    c.route_ids = [4]
+    r = calculate_circuit_paths(g,[c],{1:(0,0,0),2:(20,0,1)})[0]
+    assert r["length"] == 21 and r["paths"][0].edge_ids == [4]
+
+
+def test_cross_storey_controller_can_enter_sb_inside_its_bounds_without_assigned_lines():
+    from lowlife.service_circuit_runtime import build_document_graph
+    c = CircuitRecord("SKUD", 1, 10, [11])
+    c.network, c.level_ids = "security", {10:1,11:2}
+    g = build_document_graph(None, curves=[dict(id=4,workset="SKUD",network="security",
+                             level_id=2,p0=(0,0,0),p1=(12,0,0),install="pipe")],
+                             shafts=[(8,(-1,-1,-1),(1,1,10))],shaft_names={8:u"Тип_CБ"},
+                             circuits=[c], points={10:(0,0,8)}, options={"shaft_margin":0})
+    r = calculate_circuit_paths(g.networks[c.network],[c],{10:(0,0,8),11:(12,0,0)})[0]
+    assert 8 in r["paths"][0].edge_ids
+
+
+def test_video_workset_does_not_inherit_scs_or_access_control_route_rules():
+    from lowlife.service_circuit_adapters import infer_system
+    for kind in ("DATA", "SECURITY"):
+        assert infer_system(kind, u"2_СОТ_к1") == u"СОТ"
+
+
+def test_local_connection_on_same_run_avoids_remote_detour():
+    c = CircuitRecord("SKUD", 100, 1, [2])
+    g = build_graph([dict(id=i, p0=x, p1=y, install="pipe") for i,x,y in [
+        (1,(0,0,0),(100,0,0)),(2,(100,0,0),(100,2,0)),(3,(100,2,0),(0,2,0))]])
+    r = calculate_circuit_paths(g,[c],{1:(1,0.2,0),2:(3,1.8,0)})[0]
+    assert r["length"] == pytest.approx(4)
+    assert r["paths"][0].edge_ids
 
 
 def test_scs_prefers_host_level_on_both_ends_and_ignores_foreign_system():
@@ -533,3 +656,256 @@ def test_scs_reports_offset_height_and_blocks_disconnected_waypoint():
     assert rows[0]["status"] == "via"
     assert rows[1]["length"] == rows[2]["length"] == 20
     assert "3.05" in report_table(rows)[1][2][-1]
+
+
+def test_soue_open_floor_branches_and_spa_ranges():
+    from lowlife.service_circuit_adapters import configure_circuit
+    c = CircuitRecord("NurseCall", 1, 10, [2, 1, 4, 3])
+    configure_circuit(c, "SOUE", {1: "7.1.1", 2: "7.1.2", 3: "7.2.1", 4: "7.2.2"}, True)
+    assert not c.ring and not c.order_error
+    assert c.pairs == [(10, 1), (1, 2), (10, 3), (3, 4)]
+    line = dict(id=1, p0=(0, 0, 0), p1=(10, 0, 0), install="tray")
+    row = calculate_circuit_paths(build_graph([line]), [c],
+                                  {i: (i, 0, 0) for i in [1, 2, 3, 4, 10]})[0]
+    # Common feed 10 -> 3 once, then 3 -> 1, 1 -> 2 and 3 -> 4.
+    assert row["length"] == 11
+    assert sum(row["branch_legs"]) == row["parts"].total == 11
+    spa = CircuitRecord("FireAlarm", 2, 10, [1, 2, 3])
+    configure_circuit(spa, u"СПА", {1: "7.1.12", 2: "7.1.8-11", 3: "7.1.7"})
+    assert spa.route_mode == "sequence" and spa.device_ids == [3, 2, 1]
+    configure_circuit(spa, u"СПА", {1: "7.1.12", 2: "7.1.8-12", 3: "7.1.7"})
+    assert spa.order_error
+
+
+def test_only_sps_can_use_paired_mezzanine():
+    from lowlife.service_circuit_risers import mezzanine_pairs
+    from lowlife.service_circuit_calculator import calculate_assigned_transition
+    pairs = mezzanine_pairs({1: u"АР_Этаж 3", 2: u"АР_Этаж 3 (Антресоль)", 3: u"Этаж 2"})
+    assert pairs == {frozenset((1, 2))}
+    c = CircuitRecord("SPS", 9, 10, [11], "sequence")
+    c.network, c.route_ids = "fire", [1, 2]
+    base = dict(id=1, network="fire", level_id=1, host_z=0, workset="SPS",
+                p0=(0, 0, 0), p1=(10, 0, 0), install="pipe")
+    lines = {1: base, 2: dict(base, id=2, level_id=2, host_z=12, p0=(10, 0, 12), p1=(15, 0, 12))}
+    args = (c, lines, {10: (0, 0, 0), 11: (15, 0, 12)}, (1, 2), 0.1)
+    assert calculate_assigned_transition(*args, allowed=pairs)["length"] == 27
+    assert not calculate_assigned_transition(*args, allowed=set())
+    c.system_kind = "SOUE"
+    assert not calculate_assigned_transition(*args, allowed=pairs)
+
+
+def test_expand_addressed_loop_excludes_branch_and_fills_only_known_gaps():
+    from lowlife.service_circuit_adapters import expand_loops
+    main = CircuitRecord("SPS", 1, 10, [6])
+    branch = CircuitRecord("SPS", 2, 1, [4, 2])
+    addresses = {i: "1.1.{}".format(i) for i in range(1, 7)}
+    addresses[10] = "1"
+    expand_loops([main, branch], addresses, {i: "SPS" for i in addresses}, {1})
+    assert main.device_ids == [1, 5, 6]
+    assert branch.device_ids == [2, 3, 4]
+    assert not main.order_error and not branch.order_error
+
+
+@pytest.mark.parametrize("kind", ["SPS", u"СПА", "SOUE"])
+def test_serial_branch_and_trunk_follow_membership_not_numeric_interval(kind):
+    from lowlife.service_circuit_adapters import configure_circuit, expand_loops
+    from lowlife.service_circuit_adapters import link_circuit_branches
+    main = CircuitRecord(kind, 1, 10, [9, 2, 8, 3, 1, 7])
+    branch = CircuitRecord(kind, 2, 3, [6, 4, 5])
+    addresses = {i: "1.1.{}".format(i) for i in range(1, 10)}
+    addresses[10] = "1"
+    for c in (main, branch):
+        configure_circuit(c, kind, addresses)
+    if kind != "SOUE":
+        expand_loops([main, branch], addresses, {i: kind for i in addresses}, {3})
+    link_circuit_branches([main, branch], addresses)
+    assert main.branch_ids == [2]
+    assert main.device_ids == [1, 2, 3, 7, 8, 9] and not main.order_error
+    assert branch.device_ids == [4, 5, 6] and not branch.order_error
+    g = build_graph([dict(id=11, p0=(0, 0, 0), p1=(6, 0, 0), install="pipe"),
+                     dict(id=12, p0=(3, 0, 0), p1=(3, 3, 0), install="pipe")], intersections=True)
+    pts = {i: (j, 0, 0) for j, i in enumerate([10, 1, 2, 3, 7, 8, 9])}
+    pts.update({i: (3, i-3, 0) for i in range(4, 7)})
+    rows = calculate_circuit_paths(g, [main, branch], pts)
+    assert [row["length"] for row in rows] == [6, 3]
+
+
+@pytest.mark.parametrize("kind", ["SPS", u"СПА", "SOUE"])
+def test_address_is_numeric_within_explicit_circuit_only(kind):
+    from lowlife.service_circuit_adapters import configure_circuit
+    c = CircuitRecord("FIREALARM", 1, 10, [3, 2, 4])
+    configure_circuit(c, kind, {3: "10", 2: "2", 4: "7"})
+    assert c.device_ids == [2, 4, 3] and c.route_mode == "sequence" and not c.order_error
+    configure_circuit(c, kind, {3: "01", 2: "1", 4: "7"})
+    assert c.order_error
+    configure_circuit(c, kind, {2: "1.1.1", 3: "1.1.2"})
+    assert c.order_error and c.missing_addresses == [4]
+
+
+def test_empty_address_is_reported_without_using_a_type_code():
+    from lowlife.service_circuit_adapters import configure_circuit
+    from lowlife.service_circuit_calculator import report_table
+    c = CircuitRecord("FIREALARM", 1, 10, [3, 2])
+    configure_circuit(c, "SPS", {2: "1.2.2"})
+    c.address_fields = [u"Test_Address"]
+    row = calculate_circuit_paths(build_graph([]), [c], {})[0]
+    assert row["failed"] == [3] and row["length"] is None
+    _, table, summary = report_table([row])
+    assert u"Test_Address" in summary and u"ID 3" in table[0][-1]
+
+
+def test_spa_auxiliary_loads_never_sorted_like_loop_modules():
+    from lowlife.service_circuit_adapters import configure_circuit
+    c = CircuitRecord("Controls", 1, 10, [2, 3])
+    configure_circuit(c, u"СПА", {2: "1.1.1", 3: u"Клапан-2"}, auxiliary=True)
+    assert not c.order_error and c.route_mode == "branch" and c.device_ids == [2, 3]
+
+
+def test_overlapping_main_addresses_and_backward_branch_do_not_get_reordered():
+    from lowlife.service_circuit_adapters import expand_loops
+    main = CircuitRecord("SPS", 1, 10, [6])
+    branch = CircuitRecord("SPS", 2, 4, [5, 2])
+    addresses = {i: "1.1.{}".format(i) for i in range(1, 7)}
+    addresses[10] = "1"
+    expand_loops([main, branch], addresses, {i: "SPS" for i in addresses}, {4})
+    assert branch.order_error
+    assert branch.order_conflicts == [(2, "1.1.2", "1.1.4")]
+    addresses[7] = "1.1.6"
+    expand_loops([main], addresses, {i: "SPS" for i in addresses}, set())
+    assert main.order_error
+
+
+def test_single_feed_soue_keeps_increasing_pairs_at_either_end():
+    g = build_graph([dict(id=10, p0=(0, 0, 0), p1=(10, 0, 0), install="pipe")])
+    c = CircuitRecord("SOUE", 10, 1, [2, 3, 4], "sequence")
+    points = {1: (10, 0, 0), 2: (2, 0, 0), 3: (5, 0, 0), 4: (9, 0, 0)}
+    row = calculate_circuit_paths(g, [c], points)[0]
+    assert row["length"] == 8 and row["ordered_pairs"] == [(2, 3), (3, 4), (4, 1)]
+    points[1] = (0, 0, 0)
+    row = calculate_circuit_paths(g, [c], points)[0]
+    assert row["length"] == 9 and row["ordered_pairs"] == [(1, 2), (2, 3), (3, 4)]
+
+
+def test_building_prefix_keeps_same_number_panels_separate():
+    from lowlife.fire_alarm import parse_device_address, parse_panel_address
+    from lowlife.service_circuit_adapters import expand_loops, loop_span
+    addresses = {1: "E.1.1.1", 2: "E.1.1.2-5", 3: "A.1.1.3", 4: "1.1.3", 10: "E.1"}
+    assert parse_panel_address("E.1") is None
+    assert parse_device_address("E.1.1.1") is None
+    assert loop_span("1.2.3.4") is None
+    main = CircuitRecord("SPS", 9, 10, [1])
+    expand_loops([main], addresses, {i: "SPS" for i in addresses}, set())
+    assert main.device_ids == [1, 2]
+
+
+def test_nested_memberships_do_not_fill_unrelated_gaps():
+    from lowlife.service_circuit_adapters import configure_circuit, expand_loops, link_circuit_branches
+    addresses = {i: "1.1.{}".format(i) for i in range(1, 10)}
+    addresses[10] = "1"
+    main = CircuitRecord("SPS", 1, 10, [1])
+    first = CircuitRecord("SPS", 2, 3, [4, 6])
+    second = CircuitRecord("SPS", 3, 4, [5])
+    records = [main, first, second]
+    expand_loops(records, addresses, {i: "SPS" for i in addresses}, {3})
+    assert main.device_ids == [1, 2, 3, 7, 8, 9] and first.device_ids == [4, 6]
+    for c in records:
+        configure_circuit(c, "SOUE", addresses)
+    link_circuit_branches(records, addresses)
+    assert not main.order_error and not first.order_error and main.branch_ids == [2, 3]
+    configure_circuit(main, "SOUE", addresses)
+    link_circuit_branches([main, first], addresses)
+    assert main.order_error
+
+
+def test_spa_shared_stem_requires_straight_free_end():
+    from lowlife.service_circuit_calculator import calculate_shared_drop
+    edge = dict(id=14, p0=(0, 0, 0), p1=(5, 0, 0), install="pipe")
+    g = build_graph([edge])
+    c = CircuitRecord(u"СПА", 1, 2, [3])
+    pts = {2: (6, 1, 1), 3: (7, -1, 2)}
+    row = calculate_circuit_paths(g, [c], pts)[0]
+    assert row["status"] == "leads_only" and not calculate_shared_drop(g, row, pts)
+    c.auxiliary = True
+    assert calculate_shared_drop(g, row, pts)["length"] == 6
+    bend = build_graph([edge, dict(id=15, p0=(5, 0, 0), p1=(5, 3, 0), install="pipe")])
+    assert not calculate_shared_drop(bend, row, pts)
+    pts[3] = pts[2]
+    assert not calculate_shared_drop(g, row, pts)
+
+
+def test_addressed_loop_detour_requires_assigned_common_run_on_same_level():
+    runs = [dict(id=11, p0=(0, 0, 0), p1=(50, 0, 0), install="pipe", level_id=7),
+            dict(id=12, p0=(50, 0, 0), p1=(50, 3, 0), install="pipe", level_id=7),
+            dict(id=13, p0=(50, 3, 0), p1=(0, 3, 0), install="pipe", level_id=7)]
+    c = CircuitRecord(u"СПА", 4, 1, [2, 3], "sequence")
+    c.level_ids = {1: 7, 2: 7, 3: 7}
+    c.route_ids = [11]
+    points = {1: (1, 0, 0), 2: (5, 0.1, 0), 3: (8, 2.9, 0)}
+    row = calculate_circuit_paths(build_graph(runs), [c], points, 4, 2)[0]
+    assert row["local_run"] and row["paths"][-1].edge_ids == [11]
+    assert row["length"] == pytest.approx(10.1)
+    c.route_ids = [12]
+    assert calculate_circuit_paths(build_graph(runs), [c], points, 4, 2)[0]["length"] > 80
+    c.route_ids = [11]
+    c.level_ids[3] = 8
+    assert calculate_circuit_paths(build_graph(runs), [c], points, 4, 2)[0]["length"] > 80
+
+
+def test_branch_counts_vertical_feed_once_and_each_device_drop():
+    g = build_graph([dict(id=11, p0=(0, 0, 0), p1=(10, 0, 0), install="pipe")])
+    c = CircuitRecord("SKUD", 4, 1, [2, 3], "branch")
+    row = calculate_circuit_paths(g, [c], {1: (0, 0, -4), 2: (5, 0, -2), 3: (10, 0, -3)})[0]
+    assert row["vertical"] == (4, 5)
+    assert row["length"] == 19
+
+
+def test_scs_shaft_tip_requires_one_free_end_and_confirmed_other_storey():
+    from lowlife.service_circuit_risers import shaft_edges
+    top = dict(id=19, p0=(0, 0, 10), p1=(8, 0, 10), level_id=8, workset_id=11)
+    end = dict(top, id=22, p0=(4, 0, 0), p1=(1.7, 0, 0), level_id=7)
+    shaft = (90, (-1, -1, 0), (1, 1, 11))
+    links = shaft_edges([top, end], [shaft], 0.5, junction=0.5)
+    assert {e["id"] for e in links} == {"J22-90", 90}
+    assert not shaft_edges([top, end], [shaft], 0.5, junction=0)
+    assert not shaft_edges([top, end], [shaft], 0, junction=1)
+    assert not shaft_edges([top, end], [shaft, (91,) + shaft[1:]], 0.5, junction=0.5)
+    assert not shaft_edges([top, dict(end, workset_id=10)], [shaft], 0.5, junction=0.5)
+    assert not shaft_edges([top, dict(end, level_id=8)], [shaft], 0.5, junction=0.5)
+    parallel = dict(end, p0=(1.7, 10, 0))
+    assert not shaft_edges([top, parallel], [shaft], 0.5, junction=0.5)
+    assert not shaft_edges([top, end, parallel], [shaft], 0.5, junction=0.5)
+    assert not shaft_edges([top, end, dict(end, id=23)], [shaft], 0.5, junction=0.5)
+
+
+def test_high_speaker_tap_does_not_create_a_riser_or_relax_horizontal_limit():
+    line = dict(id=10, p0=(0, 0, 0), p1=(10, 0, 0), install="pipe", level_id=7)
+    g = build_graph([line])
+    g.allow_mezzanine_leads = True
+    c = CircuitRecord("SOUE", 10, 1, [2], "sequence")
+    c.network = "call"
+    pts = {1: (0, 0, 0), 2: (5, 0, 12)}
+    assert calculate_circuit_paths(g, [c], pts, 1, 9)[0]["status"] == "off_route"
+    c.mezzanine_leads = {2: (7, 13)}
+    row = calculate_circuit_paths(g, [c], pts, 1, 9)[0]
+    assert row["length"] == 17 and row["high_taps"] == [2]
+    assert row["vertical"] == (12, 0)
+    pts[2] = (5, 2, 12)
+    assert calculate_circuit_paths(g, [c], pts, 1, 9)[0]["status"] == "off_route"
+    assert len(g.edges) == 1
+
+
+def test_diagnostics_show_gap_edges_and_only_eligible_shaft_without_adding_path():
+    from lowlife.service_circuit_calculator import diagnose_route
+    c = CircuitRecord("SPS", 7, 1, [2])
+    h = build_graph([dict(id=21, p0=(0, 0, 0), p1=(10, 0, 0), install="pipe"),
+                     dict(id=22, p0=(10, 0, 11), p1=(20, 0, 11), install="pipe")])
+    g = build_graph([])
+    g.networks = {"fire": h}
+    g.shafts = [(70, (9, 0, 0), (12, 1, 12)), (71, (15, 0, 0), (16, 1, 12))]
+    g.shaft_groups = {70: u"СБ", 71: u"СПЗ"}
+    row = calculate_circuit_paths(h, [c], {1: (0, 0, 0), 2: (20, 0, 11)})[0]
+    row["network"] = "fire"
+    diagnose_route(g, row, 0)
+    assert row["gap_ids"] == [[21], [22]]
+    assert row["shaft_check"][1][1] == 71
+    assert row["length"] is None

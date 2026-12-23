@@ -123,7 +123,7 @@ def pick_circuit(uidoc, doc, prompt):
     return picked, by_label[selected_label]
 
 
-def create_route_line_segments(doc, view, segments):
+def create_route_line_segments(doc, view, segments, clear_previous=True):
     """
     Удаляет прошлые временные линии предпросмотра на активном виде и
     строит новые — по одному отрезку Detail Line на каждую пару (p1, p2)
@@ -133,7 +133,7 @@ def create_route_line_segments(doc, view, segments):
     Вызывать внутри revit.Transaction. Возвращает список ElementId
     созданных линий.
     """
-    old_ids = find_old_preview_line_ids(doc, view)
+    old_ids = find_old_preview_line_ids(doc, view) if clear_previous else []
     if old_ids:
         ids_to_delete = List[ElementId]()
         for eid in old_ids:

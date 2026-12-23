@@ -1,5 +1,19 @@
 # lowlife — общая библиотека для кнопок LowLife.extension
 
+## service_circuit_calculator.py и модули расчёта цепей
+
+- `panel_circuit_ids` берёт исходящие системы через `level_assign._systems` и проверяет ID источника по `BaseEquipment`. `_loop_drop` проверяет допустимость общего подвода соседних адресных приборов на одном ребре перед вызовом `_spa_tap`. `return_runs` выявляет повторное прохождение тех же рёбер при смене направления.
+
+- `assigned_spa_branch` проверяет связность и охват назначенных линий СПА. Использует `_assigned_graph`, `junction_candidates` и `Graph.with_junction`. `shared_run` при заданном рабочем наборе сравнивает полные пути через `find_path`. `_spa_tap` выделяет совпадающие направления от точки подключения, а `_drop_path` строит граф подводов для шлейфов и выходов.
+
+- `prepare_document` готовит общую модель для обеих кнопок. Модуль `service_circuit_review.py` проверяет документ через `project_checks`, находит длинные участки через `inspect_path` и показывает их на плане через `show_preview`. Проверка полей использует `write_parameters(check_only=True)`. Предпросмотр передаёт проекцию рёбер в `create_route_line_segments(clear_previous=False)` и откатывает группу транзакций после просмотра.
+
+- `calculate_document` собирает приборы, линии и шахты, считает пути по графу и применяет запас. `apply_route_stock` использует исходную разбивку длины, поэтому повторная обработка не умножает запас.
+- `configure_fire_routes` читает состав цепей и адреса экземпляров через `param_to_text`. Используются `is_isolator`, `get_element_level` и `element_point`. Выходы СПА к исполнительным устройствам рассматриваются отдельно от шлейфа. Название поля адреса, пустые значения и неоднозначные совпадения попадают в `report_table`.
+- `loop_span` расширяет разбор `parse_device_address` для многоканальных устройств. `expand_loops` разделяет магистраль и цепи изоляторов. `link_circuit_branches` находит ветви по ID источников и нагрузок до фильтрации выделения.
+- `diagnose_route` получает ID линий у разрыва, расстояния до линии и сведения о шахтах из графа без изменения его связности.
+- `mezzanine_pairs` выделяет пары уровней одного этажа для проверки местных переходов СПС в `junction_candidates` и `calculate_assigned_transition`. Маршрут и длины участков определяются через `attachment_options`, `route_sequence` и `classify_lengths`.
+
 ## scs_rack_core.py / scs_rack.py
 
 `check_config` проверяет профиль, `selected_ports` считает порты выделения по семействам,
