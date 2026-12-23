@@ -481,7 +481,7 @@ def _circle(doc, view, center, radius, style):
 
 
 def _arrow(doc, view, start, end, style):
-    _curve(doc, view, Line.CreateBound(start, end), style)
+    lines = [_curve(doc, view, Line.CreateBound(start, end), style)]
     length = start.DistanceTo(end)
     head = min(ft(ARROW_HEAD_MM), length / 2.0)
     ux, uy = (start.X - end.X) / length, (start.Y - end.Y) / length
@@ -489,7 +489,8 @@ def _arrow(doc, view, start, end, style):
         cos_a, sin_a = math.cos(angle), math.sin(angle)
         tip = XYZ(end.X + (ux * cos_a - uy * sin_a) * head,
                   end.Y + (ux * sin_a + uy * cos_a) * head, end.Z)
-        _curve(doc, view, Line.CreateBound(end, tip), style)
+        lines.append(_curve(doc, view, Line.CreateBound(end, tip), style))
+    return lines
 
 
 def _note(doc, view, point, text, note_type):

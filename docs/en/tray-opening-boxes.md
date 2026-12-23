@@ -36,7 +36,38 @@ A 300 × 100 mm tray crossing a 200 mm wall at right angles needs 400 × 200 mm 
 
 For slanted walls, extreme oblique crossings and inclined routes through sloped slabs or roofs, the tool intersects the rectangular route envelope with the host solid. The box stays upright and covers the entry and exit, including slope variation across the enlarged opening. Round and oval sections may receive extra clearance on complex crossings.
 
-Both commands group pipes whose EIR footprints overlap in one host on one level. ZNP is applied once per group. Select all member pipes to update their shared box.
+## Shared boxes for neighboring routes
+
+Select all relevant straight trays, ducts, pipes and conduits together. Mixed groups are supported. Their footprints including insulation and EIR must overlap on the same host, level and link instance. Chains of overlaps count. A shared edge alone does not. Slab checks account for rotated sections.
+
+ZNP applies once to the group envelope. Select the whole group to update it. Multiple existing boxes in a group are left unchanged and reported for review.
+
+## Boxes above openings
+
+Both commands check doors and rectangular Revit openings on the same level in the same wall. Windows are excluded. The horizontal gap along the wall between the finished box and the opening must be **1,000 mm or less**. Overlapping spans have zero gap.
+
+The check never shifts the box sideways or upward. Its location follows the routes. The full box including EIR and ZNP must fit between the jambs with its bottom at or above the opening head.
+
+A misaligned box stays on the route and turns red on the plan. The report links to the box and lists **Not aligned above the opening** with the opening ID. Repeat placement after correcting the route to refresh the highlight.
+
+## Move guidance
+
+Both commands tag the actual box and add a separate note for conflicts. A green arrow and outline indicate the proposed position on plan. Right and up on plan follow the view axes. Raise and lower refer to elevation. A vertical-only move uses a note alone. The report lists each position, reason and proposed displacement in millimetres.
+
+The command checks the proposed envelope against the original host and neighboring structures in the selected models. Rerunning refreshes the managed annotations. If no target is found, the note requests manual or structural review. Guidance does not change routing, dimensions, grouping or task publication.
+
+**Occupied locations.** Both commands check the full proposed box, including EIR and ZNP, in the active model and every loaded link instance, even when only one structural link was selected. Checks cover pipes, ducts, trays, conduits, flexible segments, fittings, accessories, insulation, MEP fabrication parts, mechanical and electrical equipment. Only the original box routes and their layers in the active model are excluded.
+
+Occupied or unverifiable candidates are skipped. If no suitable target is found, the arrow is omitted. When MEP blocks a candidate and the search fails, the note and report identify one blocking model and element ID. Check the route on either side of the opening separately.
+
+### Additional checks in structural links
+
+Walls and slabs in links with a separate **KR** or **КР** model title token use the supplied structural openings presentation dated 9 Dec 2025, slides 4–17, regardless of material.
+
+- Above doors and rectangular openings, leave 200 mm above the head and prefer either jamb. For a straight wall without openings, prefer the midpoint between transverse supports or the wall midpoint. Checks include 400 mm from wall ends, 500 mm from transverse supports and either zero or at least 200 mm below a horizontal slab.
+- Boxes on the same host and plan need 200 mm separation in walls and 100 mm in slabs, preferably 200 mm in slabs. Close wall openings prompt a review of possible same-discipline grouping. Sides over 500 mm and sizes not divisible by 10 mm trigger review.
+- Slab checks use support and beam projections, the one-third wall length limit and the end and corner tables on slide 15. For unlisted dimensions and columns, a conservative band of six slab thicknesses prompts review. Skew projections can overestimate the restricted area.
+- The local search uses 1 m for ordinary clashes. For structural slabs it expands to six slab thicknesses plus box width and depth if larger. Structural walls also use bay and opening landmarks. Designers must check routing, upper-storey bearing, capitals, slab folds, support strips and punching shear. Proposed locations require structural review.
 
 ## Positions and plans
 
@@ -48,8 +79,10 @@ not expand the placement or clash detection scope.
 - Set the discipline in settings or leave it blank to use the VIS discipline. Set the exact position text parameter name or leave it blank to find a unique writable instance text field whose name ends in the words «Позиция» and «Текст». A failed position write rolls back that box.
 - Numbering is independent for each discipline, floor and host kind. The first wall boxes on floor 2 are **СС-2.С.1** and **СС-2.С.2**. The first floor box is **СС-2.П.1**. Roofs share the floor sequence. Existing positions stay stable within their sequence. New numbers follow the highest occupied number.
 - Open the floor plans from the report. Both commands refresh their own plans on affected levels, including previously placed boxes and corresponding structures. VIS plans are separate by recipient. Placement creates floor plans only.
-- Red indicates overlap with another wall, slab or roof in the checked models. Touching alone does not count. Blue means clear, orange indicates an incomplete check. See the report for the model and neighboring element IDs.
-- The tool uses a loaded tag if it displays the expected position. Otherwise it places a text note with a leader, refreshed on the next placement. If a plan fails, the report lists a warning. Boxes are retained and that plan's changes roll back.
+- Red indicates an overlap, misalignment or clearance conflict. Touching alone does not count. Blue means clear, orange indicates an incomplete check or an item to review. See the report for the model and neighboring element IDs.
+- Under **Shift + click → Coordination plans → Box tag type**, leave **Automatic by position** to match the exact position or select a loaded family and type. An explicit tag displays its own fields, such as type name or comments. The box position parameter is preserved.
+- The list uses the saved box category and includes multi-category tags. After changing the box family, save the settings and reopen them. VIS has its own tag choice.
+- Repeat placement on the desired levels to apply changes. If a selected type is missing or displays no value, the report warns you and the plan shows a text leader with the position. Automatic matching also uses a text leader when no suitable tag is found. If a plan fails, the report lists a warning. Boxes are retained and that plan's changes roll back.
 
 ## Running again
 

@@ -204,3 +204,17 @@ def test_issue_and_withdraw_keep_actor_identity_in_event_snapshots():
     r,changes=c.withdraw(r,['a'],'Other-Revit','t2',windows_user='DOMAIN\\second')
     assert changes[0]['windows_user']=='DOMAIN\\second'
     assert r['issues'][0]['tasks'][0]['windows_user']=='DOMAIN\\first'
+
+
+def test_mixed_floor_passages_project_rotated_sections_and_require_real_overlap():
+    d=math.sqrt(.5)
+    a=geometry((0,0,0),(300,40,200),'floor',axis=(d,d,0))
+    b=geometry((0,0,0),(80,200,200),'floor',axis=(0,-1,0))
+    distant=geometry((-95,95,0),(10,10,200),'floor')
+    assert c.pipe_groups([a,b,distant],rotate_floors=True)==[[0,1],[2]]
+    result=c.merge_geometry([a,b],rotate_floors=True)
+    assert result['size_mm']==pytest.approx([300,280*d,200])
+    assert result['center_mm']==pytest.approx([0,0,0])
+    assert c.pipe_groups([a,distant],rotate_floors=True)==[[0],[1]]
+    with pytest.raises(ValueError):
+        c.merge_geometry([a,b])

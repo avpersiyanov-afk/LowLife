@@ -36,7 +36,7 @@ from Autodesk.Revit.DB import (
     BuiltInCategory, BuiltInParameter, BoundingBoxIntersectsFilter, ElementMulticategoryFilter,
     ElementTransformUtils, Family, FamilyInstance, FamilyPlacementType,
     FilteredElementCollector, FilteredWorksetCollector, GeometryInstance, Level, Line, PlanarFace, CylindricalFace, LocationCurve, LocationPoint,
-    Options, Outline, RevitLinkInstance, Solid, SolidCurveIntersectionOptions, StorageType,
+    Opening, Options, Outline, RevitLinkInstance, Transform, Solid, SolidCurveIntersectionOptions, StorageType,
     ViewDetailLevel, WorksetKind, XYZ, SubTransaction, TransactionStatus,
     BooleanOperationsUtils, BooleanOperationsType, CurveLoop, GeometryCreationUtilities,
 )
@@ -228,6 +228,8 @@ class _Source(object):
         self.inverse = self.transform.Inverse if link is not None else None
         self._solids = {}
         self._horizontal = {}
+        self._wall_openings = {}
+        self.kr = link is not None and core.is_architecture_or_structure_model(doc.Title, structural_only=True)
         self._host_indexes = {}
         self._host_queries = {}
         self._host_filters = {}
@@ -241,11 +243,55 @@ class _Source(object):
     def to_model_vector(self, v):
         return self.transform.OfVector(v) if self.transform is not None else v
 
-    def solids(self, element, options):
-        key = _id_int(element.Id)
+    def solids(self, element, options, strict=False):
+        key = (_id_int(element.Id), strict)
         if key not in self._solids:
-            self._solids[key] = _solids(element, options)
+            self._solids[key] = _solids(element, options, strict=True) if strict else _solids(element, options)
         return self._solids[key]
+
+    def wall_openings(self, wall, axis, options):
+        """Actual door heads and native rectangular cuts in model coordinates."""
+        key = (_id_int(wall.Id), tuple(axis))
+        if key in self._wall_openings:
+            return self._wall_openings[key]
+        from lowlife.parking_marks import solid_faces
+        from lowlife.skud_door_placement import _door_point
+        openings, doors, heads = [], {}, {}
+        for eid in wall.FindInserts(True, False, False, False):
+            insert = self.doc.GetElement(eid)
+            if isinstance(insert, Opening) and insert.IsRectBoundary:
+                points = [self.to_model(p) for p in insert.BoundaryRect]
+                xs = [core._dot(_t(p), axis) for p in points]
+                zs = [p.Z for p in points]
+                openings.append((min(xs), max(xs), min(zs), max(zs), _id_int(eid)))
+            elif (isinstance(insert, FamilyInstance) and insert.Category is not None and
+                  _id_int(insert.Category.Id) == int(BuiltInCategory.OST_Doors)):
+                doors[_id_int(eid)] = insert
+        if doors:
+            # Door symbols and swing arcs can be wider than the actual wall cut.
+            for solid in self.solids(wall, options):
+                for part in solid_faces(solid, self.transform or Transform.Identity):
+                    if part.up:
+                        continue
+                    for eid in wall.GetGeneratingElementIds(part.face):
+                        door_id = _id_int(eid)
+                        if door_id not in doors:
+                            continue
+                        xs = [core._dot(_t(self.to_model(p)), axis)
+                              for loop in part.face.EdgeLoops for edge in loop for p in edge.Tessellate()]
+                        if xs:
+                            heads.setdefault(door_id, []).append((min(xs), max(xs), part.z))
+        missing = []
+        for door_id, door in doors.items():
+            origin = _door_point(door)
+            if not heads.get(door_id) or origin is None:
+                missing.append(door_id)
+                continue
+            faces = heads[door_id]
+            openings.append((min(f[0] for f in faces), max(f[1] for f in faces),
+                             self.to_model(origin).Z, max(f[2] for f in faces), door_id))
+        self._wall_openings[key] = (openings, missing)
+        return openings, missing
 
     def hosts(self,categories,outline):
         """Native quick queries first; batch-local bounds index for large runs."""
@@ -581,6 +627,8 @@ class Result(object):
         self.by_box = {}
         self.text_labels = 0
         self.conflicts = []
+        self.opening_conflicts = 0
+        self.guidance = []
         self.warnings = []
         self.touched = set()
         self.updated = []
@@ -797,6 +845,19 @@ class BoxPlacer(object):
         count = len(self.existing)
         try:
             box = placement_box(route, crossing, self.settings, source, options, prepared)
+            warning, check_error = None, None
+            if box.kind == core.WALL:
+                try:
+                    openings, missing = source.wall_openings(crossing.host, box.x_dir, options)
+                    if missing:
+                        check_error = tr(u'Не определены границы дверей с ID {}.',
+                                         u'Unknown door cut boundaries for IDs {}.').format(
+                                             u', '.join(unicode(i) for i in missing))
+                    warning = core.opening_alignment_warning(
+                        box, (op for op in openings if op[3] > level.ProjectElevation), ft(1000))
+                except Exception as ex:
+                    check_error = tr(u'Не удалось проверить проёмы стены — {}',
+                                     u'Could not verify wall openings — {}').format(ex)
             if not in_scope(box, self.settings):
                 return
             origin = _xyz(box.origin(self.at_bottom))
@@ -806,13 +867,13 @@ class BoxPlacer(object):
             matches = {self.managed[k][0].UniqueId:self.managed[k] for k in keys if k in self.managed}
             if len(matches) > 1:
                 ids = sorted(_id_int(inst.Id) for inst, _ in matches.values())
-                raise ValueError(tr(u'К трубам группы уже привязаны боксы с ID {}. Проверьте их перед объединением.',
+                raise ValueError(tr(u'К коммуникациям группы уже привязаны боксы с ID {}. Проверьте их перед объединением.',
                                     u'Multiple existing boxes match this group (IDs {}). Review before merging.').format(
                                         u', '.join(unicode(i) for i in ids)))
             previous, old = next(iter(matches.values()), (None, {}))
             if previous is not None and not set(tasks.source_ids(old)).issubset(uids):
-                raise ValueError(tr(u'Выберите все трубы общего бокса. Если группа разделилась, проверьте прежний бокс.',
-                                    u'Select all pipes in the shared box. If the group split, review the previous box.'))
+                raise ValueError(tr(u'Выберите все коммуникации общего бокса. Если группа разделилась, проверьте прежний бокс.',
+                                    u'Select all routes in the shared box. If the group split, review the previous box.'))
             if previous is None:
                 other = self._existing_at(origin, _xyz(box.center))
                 if other is not None:
@@ -841,6 +902,11 @@ class BoxPlacer(object):
                         host_uid=crossing.host.UniqueId, host_link_uid=link_uid, kind=crossing.kind,
                         origin_bottom=self.at_bottom, size_params=[name for _, name in self.params],
                         level=info, coord_position=position)
+            for name, message in (('opening_warning', warning), ('opening_check_error', check_error)):
+                if message:
+                    data[name] = message
+                else:
+                    data.pop(name, None)
             if len(uids) > 1:
                 data['source_uids'] = uids
             if _id_int(crossing.host.Category.Id) == int(BuiltInCategory.OST_Roofs):
@@ -908,8 +974,8 @@ def enlarge_created(doc, result, symbol, settings, increase_mm):
 
 
 def placement_groups(routes, src, categories, options, settings, resolver, result, progress=None):
-    """Group overlapping pipe footprints per level, host and link before ZNP."""
-    pipes, groups = [], []
+    """Group overlapping route footprints per level, host and link before ZNP."""
+    passages, groups = [], []
     for index, route in enumerate(routes):
         if progress:
             progress(index)
@@ -924,28 +990,25 @@ def placement_groups(routes, src, categories, options, settings, resolver, resul
                 if not in_scope(prepared[0], settings):
                     continue
                 level, info = resolver.resolve(crossing)
-                if _id_int(route.Category.Id) == int(BuiltInCategory.OST_PipeCurves):
-                    pipes.append((route, crossing, prepared, level, info))
-                else:
-                    groups.append(([route], crossing, prepared, level, info))
+                passages.append((route, crossing, prepared, level, info))
             except Exception as ex:
                 result.failed.append((route, crossing, unicode(ex)))
-    pipes.sort(key=lambda item:item[0].UniqueId)
+    passages.sort(key=lambda item:item[0].UniqueId)
     shapes = []
-    for route, crossing, (box, projected), level, info in pipes:
+    for route, crossing, (box, projected), level, info in passages:
         shapes.append(dict(kind=box.kind, host_model=src.link.UniqueId if src.link is not None else 'local',
                            level_uid=level.UniqueId, host_uid=crossing.host.UniqueId, x_dir=box.x_dir,
                            center_mm=[mm(v) for v in box.center],
                            size_mm=[mm(v) for v in (box.width, box.depth, box.height)]))
-    for indices in tasks.pipe_groups(shapes):
-        route, crossing, (box, projected), level, info = pipes[indices[0]]
+    for indices in tasks.pipe_groups(shapes, rotate_floors=True):
+        route, crossing, (box, projected), level, info = passages[indices[0]]
         if len(indices) > 1:
-            merged = tasks.merge_geometry([shapes[i] for i in indices])
+            merged = tasks.merge_geometry([shapes[i] for i in indices], rotate_floors=True)
             w, d, h = [ft(v) for v in merged['size_mm']]
             box = core.Box(box.kind, tuple(ft(v) for v in merged['center_mm']),
                            merged['x_dir'], w, d, h, box.thickness)
-            projected = any(pipes[i][2][1] for i in indices)
-        groups.append(([pipes[i][0] for i in indices], crossing, (box, projected), level, info))
+            projected = any(passages[i][2][1] for i in indices)
+        groups.append(([passages[i][0] for i in indices], crossing, (box, projected), level, info))
     return groups
 
 
