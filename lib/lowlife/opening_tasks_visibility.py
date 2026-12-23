@@ -6,6 +6,7 @@ from Autodesk.Revit.DB import (BuiltInCategory, DisplayStyle, ElementId, Element
     BoundingBoxIntersectsFilter, Outline)
 from lowlife.loi_check import _hide_by_filter, _hide_other_categories, _keep_with_nested
 from lowlife import tray_boxes as boxes
+from lowlife.tray_boxes_core import is_architecture_or_structure_model
 
 STRUCTURES = ('OST_Walls','OST_Floors','OST_StructuralColumns',
               'OST_StructuralFraming','OST_StructuralFoundation','OST_Roofs')
@@ -16,9 +17,9 @@ def structural_categories():
     return set(int(getattr(BuiltInCategory,n)) for n in STRUCTURES)
 
 
-def transparent_structures(doc, view, links=None):
+def transparent_structures(doc, view, links=None, categories=None):
     """Fade only structural context, preserving other graphic overrides."""
-    for cid in structural_categories():
+    for cid in (structural_categories() if categories is None else categories):
         category=ElementId(cid)
         if view.CanCategoryBeHidden(category):
             overrides=view.GetCategoryOverrides(category)
@@ -39,9 +40,9 @@ def configure(doc, view, elements, structures=False, cache=None, source_ids=None
     keep=_keep_with_nested(doc,set(boxes._id_int(e.Id) for e in elements))
     allowed=set(boxes._id_int(e.Category.Id) for e in elements if e.Category is not None)
     structural=structural_categories() if structures else set()
-    if source_ids is not None:
-        structural.intersection_update(int(c) for c in (BuiltInCategory.OST_Walls,
-                                        BuiltInCategory.OST_Floors, BuiltInCategory.OST_Roofs))
+    if structures and source_ids is not None:
+        # Coordination plans also need architectural (non-structural) columns.
+        structural.add(int(BuiltInCategory.OST_Columns))
     allowed.update(structural)
     if structures:
         allowed.add(int(BuiltInCategory.OST_RvtLinks))
@@ -54,13 +55,23 @@ def configure(doc, view, elements, structures=False, cache=None, source_ids=None
             cache["links"]=list(FilteredElementCollector(doc).OfClass(RevitLinkInstance))
         links = cache["links"]
         if source_ids is not None:
+            # Context is independent of task ownership. Keep explicit source
+            # instances too, including models without a discipline in their title.
+            if "context_links" not in cache:
+                context = set()
+                for link in links:
+                    linked = link.GetLinkDocument()
+                    if linked is not None and is_architecture_or_structure_model(linked.Title):
+                        context.add(link.UniqueId)
+                cache["context_links"] = context
+            source_ids = cache["context_links"].union(source_ids)
             for link in links:
                 if link.UniqueId in source_ids and link.IsHidden(view):
                     view.UnhideElements(List[ElementId]([link.Id]))
                 elif link.UniqueId not in source_ids and not link.IsHidden(view) and link.CanBeHidden(view):
                     view.HideElements(List[ElementId]([link.Id]))
             links = [link for link in links if link.UniqueId in source_ids]
-        transparent_structures(doc, view, links)
+        transparent_structures(doc, view, links, structural)
     scoped=allowed-structural-set([int(BuiltInCategory.OST_RvtLinks)])
     key=tuple(sorted(scoped))
     if key not in cache:

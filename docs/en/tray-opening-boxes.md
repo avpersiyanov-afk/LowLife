@@ -40,6 +40,11 @@ Both commands group pipes whose EIR footprints overlap in one host on one level.
 
 ## Positions and plans
 
+Plans also show all loaded links with a separate AR, KR, АР or КР token in
+the model title. Visible categories include walls, floors, architectural and
+structural columns, beams, foundations and roofs. These additional links do
+not expand the placement or clash detection scope.
+
 - Set the discipline in settings or leave it blank to use the VIS discipline. Set the exact position text parameter name or leave it blank to find a unique writable instance text field whose name ends in the words «Позиция» and «Текст». A failed position write rolls back that box.
 - Numbering is independent for each discipline, floor and host kind. The first wall boxes on floor 2 are **СС-2.С.1** and **СС-2.С.2**. The first floor box is **СС-2.П.1**. Roofs share the floor sequence. Existing positions stay stable within their sequence. New numbers follow the highest occupied number.
 - Open the floor plans from the report. Both commands refresh their own plans on affected levels, including previously placed boxes and corresponding structures. VIS plans are separate by recipient. Placement creates floor plans only.

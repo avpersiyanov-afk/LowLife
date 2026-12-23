@@ -241,6 +241,50 @@ def test_control_visibility_isolates_boxes_and_preserves_structures_only_on_plan
 
 
 
+def test_coordination_plans_show_both_disciplines_for_either_recipient():
+    from lowlife import tray_boxes_core
+    class Id(int):
+        InvalidElementId = -1
+    class Plan:
+        Id = 101
+        UniqueId = 'plan'
+        def HideElements(self, ids):
+            self.hidden.update(ids)
+        def UnhideElements(self, ids):
+            self.hidden.difference_update(ids)
+
+    def link(key, title):
+        return NS(Id=key, UniqueId=str(key), CanBeHidden=lambda v: True,
+                  IsHidden=lambda v: key in v.hidden,
+                  GetLinkDocument=lambda: NS(Title=title) if title else None)
+
+    links = [link(10, 'Проект-АР_1'), link(11, 'Building-KR_2'),
+             link(12, 'АР_Корпус-2'), link(13, 'aR.rvt'), link(14, 'Проект-КР'),
+             link(15, 'Parking-ОВ'), link(16, None), link(17, 'Custom host')]
+    cats, faded = [], []
+    scope = dict(ElementId=Id, View=Plan, List=Lists, ElementMulticategoryFilter=lambda ids: ids,
+                 DisplayStyle=NS(ShadingWithEdges=1), RevitLinkInstance=object,
+                 transparent_structures=lambda doc,v,ls,*args: faded.append({l.Id for l in ls}),
+                 BuiltInCategory=NS(OST_Walls=2,OST_Floors=3,OST_RvtLinks=4,OST_Roofs=5,
+                                    OST_StructuralColumns=6,OST_StructuralFraming=7,OST_TextNotes=8,OST_Columns=9),
+                 boxes=NS(_id_int=int), structural_categories=lambda: {2,3,5,6,7},
+                 is_architecture_or_structure_model=tray_boxes_core.is_architecture_or_structure_model,
+                 _keep_with_nested=lambda doc, ids: ids,
+                 _hide_other_categories=lambda doc,v,ids,**kw: cats.append(ids),
+                 _hide_by_filter=lambda *a: None, FilteredElementCollector=lambda doc: Collector())
+    configure=load_function('opening_tasks_visibility.py','configure',scope)
+    cache={'links':links}
+    for selected in ({'10'}, {'11'}, {'17'}, set()):
+        v=Plan()
+        v.hidden={10,11,12,13,14,17}
+        configure(None,v,[box(1,'Draft')],structures=True,cache=cache,source_ids=selected)
+        expected={10,11,12,13,14} | set(map(int,selected))
+        assert faded[-1]==expected
+        assert v.hidden==set(range(10,18))-expected
+        assert cats[-1]==set(range(1,10))
+        assert len(selected)<=1
+
+
 def test_transparent_structure_context_keeps_box_and_existing_graphics():
     changed=[]
     class Graphics:
