@@ -4,6 +4,7 @@ from Autodesk.Revit.UI.Selection import ISelectionFilter
 from Autodesk.Revit.DB import (BuiltInCategory, ConnectorProfileType, InsulationLiningBase,
                                 Line, LocationCurve)
 from lowlife import tray_boxes as boxes
+from lowlife.detector_access import _param_mm
 from lowlife.i18n import tr
 
 CATEGORY_NAMES = ('OST_CableTray', 'OST_DuctCurves', 'OST_PipeCurves', 'OST_Conduit')
@@ -30,6 +31,10 @@ class Route(object):
         connector = connectors[0]
         if connector.Shape == ConnectorProfileType.Round:
             self.Width = self.Height = 2.0 * connector.Radius
+            if boxes._id_int(element.Category.Id) == int(BuiltInCategory.OST_PipeCurves):
+                outer = _param_mm(element, 'RBS_PIPE_OUTER_DIAMETER')
+                if outer:
+                    self.Width = self.Height = max(self.Width, boxes.ft(outer))
         elif connector.Shape in (ConnectorProfileType.Rectangular, ConnectorProfileType.Oval):
             self.Width, self.Height = connector.Width, connector.Height
         else:

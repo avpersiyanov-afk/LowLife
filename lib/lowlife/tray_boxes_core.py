@@ -155,7 +155,8 @@ def wall_box(center, tray_dir, wall_dir, crossing_len, tray_width, tray_height,
 
 
 def floor_box(center, tray_dir, width_dir, crossing_len, tray_width, tray_height,
-              extra, depth_extra, max_slope_deg, allow_sloped=False, round_section=False):
+              extra, depth_extra, max_slope_deg, allow_sloped=False, round_section=False,
+              align_pipe=False):
     u"""Бокс в перекрытии. tray_dir — ось лотка; allow_sloped разрешает наклон.
     width_dir — пространственное направление ширины сечения, crossing_len —
     длина оси лотка внутри перекрытия. По умолчанию сохраняется старый допуск.
@@ -166,6 +167,10 @@ def floor_box(center, tray_dir, width_dir, crossing_len, tray_width, tray_height
         return None, SKIP_SLOPED
     x_dir = horizontal(width_dir) or (1.0, 0.0, 0.0)
     if allow_sloped:
+        # A circular pipe's connector can roll independently of the slab.
+        # Project onto common axes before computing the swept dimensions.
+        if align_pipe and round_section:
+            x_dir = (1.0, 0.0, 0.0)
         y_dir=(-x_dir[1],x_dir[0],0.0)
         spans=_oblique_spans(d,width_dir,(0.0,0.0,1.0),(x_dir,y_dir),crossing_len,
                              tray_width,tray_height,round_section)

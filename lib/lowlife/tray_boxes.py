@@ -34,7 +34,7 @@ except NameError:
     unicode = str
 
 import math
-from lowlife.i18n import tr
+from lowlife.i18n import source_text, tr
 from lowlife.slab_marks_core import BoxGrid
 from datetime import datetime
 
@@ -405,7 +405,18 @@ def box_for(tray, crossing, settings):
                              section_x=section_x,round_section=round_section)
     return core.floor_box(crossing.center(), d, section_x or tray_width_direction(tray), crossing.length(),
                           tray.Width, tray.Height, extra, depth_extra, slope,
-                          allow_sloped=section_x is not None,round_section=round_section)
+                          allow_sloped=section_x is not None,round_section=round_section,
+                          align_pipe=round_section and _id_int(tray.Category.Id)==int(BuiltInCategory.OST_PipeCurves))
+
+
+def needs_vertical_fit(box,crossing,source,options,direction):
+    """Validate every member before a group uses its first route for fitting."""
+    if box.kind!=core.FLOOR or source.horizontal_host(crossing.host,options):
+        return False
+    if abs(abs(direction[2])-1.0)>1e-8:
+        raise ValueError(tr(u'Для наклонной кровли или плиты пока поддерживается только вертикальная коммуникация.',
+                            u'Only vertical routes are supported through sloped roofs or slabs.'))
+    return True
 
 
 def fit_vertical_host(box,crossing,source,options,direction,depth_extra):
@@ -414,10 +425,8 @@ def fit_vertical_host(box,crossing,source,options,direction,depth_extra):
     The source solids are reused. A vertical extrusion of the final rectangle
     clips the host itself, preserving ridges/valleys and internal shape changes.
     """
-    if box.kind!=core.FLOOR or source.horizontal_host(crossing.host,options):return box
-    if abs(abs(direction[2])-1.0)>1e-8:
-        raise ValueError(tr(u'Для наклонной кровли или плиты пока поддерживается только вертикальная коммуникация.',
-                            u'Only vertical routes are supported through sloped roofs or slabs.'))
+    if not needs_vertical_fit(box,crossing,source,options,direction):
+        return box
     bounds=crossing.host.get_BoundingBox(None)
     if bounds is None:
         raise ValueError(tr(u'Нет геометрии кровли или перекрытия.',u'Roof or slab geometry is missing.'))
@@ -503,11 +512,11 @@ class BoxPlacer(object):
 
     # --- поиск уже стоящего --------------------------------------------
 
-    def _existing_at(self, origin, center):
+    def _existing_at(self, origin, center, candidates=None):
         u"""Уже стоящий бокс: точка вставки ближе SAME_BOX_MM к нужной или
         габарит бокса накрывает середину пересечения."""
         tol = ft(SAME_BOX_MM)
-        for inst in self.existing:
+        for inst in (self.existing if candidates is None else candidates):
             if inst.Location.Point.DistanceTo(origin) <= tol:
                 return inst
             bbox = inst.get_BoundingBox(None)
@@ -604,7 +613,7 @@ class BoxPlacer(object):
                     return
                 raise ValueError(tr(u"В настройке «Параметр фильтра по конструкции» указано «{}». Такой параметр отсутствует у бокса, недоступен для записи или не является текстовым параметром экземпляра. Проверьте это поле в настройках команды; оно предназначено для значений «стена»/«перекрытие».",
                                     u"The Host filter parameter setting specifies '{}'. This parameter is missing on the box, read-only, or is not a text instance parameter. Check that setting; it stores wall/floor classification.").format(name))
-            if not param.Set(u"стена" if kind == core.WALL else u"перекрытие"):
+            if not param.Set(source_text(u"стена" if kind == core.WALL else u"перекрытие")):
                 raise ValueError(tr(u"Не удалось записать параметр «{}».", u"Could not write parameter '{}'.").format(name))
         except Exception as ex:
             if required:

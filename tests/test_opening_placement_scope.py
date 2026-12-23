@@ -7,6 +7,113 @@ from lowlife import tray_boxes_core as core
 ROOT=Path(__file__).parents[1]
 
 
+def placement_fixture(monkeypatch):
+    """All four axes are inside the neighboring family's expanded bounds."""
+    import sys
+    from unittest.mock import Mock
+    from lowlife import opening_tasks_core as tasks
+    from lowlife import opening_levels_core
+    tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_revit.py').read_text(encoding='utf-8'))
+    methods=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('place','placement_groups')]
+    monkeypatch.setitem(sys.modules,'lowlife.opening_levels',NS(assign_level=lambda *a:None))
+    monkeypatch.setitem(sys.modules,'lowlife.opening_tasks_views',NS(sync_selection_filters=lambda *a:None))
+    host=NS(UniqueId='wall',Category=NS(Id=1))
+    crossing=NS(host=host,kind='wall')
+    source=NS(UniqueId='link',GetLinkDocument=lambda:object())
+    routes=[NS(UniqueId=str(i),Id=i,element=i,Category=NS(Id=1),Location=NS(Curve=NS(Direction=None))) for i in range(4)]
+    doc=Mock()
+    existing=NS(Id=22,UniqueId='old',data=dict(owner_uid='old',task_id='old-task',source_uid='0',
+                host_uid='wall',host_link_uid='link',recipient='KR'),Location=Mock())
+    existing.Location.Rotation=0
+    instances=[existing]
+    placer=Mock(at_bottom=False,existing=list(instances),result=NS(filter_errors=[],missing_params=set()))
+    placer.level_resolver.resolve.return_value=(NS(UniqueId='level'),{})
+    placer._existing_at.side_effect=lambda origin,center,candidates=None:next(iter(
+        placer.existing if candidates is None else candidates),None)
+    def create(*args):
+        inst=NS(UniqueId=str(len(instances)),data=None)
+        instances.append(inst)
+        placer.existing.append(inst)
+        return inst
+    placer._create.side_effect=create
+    def shape(r,*args):
+        return core.Box('wall',(r.Id*70,0,0),(1,0,0),150,200,150,200),None
+    boxes=Mock(BoxPlacer=lambda *args:placer,box_for=shape,mm=float,ft=float,
+               fit_vertical_host=lambda box,*args:box,_id_int=int)
+    boxes._Source.return_value=NS(link=source,doc=object())
+    placer._apply_sizes.side_effect=lambda i,b:setattr(i,'sizes',dict(w=b.width,d=b.depth,h=b.height))
+    store=Mock(registry=lambda doc:tasks.empty_registry(),model_id=lambda doc:'model',
+               write=lambda inst,data:setattr(inst,'data',data))
+    scope=dict(core=tasks,geometry=core,store=store,metadata=lambda i:i.data,boxes=boxes,unicode=str,opening_levels_core=opening_levels_core,
+               FilteredElementCollector=lambda doc:NS(OfClass=lambda cls:instances),FamilyInstance=object,
+               Options=NS,ViewDetailLevel=Mock(),coalesce_crossings=lambda *args:[crossing],
+               SubTransaction=lambda doc:Mock(Commit=lambda:1),TransactionStatus=NS(Committed=1,Started=0),
+               LocationPoint=object,ElementTransformUtils=Mock(),XYZ=Mock(),Line=Mock(),
+               read_size=lambda i,k:i.sizes[k],BuiltInCategory=NS(OST_Roofs=2,OST_PipeCurves=3),host_geometry=Mock(),
+               visible_issue=Mock(),tr=lambda ru,en:en)
+    exec(compile(ast.Module(body=methods,type_ignores=[]),'place','exec'),scope)
+    settings=dict(opening_increase='auto',opening_json_param='',box_width_param='w',
+                  box_depth_param='d',box_height_param='h')
+    return routes,instances,placer,lambda rr:scope['place'](doc,rr,source,None,settings,None)
+
+
+def test_vis_duct_neighbors_keep_independent_drafts_and_manual_boxes_still_block(monkeypatch):
+    routes,instances,placer,place=placement_fixture(monkeypatch)
+    entries,errors=place(routes)
+    assert not errors
+    assert len(entries)==4 and entries[0][2].data['task_id']=='old-task'
+    assert len({inst.data['task_id'] for inst in instances})==4
+    manual=NS(Id=501,UniqueId='manual',data=None)
+    placer.existing=list(instances)+[manual]
+    routes[0].UniqueId='new'
+    entries,errors=place(routes[:1])
+    assert not entries and len(errors)==1 and 'unmanaged' in errors[0][1]
+    assert '501' in errors[0][1]
+
+
+def test_empty_model_does_not_treat_first_created_box_as_unmanaged(monkeypatch):
+    routes,instances,placer,place=placement_fixture(monkeypatch)
+    instances.clear()
+    placer.existing=[]
+    for route in routes:
+        route.Category.Id=3
+    entries,errors=place(routes)
+    assert not errors and len(entries)==len(instances)==1
+    assert instances[0].data['source_uids']==['0','1','2','3']
+    assert instances[0].sizes==dict(w=460,d=200,h=250)
+
+
+def test_pipe_placement_preserves_guid_reverses_order_and_rejects_partial_update(monkeypatch):
+    routes,instances,placer,place=placement_fixture(monkeypatch)
+    for route in routes:
+        route.Category.Id=3
+    for selection in (routes,routes[::-1]):
+        entries,errors=place(selection)
+        assert not errors and len(entries)==len(instances)==1
+        inst=entries[0][2]
+        assert inst.data['task_id']=='old-task'
+        assert inst.data['source_uids']==['0','1','2','3']
+        assert inst.sizes==dict(w=460,d=200,h=250)
+    entries,errors=place(routes[1:2])
+    assert not entries and 'all pipes' in errors[0][1]
+    assert inst.sizes['w']==460
+
+
+def test_pipe_group_with_two_previous_drafts_preserves_both_for_review(monkeypatch):
+    routes,instances,placer,place=placement_fixture(monkeypatch)
+    for route in routes:
+        route.Category.Id=3
+    second=NS(Id=502,UniqueId='other',data=dict(instances[0].data,owner_uid='other',source_uid='1',task_id='other-task'))
+    instances.append(second)
+    placer.existing=list(instances)
+    entries,errors=place(routes)
+    assert not entries and len(errors)==4
+    assert all('Multiple existing' in error for _,error in errors)
+    assert all('22, 502' in error for _,error in errors)
+    assert [i.data['task_id'] for i in instances]==['old-task','other-task']
+    placer._apply_sizes.assert_not_called()
+
+
 def test_preflight_cancel_stops_before_selection_or_model_operations():
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_ui.py').read_text(encoding='utf-8'))
     fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='place')

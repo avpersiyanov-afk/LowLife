@@ -3622,6 +3622,11 @@ FIREBOX — одно свободное пространство с `firebox_wid
 `opening_tasks_mep.py` — trays/ducts/pipes/conduits envelope adapter for `tray_boxes` geometry.
 `opening_tasks_storage.py` — JSON parameter writes and model DataStorage/Extensible Storage.
 `opening_tasks_revit.py` — draft placement, publication, native KR openings and VIS confirmations.
+`opening_tasks_revit.placement_groups` groups pipe crossings per host, link and resolved level.
+`opening_tasks_core.pipe_groups` projects EIR rectangles to the host face and uses
+`parking_marks_core.group_boxes` for connected components. `merge_geometry` supplies
+the envelope before ZNP. `source_ids` reads legacy source_uid and grouped source_uids.
+`opening_levels_core.level_pairs` parses per-model exact level overrides before mask matching.
 `opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and three role windows.
 `opening_tasks_core.model_id` uses the central GUID on Revit Server. For file-based
 worksharing it passes the central path to `engineering_revit.profile_token` so local

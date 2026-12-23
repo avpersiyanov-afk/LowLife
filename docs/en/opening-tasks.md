@@ -60,6 +60,24 @@ Do not duplicate a model with its identifiers for another project.
 
 ## VIS
 
+Select all neighboring pipes in one run. VIS includes the outside diameter,
+insulation and EIR clearance on both sides. Overlapping rectangular footprints
+on the same host face are grouped transitively within one link and level.
+The axes must be compatible. Round pipes through slabs use common plan axes
+and include the drift through the slab, independent of connector rotation.
+Ducts remain independent. Apply ZNP once to the combined envelope. In auto mode,
+a 363 × 156 mm EIR envelope becomes a 463 × 256 mm opening.
+
+The report lists all source IDs. The 3D preview shows all member pipes.
+Select the whole group to update it and retain the original task GUID.
+A partial selection or multiple existing tasks in one group require review.
+The command leaves these tasks intact. Withdraw issued tasks separately.
+
+In VIS settings, use **Level mapping for this model** for explicit exceptions.
+Enter full names as `linked level => VIS level`. Separate pairs with a semicolon.
+Each linked name must map to exactly one existing level. This model-specific
+mapping takes precedence over the mask. Other levels keep the usual matching rules.
+
 - Place/update boxes on selected straight trays, ducts, pipes and conduits.
   Round/oval profiles use a rectangular envelope. Duct/pipe insulation is included.
   Straight routes may cross vertical walls or horizontal floors at an incline.

@@ -1,27 +1,51 @@
 # -*- coding: utf-8 -*-
 """Deterministic level matching and vertical-hit selection, without Revit."""
-from lowlife.i18n import tr
+import re
+from lowlife.i18n import source_text, tr
 from lowlife.level_name_template import LevelNameTemplate, DEFAULT_TEMPLATE
 
 
 # В АР корпус ПЧ обозначается уровнем как 0. Сопоставляем только эти два
 # обозначения, сохраняя исходные имена уровней и сообщения пользователю.
-BUILDING_ALIASES = {u'пч': u'0', u'0': u'0'}
+BUILDING_ALIASES = {source_text(u'пч'): u'0', u'0': u'0'}
+_BUILDING_GROUP = re.compile(source_text(u'^(\\d+)\\s*и\\s*(\\d+)$'), re.UNICODE)
 
 
-def _building_key(value):
+def _building_key(value, fallback=False):
     value = (value or u'').strip().lower()
+    if fallback:
+        value = _BUILDING_GROUP.sub(source_text(u'\\1 и \\2'), value)
     return BUILDING_ALIASES.get(value, value)
 
 
-def match_level(levels,name,elevation,tolerance=1.0/304.8,template=None,identity_only=False):
+def level_pairs(text):
+    """Explicit, model-specific exceptions. Never infer a different floor."""
+    pairs = {}
+    for pair in (text or u'').split(';'):
+        if not pair.strip():
+            continue
+        names = [name.strip() for name in pair.split('=>')]
+        if len(names) != 2 or not all(names) or names[0] in pairs:
+            raise ValueError(tr(u'Проверьте соответствие уровней «{}». Укажите каждую пару один раз в формате «уровень связи => уровень ВИС».',
+                                u'Check level mapping "{}". Use each linked level once in the form "linked level => VIS level".').format(pair))
+        pairs[names[0]] = names[1]
+    return pairs
+
+
+def match_level(levels,name,elevation,tolerance=1.0/304.8,template=None,identity_only=False,pairs=None):
+    if pairs and name in pairs:
+        exact = [lv for lv in levels if lv['name'] == pairs[name]]
+        if len(exact) != 1:
+            raise ValueError(tr(u'Проверьте соответствие уровней. Требуется один уровень ВИС с именем «{}».',
+                                u'Check the level mapping. Exactly one VIS level named "{}" is required.').format(pairs[name]))
+        return exact[0]
     template=template if isinstance(template,LevelNameTemplate) else LevelNameTemplate(template or DEFAULT_TEMPLATE)
     if template.error:
         raise ValueError(template.error)
     source=template.parse(name,with_discipline=True)
     if source is not None:
         source_identity = template.identity(name, ignore_auxiliary=True) if identity_only else source[:2]
-        source_key = (_building_key(source_identity[0]), source_identity[1])
+        source_key = (_building_key(source_identity[0],identity_only), source_identity[1])
         matched=[]
         for level in levels:
             parts=template.parse(level['name'],with_discipline=True)
@@ -29,13 +53,13 @@ def match_level(levels,name,elevation,tolerance=1.0/304.8,template=None,identity
                 continue
             candidate_identity = (template.identity(level['name'], ignore_auxiliary=True)
                                   if identity_only else parts[:2])
-            key = (_building_key(candidate_identity[0]), candidate_identity[1])
+            key = (_building_key(candidate_identity[0],identity_only), candidate_identity[1])
             if key==source_key:
                 matched.append((level,parts))
         if not matched:
             raise ValueError(tr(u'По маске уровней не найден этаж «{}» корпуса «{}» в текущей модели. Проверьте имена и маску; другой этаж автоматически не выбирается.',
                                 u'No level matches floor "{}" in building "{}" in the current model. Check names and the level mask; another floor is not selected automatically.').format(source_key[1],source_key[0]))
-        ar=[item for item in matched if item[1][3] in (u'ар','ar')]
+        ar=[item for item in matched if item[1][3] in (source_text(u'ар'),'ar')]
         matched=ar or matched
         if identity_only:
             primary=[item for item in matched if not item[1][2].strip() and

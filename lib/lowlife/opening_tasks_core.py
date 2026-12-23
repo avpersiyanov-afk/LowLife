@@ -76,6 +76,11 @@ def geometry_equal(a, b, tolerance_mm=0.1):
             and all(abs(x-y) < 1e-8 for x, y in zip(a['x_dir'], b['x_dir'])))
 
 
+def source_ids(record):
+    """Keep the original single-source format readable across revisions."""
+    return sorted(set(record.get('source_uids', [])) | set([record['source_uid']]))
+
+
 def issue(registry, drafts, project, discipline, author, when, recipient='KR',windows_user=''):
     """Explicit selected scope. Missing tasks NEVER become withdrawn implicitly."""
     validate_recipient(recipient)
@@ -103,7 +108,7 @@ def issue(registry, drafts, project, discipline, author, when, recipient='KR',wi
         if old and (old['source_model'] != draft['source_model'] or old['project'] != project):
             raise ValueError(tr(u'Конфликт идентификатора задания или кода проекта',u'Task identity or project conflict'))
         if (old and old['status'] == 'issued' and geometry_equal(old['geometry'], draft['geometry'])
-                and old['source_uid'] == draft['source_uid'] and old['discipline'] == discipline
+                and source_ids(old) == source_ids(draft) and old['discipline'] == discipline
                 and old.get('object_part','')==draft.get('object_part','')
                 and old.get('level')==draft.get('level')):
             continue
@@ -161,6 +166,29 @@ def incoming_state(record, receipt, opening_exists=True):
     return receipt['status']
 
 
+def _host_ranges(g, axes):
+    center = [sum(p*q for p,q in zip(g['center_mm'], ax)) for ax in axes]
+    return [(v-size/2.0,v+size/2.0) for v,size in zip(center,g['size_mm'])]
+
+
+def pipe_groups(geometries):
+    """Connected EIR footprints on the same host face, before adding ZNP."""
+    from lowlife.parking_marks_core import group_boxes
+    buckets = {}
+    for i,g in enumerate(geometries):
+        x = g['x_dir']
+        axes = [x, (-x[1],x[0],0), (0,0,1)]
+        key = (g['host_model'],g['host_uid'],g.get('level_uid'),g['kind'],tuple(round(v,7) for v in x))
+        spans = _host_ranges(g,axes)
+        a,b = spans[0],spans[2 if g['kind']=='wall' else 1]
+        buckets.setdefault(key,[]).append((i,(a[0],b[0],a[1],b[1])))
+    groups = []
+    for items in buckets.values():
+        for indices in group_boxes([rect for _,rect in items],tol=-1e-6):
+            groups.append([items[j][0] for j in indices])
+    return sorted(groups)
+
+
 def merge_geometry(geometries):
     """Bounding rectangle in one host's frame; no cross-host or rotated merges."""
     first = geometries[0]
@@ -175,8 +203,7 @@ def merge_geometry(geometries):
             raise ValueError(tr(u'Объединять можно только задания одной конструкции',u'Merge requires a single host'))
         if any(abs(a-b)>1e-6 for a,b in zip(g['x_dir'], axis)):
             raise ValueError(tr(u'Для объединения нужна одинаковая ориентация',u'Merge requires matching orientation'))
-        c = [sum(p*q for p,q in zip(g['center_mm'], ax)) for ax in axes]
-        ranges.append([(v-size/2.0,v+size/2.0) for v,size in zip(c,g['size_mm'])])
+        ranges.append(_host_ranges(g,axes))
     lo = [min(r[i][0] for r in ranges) for i in range(3)]
     hi = [max(r[i][1] for r in ranges) for i in range(3)]
     local = [(a+b)/2.0 for a,b in zip(lo,hi)]
@@ -201,6 +228,8 @@ def change_kinds(old, new, tolerance_mm=0.1):
         changes.append('rehosted')
     if old.get('level')!=new.get('level'):
         changes.append('level')
+    if ('source_uids' in old or 'source_uids' in new) and source_ids(old)!=source_ids(new):
+        changes.append('sources')
     if old.get('object_part','')!=new.get('object_part',''):
         changes.append('object_part')
     if old['status']=='withdrawn' and new['status']=='issued':

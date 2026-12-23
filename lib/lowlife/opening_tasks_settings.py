@@ -20,6 +20,11 @@ def make(role, doc=None):
     if role == 'VIS':
         fields = common + [sc.TextField('opening_discipline', u'', u'Дисциплина ВИС',
                      hint=u'Дисциплина для номера задания и журнала ГИПа. При установленном подключении отдел определяется по токену автоматически и используется вместо этого поля.', required=True)]
+        if doc is not None:
+            fields.append(sc.TextField('opening_level_pairs_'+core.model_id(doc),u'',
+                tr(u'Соответствие уровней этой модели',u'Level mapping for this model'),
+                hint=tr(u'Полные имена через => в порядке «уровень связи => уровень ВИС». Несколько пар разделите точкой с запятой. Для остальных уровней действует маска.',
+                        u'Use full names in the form "linked level => VIS level". Separate pairs with a semicolon. Other levels use the mask.')))
         fields += [sc.ChoiceField('opening_increase', u'', u'Дополнительно по ЗНП',
                     [('none', u'Без увеличения'), ('auto', u'Автоматически'),
                      ('50', u'+50 мм'), ('100', u'+100 мм'), ('150', u'+150 мм'), ('200', u'+200 мм')],
@@ -91,7 +96,9 @@ def for_document(settings,doc):
     value['opening_project']=project_code(doc,value)
     if 'opening_discipline' in value:
         from lowlife import opening_tasks_journal as journal
-        connection=journal.connection_value(value['opening_project'],'VIS',core.model_id(doc)) or {}
+        model=core.model_id(doc)
+        value['opening_level_pairs']=settings.get('opening_level_pairs_'+model,u'')
+        connection=journal.connection_value(value['opening_project'],'VIS',model) or {}
         discipline=manifest.canonical_discipline(connection.get('discipline',''))
         if manifest.INSTALL_DISCIPLINES.get(discipline)=='VIS':
             value['opening_discipline']=discipline

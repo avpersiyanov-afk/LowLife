@@ -61,6 +61,7 @@ def fitting(shape='plane',offset=0,empty=False,failed=False):
             Line=NS(CreateBound=lambda a,b:(a,b)),GeometryCreationUtilities=NS(CreateExtrusionGeometry=extrusion),
             BooleanOperationsUtils=NS(ExecuteBooleanOperation=intersect),BooleanOperationsType=NS(Intersect='intersect'),
             tr=lambda ru,en=None:en or ru)
+    ns['needs_vertical_fit']=function('lib/lowlife/tray_boxes.py','needs_vertical_fit',ns)
     fit=function('lib/lowlife/tray_boxes.py','fit_vertical_host',ns)
     host=NS(get_BoundingBox=lambda view:bbox((-20,-20,-11),(20,20,12)))
     source=NS(horizontal_host=lambda host,options:False,
