@@ -1,4 +1,4 @@
 title: "Рассчитать и\nмаркировать цепи"
 title_en: "Calculate\nand mark circuits"
-tooltip: Выбранные цепи или весь проект. Отчёт по графу, запись и марки на плане. Shift+клик — настройки.
-tooltip_en: Selected circuits or entire project. Graph report, parameter output and plan notes. Shift+click for settings.
+tooltip: Только исходящие цепи выделенных панелей. Отчёт по графу, запись и марки на плане. Shift+клик — настройки.
+tooltip_en: Outgoing circuits of selected panels only. Graph report, parameter output and plan notes. Shift+click for settings.

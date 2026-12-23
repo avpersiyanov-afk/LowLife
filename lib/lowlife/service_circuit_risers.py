@@ -1,15 +1,40 @@
 # -*- coding: utf-8 -*-
+def mezzanine_pairs(names):
+    """Match only unambiguous storey names with an explicit mezzanine."""
+    import re
+    from collections import defaultdict
+    floors = defaultdict(list)
+    for key, name in names.items():
+        name = (name or u"").lower()
+        match = re.search(u"этаж\\s*(\\d+)(?!\\d)", name)
+        if match:
+            floors[match.group(1), u"антресол" in name].append(key)
+    return {frozenset(ids + floors[number, True])
+            for (number, mezz), ids in list(floors.items())
+            if not mezz and len(ids) == len(floors[number, True]) == 1}
+
+
 def shaft_matches_type(type_name, keywords):
     from lowlife.ss1_easy_core import mask_letter
     value = u"".join(map(mask_letter, (type_name or u"").upper()))
     return any(k and u"".join(map(mask_letter, k.upper())) in value for k in keywords)
 
+def vertical_travel(changes):
+    """Split signed changes along counted edges and leads, in path order."""
+    up = down = 0.0
+    for dz in changes:
+        if dz > 0:
+            up += dz
+        else:
+            down -= dz
+    return up, down
+
+
 def direction_for_path(path, levels):
     values = [levels[n] for n in path if n in levels]
     if len(values) < 2:
         return "unknown"
-    up = any(values[i+1] > values[i] for i in range(len(values)-1))
-    down = any(values[i+1] < values[i] for i in range(len(values)-1))
+    up, down = vertical_travel(b-a for a, b in zip(values, values[1:]))
     if up and down:
         return "up/down"
     if up:
@@ -24,16 +49,20 @@ def shaft_bbox_contains_xy(bbox, point, tolerance=0.0):
             bbox["min_y"] - tolerance <= y <= bbox["max_y"] + tolerance)
 
 
-def shaft_edges(curves, shafts, margin, clearance=0.0, sources=()):
+def shaft_edges(curves, shafts, margin, clearance=0.0, sources=(), junction=0.0):
     """Join horizontal runs and panel origins inside one bounded shaft per network."""
     from lowlife.tray_tags_core import clip_segment, lerp
     from lowlife.tag_layout import rect_center, rect_inflate
     from lowlife.tray_connection_core import horizontal_distance
     result = []
+    shafts = list(shafts)
     for key, lo, hi in shafts:
-        rect = rect_inflate((lo[0], lo[1], hi[0], hi[1]), margin)
+        bounds = (lo[0], lo[1], hi[0], hi[1])
+        rect = rect_inflate(bounds, margin)
         x, y = rect_center(rect)
         entries = set()
+        confirmed = set()
+        tips = []
         for curve in curves:
             a, b = curve["p0"], curve["p1"]
             if abs(a[2]-b[2]) > 0.01 or not lo[2]-clearance <= a[2] <= hi[2]+clearance:
@@ -41,6 +70,23 @@ def shaft_edges(curves, shafts, margin, clearance=0.0, sources=()):
             interval = clip_segment(a[:2], b[:2], rect)
             if interval:
                 entries.add(lerp(a, b, sum(interval) * 0.5))
+                if junction and clip_segment(a[:2], b[:2], bounds):
+                    confirmed.add((curve.get("workset_id"), curve.get("level_id")))
+            elif junction and margin and curve.get("workset_id") is not None and curve.get("level_id") is not None:
+                # The free end must point straight into this actual shaft.
+                # A line parallel to its face cannot qualify by proximity.
+                length = horizontal_distance(a, b)
+                if length <= 0.01:
+                    continue
+                for back, tip in ((a, b), (b, a)):
+                    reach = lerp(back, tip, 1 + (margin + junction) / length)
+                    if not clip_segment(tip[:2], reach[:2], bounds):
+                        continue
+                    if any(i != key and low[2]-clearance <= tip[2] <= high[2]+clearance
+                           and clip_segment(tip[:2], reach[:2], (low[0], low[1], high[0], high[1]))
+                           for i, low, high in shafts):
+                        continue
+                    tips.append((tuple(tip), curve))
         if not entries:
             continue
         # A panel inside the actual shaft can feed a run on another level.
@@ -48,13 +94,28 @@ def shaft_edges(curves, shafts, margin, clearance=0.0, sources=()):
         terminals = {p for p in sources if all(a <= v <= b for a, v, b in zip(lo, p, hi))}
         axis = {}
         entries.update(terminals)
+        extension = {}
+        # A single-plane shaft has no through route yet. Only one missing
+        # entry, with a matching workset on the opposite level, is admissible.
+        tips = [(p, c) for p, c in tips if any(
+            ws == c["workset_id"] and level is not None and level != c["level_id"]
+            for ws, level in confirmed)]
+        if len(tips) == 1 and len({round(p[2], 4) for p in entries}) == 1:
+            from lowlife.service_circuit_graph import _distance, _projection
+            tip, line = tips[0]
+            unique = all(_distance(tip, _projection({"a": c["p0"], "b": c["p1"]}, tip)[1]) > 0.01
+                         for c in curves if c is not line and _distance(c["p0"], c["p1"]) > 0.01)
+            if unique and all(abs(tip[2]-p[2]) > 0.01 for p in entries):
+                entries.add(tip)
+                extension[tip] = "J{}-{}".format(line["id"], key)
         levels = sorted(set(p[2] for p in entries))
         if not levels or levels[-1] - levels[0] < 0.01:
             continue
         for p in sorted(entries):
             center = (x, y, p[2])
             if horizontal_distance(p, center) > 0.01:
-                result.append({"id": key, "p0": p, "p1": center, "install": "shaft",
+                result.append({"id": extension.get(p, key), "p0": p, "p1": center,
+                               "install": "shaft_clearance" if p in extension else "shaft",
                                "terminals": [p] if p in terminals else []})
             elif p in terminals:
                 axis.setdefault(p[2], []).append(p)
@@ -130,7 +191,7 @@ def _junction_targets(p, edge, other, ends, host, margin):
     return [(t, q)]
 
 
-def junction_candidates(graph, lines, system, margin):
+def junction_candidates(graph, lines, system, margin, require_shaft=False, mezzanines=()):
     """Find isolated free ends in one discipline, using the original topology."""
     from collections import Counter, defaultdict
     from lowlife.service_circuit_graph import _cells
@@ -170,6 +231,10 @@ def junction_candidates(graph, lines, system, margin):
                 b = lines[other["id"]]
                 host = b["host_z"] - a["host_z"]
                 if abs(host) > tol:
+                    pair = frozenset((a.get("level_id"), b.get("level_id")))
+                    if require_shaft and len(pair) > 1 and not (
+                            system in ("SPS", u"СПА", "SPA") and pair in mezzanines):
+                        continue
                     planes = levels[ws]
                     if system == "SCS" and a.get("level_id") is not None and b.get("level_id") is not None:
                         planes = storeys[ws]

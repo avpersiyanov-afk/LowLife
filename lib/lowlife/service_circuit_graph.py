@@ -245,10 +245,11 @@ def nearest_node_with_distance(graph, point):
     return (node, _distance(node, _key(point))) if node is not None else (None, None)
 
 
-def attachment_options(graph, point, tolerance, vertical, by_edge=False, scope=None):
+def attachment_options(graph, point, tolerance, vertical, by_edge=False, scope=None, use_terminal=True,
+                       required_level=None):
     """Project in 3D. A separate vertical allowance permits drops to devices."""
     terminal = graph.terminals.get(_key(point))
-    if terminal in graph.components and not by_edge:
+    if use_terminal and terminal in graph.components and not by_edge:
         return {graph.components[terminal]: (terminal, _distance(point, terminal))}
     # _key rounds coordinates to six decimals in feet.
     tolerance += 0.000002
@@ -258,6 +259,8 @@ def attachment_options(graph, point, tolerance, vertical, by_edge=False, scope=N
     best = {}
     preferred = None
     for edge in graph.nearby(point, radius):
+        if required_level is not None and edge.get("level_id") != required_level:
+            continue
         if edge["install"] in ("shaft", "shaft_clearance", "step"):
             continue
         t, q = _projection(edge, point)
@@ -300,11 +303,33 @@ def attachment_options(graph, point, tolerance, vertical, by_edge=False, scope=N
     return exact or options
 
 
-def shared_run(graph, start, end, tolerance, vertical, start_scope=None, end_scope=None):
-    """Recover two distinct projections on one run hidden by a closer branch."""
+def shared_run(graph, start, end, tolerance, vertical, start_scope=None, end_scope=None,
+               assigned=None, level=None, workset=None):
+    """Recover a shared run or compare full routes in a specified workset."""
     left = attachment_options(graph, start, tolerance, vertical, by_edge=True, scope=start_scope)
     right = attachment_options(graph, end, tolerance, vertical, by_edge=True, scope=end_scope)
+    if workset is not None:
+        eligible = {e["id"] for e in graph.edges.values() if e.get("workset_id") == workset
+                    and e.get("level_id") == level and (not assigned or e["id"] in assigned)}
+        best = None
+        for k, (a, da) in left.items():
+            if graph.edges[k]["id"] not in eligible:
+                continue
+            for j, (b, db) in right.items():
+                if (graph.edges[j]["id"] not in eligible or _distance(a, b) <= 0.01
+                        or graph.components[graph.edges[k]["a"]] != graph.components[graph.edges[j]["a"]]):
+                    continue
+                path = find_path(graph, a, b)
+                if (not path.length or not eligible.issuperset(path.edge_ids)
+                        or any(kind in ("shaft", "shaft_clearance", "step") for _, kind in path.parts)):
+                    continue
+                candidate = (path.length + da + db, da + db, (a, da), (b, db))
+                if best is None or candidate < best:
+                    best = candidate
+        return best[2:] if best else None
     pairs = [(left[k], right[k]) for k in left if k in right
+             and (not assigned or graph.edges[k]["id"] in assigned)
+             and (level is None or graph.edges[k].get("level_id") == level)
              and _distance(left[k][0], right[k][0]) > 1e-5]
     return min(pairs, key=lambda pair: (pair[0][1] + pair[1][1], pair)) if pairs else None
 
