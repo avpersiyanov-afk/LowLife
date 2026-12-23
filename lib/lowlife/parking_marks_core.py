@@ -91,12 +91,13 @@ def _touch(a, b, tol):
             a[1] <= b[3] + tol and b[1] <= a[3] + tol)
 
 
-def group_boxes(boxes, tol=0.0):
+def group_boxes(boxes, tol=0.0, intersects=None):
     """Индексы прямоугольников (x0, y0, x1, y1), сгруппированные по
-    пересечению (с допуском tol, транзитивно): тела одной зоны в плане."""
+    пересечению (с допуском tol, транзитивно). intersects(i, j) уточняет пересечение после проверки габаритов."""
     groups = []
     for index, box in enumerate(boxes):
-        joined = [g for g in groups if any(_touch(boxes[j], box, tol) for j in g)]
+        joined = [g for g in groups if any(_touch(boxes[j], box, tol) and
+                  (intersects is None or intersects(index, j)) for j in g)]
         merged = [index]
         for g in joined:
             merged = g + merged

@@ -6,17 +6,17 @@ except NameError:
     unicode = str
 
 import copy
-from lowlife.i18n import tr
+from lowlife.i18n import source_text, tr
 import math
 from datetime import datetime
 from Autodesk.Revit.DB import (BuiltInCategory, CurveArray, ElementTransformUtils, FamilyInstance, CategoryType, IndependentTag, Dimension, FilteredElementCollector,
                                Floor, RoofBase, Line, LocationPoint, Opening, Options, RevitLinkInstance, StorageType,
-                               SubTransaction, TransactionStatus, ViewDetailLevel, Wall, XYZ, Outline)
+                               SubTransaction, TransactionStatus, ViewDetailLevel, Wall, XYZ, Transform)
 from lowlife.opening_tasks_journal import windows_user
 from lowlife import opening_tasks_core as core
 from lowlife import opening_tasks_storage as store
 from lowlife import tray_boxes as boxes
-from lowlife import tray_boxes_core as geometry
+from lowlife.tray_boxes import read_size
 from lowlife import tray_boxes_settings as tray_cfg
 
 
@@ -29,13 +29,6 @@ def metadata(element):
     return data if data and data.get('role') == 'draft' else None
 
 
-def read_size(inst, name):
-    p = inst.LookupParameter(name) or inst.Symbol.LookupParameter(name)
-    if p is None or p.StorageType != StorageType.Double:
-        raise ValueError(tr(u'Нет параметра длины: ',u'Missing length parameter: ') + name)
-    return p.AsDouble()
-
-
 def host_geometry(inst, data, source):
     """Read actual box, including user edits; convert to ORIGINAL target model frame."""
     width, depth, height = [read_size(inst, name) for name in data['size_params']]
@@ -43,7 +36,7 @@ def host_geometry(inst, data, source):
     if data['origin_bottom']:
         center = center.Add(XYZ(0, 0, height/2.0))
     direction = XYZ(math.cos(inst.Location.Rotation), math.sin(inst.Location.Rotation), 0)
-    inverse = source.GetTotalTransform().Inverse
+    inverse = source.GetTotalTransform().Inverse if source is not None else Transform.Identity
     local = inverse.OfPoint(center)
     xaxis = inverse.OfVector(direction)
     up = inverse.OfVector(XYZ.BasisZ)
@@ -51,29 +44,9 @@ def host_geometry(inst, data, source):
         raise ValueError(tr(u'Наклонённая или перевёрнутая связь не поддерживается',u'Tilted or inverted link is unsupported'))
     result = dict(kind=data['kind'], center_mm=[boxes.mm(v) for v in boxes._t(local)],
                   x_dir=list(boxes._t(xaxis)), size_mm=[boxes.mm(v) for v in (width, depth, height)],
-                  host_uid=data['host_uid'], host_model=data['host_model'])
+                  host_uid=data['host_uid'], host_model=data.get('host_model') or 'local')
     if data.get('host_category')=='roof':result['host_category']='roof'
     core.validate_geometry(result)
-    return result
-
-
-def coalesce_crossings(route, crossings):
-    # Layers or voids may split one host into several solid-axis spans.
-    # One source/host identity must produce one envelope, not overwrite its own draft.
-    groups = {}
-    start = route.Location.Curve.GetEndPoint(0)
-    direction = route.Location.Curve.Direction
-    for crossing in crossings:
-        groups.setdefault(crossing.host.UniqueId,[]).append(crossing)
-    result = []
-    for parts in groups.values():
-        distances = [boxes._xyz(p).Subtract(start).DotProduct(direction)
-                     for part in parts for p in (part.start,part.end)]
-        first = parts[0]
-        result.append(boxes.Crossing(first.kind,
-            boxes._t(start.Add(direction.Multiply(min(distances)))),
-            boxes._t(start.Add(direction.Multiply(max(distances)))),
-            first.host,first.link,first.wall_dir))
     return result
 
 
@@ -81,121 +54,34 @@ def place(doc, routes, source, symbol, settings, workset, progress=None):
     """Updates own drafts by source/host identity, never touches issued snapshots."""
     recipient = settings.get('opening_recipient','KR')
     core.validate_recipient(recipient)
-    placer = boxes.BoxPlacer(doc, symbol, settings, workset)
-    # Different recipients may need independent boxes at the same position.
-    placer.existing = [inst for inst in placer.existing
-                       if not metadata(inst) or metadata(inst).get('recipient','KR') == recipient]
-    managed = {}
-    for inst in FilteredElementCollector(doc).OfClass(FamilyInstance):
-        data = metadata(inst)
-        if data and data.get('owner_uid') == inst.UniqueId:
-            key = (data['source_uid'], data['host_uid'], data['host_link_uid'],data.get('recipient','KR'))
-            if key in managed:
-                raise ValueError(tr(u'Найдены дубли идентификатора чернового задания',u'Duplicate managed draft identity'))
-            managed[key] = (inst, data)
-    options = Options()
-    options.DetailLevel = ViewDetailLevel.Fine
-    categories = boxes._host_categories(settings,include_roofs=True)
-    src = boxes._Source(source.GetLinkDocument(), source)
-    entries, errors = [], []
-    issued_tasks=store.registry(doc)['tasks']
-    source_id=store.model_id(doc)
-    target_id=store.model_id(src.doc)
-    issued_ids = set(issued_tasks)
-    for index, route in enumerate(routes):
-        if progress:
-            progress(index+1, len(routes))
-        try:
-            crossings = coalesce_crossings(route,boxes.tray_crossings(route, [src], categories, options))
-        except Exception as ex:
-            errors.append((route.Id, unicode(ex)))
-            continue
-        for crossing in crossings:
-            sub = SubTransaction(doc)
-            count = len(placer.existing)
-            filter_error_count = len(placer.result.filter_errors)
-            try:
-                box, reason = boxes.box_for(route, crossing, settings)
-                if box is None:
-                    raise ValueError(reason)
-                if settings['opening_increase'] != 'none':
-                    amount = (geometry.recommended_increase_mm(boxes.mm(max(geometry.opening_sides(box))))
-                              if settings['opening_increase'] == 'auto' else float(settings['opening_increase']))
-                    box = geometry.enlarge_opening(box, boxes.ft(amount))
-                box=boxes.fit_vertical_host(box,crossing,src,options,boxes._t(route.Location.Curve.Direction),
-                                            boxes.ft(settings.get('depth_extra_mm') or 0))
-                scope_bounds=settings.get('_opening_scope_bounds')
-                if scope_bounds and not any(Outline(bound.Min,bound.Max).Contains(
-                        bound.Transform.Inverse.OfPoint(boxes._xyz(box.center)),1e-9) for bound in scope_bounds):
-                    continue
-                key = (route.UniqueId, crossing.host.UniqueId, source.UniqueId,settings.get('opening_recipient','KR'))
-                previous = managed.get(key)
-                level,level_info=placer.level_resolver.resolve(crossing)
-                sub.Start()
-                if previous:
-                    inst, data = previous
-                    if data.get('object_part') and data['object_part']!=settings.get('opening_object_part',''):
-                        raise ValueError(tr(u'Бокс относится к другому корпусу',u'Draft belongs to another building number'))
-                    if not isinstance(inst.Location, LocationPoint):
-                        raise ValueError(tr(u'У бокса нет точки вставки',u'Draft has no point location'))
-                    from lowlife.opening_levels import assign_level
-                    assign_level(doc,inst,level)
-                    target = boxes._xyz(box.origin(placer.at_bottom))
-                    angle = box.angle() - inst.Location.Rotation
-                    ElementTransformUtils.RotateElement(doc, inst.Id,
-                        Line.CreateBound(inst.Location.Point, inst.Location.Point.Add(XYZ.BasisZ)), angle)
-                    ElementTransformUtils.MoveElement(doc, inst.Id, target.Subtract(inst.Location.Point))
-                else:
-                    if placer._existing_at(boxes._xyz(box.origin(placer.at_bottom)), boxes._xyz(box.center)):
-                        raise ValueError(tr(u'На пересечении уже есть бокс, не связанный с заданием',u'An unmanaged box already exists at this crossing'))
-                    inst = placer._create(boxes._xyz(box.origin(placer.at_bottom)), box,level)
-                    data = dict(schema=1, role='draft', task_id=core.guid(), owner_uid=inst.UniqueId)
-                placer.result.missing_params.clear()
-                placer._apply_sizes(inst, box)
-                from lowlife.opening_levels import assign_level
-                assign_level(doc,inst,level)
-                if placer.result.missing_params:
-                    raise ValueError(tr(u'Нет параметров размеров бокса',u'Missing box size parameters'))
-                placer._set_host_filter(inst, crossing.kind,required=False)
-                old=issued_tasks.get(data['task_id'])
-                if old and old['source_model'] not in (source_id,doc.ProjectInformation.UniqueId):
-                    raise ValueError(tr(u'Задание выдано из другой модели.',u'Task was issued from a different model.'))
-                data = dict(data, level=level_info, object_part=settings.get('opening_object_part',''), recipient=settings.get('opening_recipient','KR'), source_model=old['source_model'] if old else source_id, source_uid=route.UniqueId,
-                            host_uid=crossing.host.UniqueId, host_model=target_id,
-                            host_link_uid=source.UniqueId, kind=crossing.kind,
-                            origin_bottom=placer.at_bottom,
-                            size_params=[settings[k] for k in ('box_width_param','box_depth_param','box_height_param')])
-                doc.Regenerate()
-                actual = [read_size(inst,name) for name in data['size_params']]
-                if any(abs(a-b)>1e-6 for a,b in zip(actual,(box.width,box.depth,box.height))):
-                    raise ValueError(tr(u'Семейство не применило запрошенные размеры',u'Family did not apply the requested dimensions'))
-                if boxes._id_int(crossing.host.Category.Id)==int(BuiltInCategory.OST_Roofs):
-                    data['host_category']='roof'
-                # Working updates never overwrite a released snapshot in the parameter.
-                if data['task_id'] not in issued_ids:
-                    store.set_parameter(inst, settings['opening_json_param'],
-                        dict(data, status='draft', geometry=host_geometry(inst,data,source)))
-                issued = issued_tasks.get(data['task_id'])
-                visible_issue(inst,settings,issued, bool(issued and issued['status']=='issued' and
-                    (not core.geometry_equal(issued['geometry'],host_geometry(inst,data,source)) or
-                     issued.get('level')!=data.get('level') or issued.get('object_part','')!=data.get('object_part',''))))
-                store.write(inst, data)
-                if sub.Commit() != TransactionStatus.Committed:
-                    raise ValueError(tr(u'Транзакция бокса не зафиксирована',u'Draft transaction was not committed'))
-                managed[key] = (inst, data)
-                entries.append((route.element, crossing, inst, box))
-            except Exception as ex:
-                if sub.GetStatus() == TransactionStatus.Started:
-                    sub.RollBack()
-                del placer.existing[count:]
-                # Warnings from this attempt may reference instances destroyed
-                # by rollback; keep only warnings for committed boxes.
-                del placer.result.filter_errors[filter_error_count:]
-                errors.append((route.Id, unicode(ex)))
-    errors += [(inst.Id, err) for inst, err in placer.result.filter_errors]
+    registry = store.registry(doc)
+    issued_tasks = registry['tasks']
+    source_id = store.model_id(doc)
+    target_id = store.model_id(source.GetLinkDocument())
+
+    def draft(inst, data):
+        if data.get('object_part') and data['object_part'] != settings.get('opening_object_part', ''):
+            raise ValueError(tr(u'Бокс относится к другому корпусу', u'Draft belongs to another building number'))
+        if not data.get('task_id'):
+            data.update(role='draft', task_id=core.guid())
+        issued = issued_tasks.get(data['task_id'])
+        if issued and issued['source_model'] not in (source_id, doc.ProjectInformation.UniqueId):
+            raise ValueError(tr(u'Задание выдано из другой модели.', u'Task was issued from a different model.'))
+        data.update(object_part=settings.get('opening_object_part', ''), recipient=recipient,
+                    source_model=issued['source_model'] if issued else source_id, host_model=target_id)
+        geometry = host_geometry(inst, data, source)
+        if not issued:
+            store.set_parameter(inst, settings['opening_json_param'], dict(data, status='draft', geometry=geometry))
+        changed = bool(issued and issued['status'] == 'issued' and
+                       (core.source_ids(issued) != core.source_ids(data) or
+                        not core.geometry_equal(issued['geometry'], geometry) or
+                        issued.get('level') != data['level'] or issued.get('object_part', '') != data['object_part']))
+        visible_issue(inst, settings, issued, changed)
+
+    result = boxes.run(doc, routes, symbol, settings, progress, workset, source, draft)
     from lowlife.opening_tasks_views import sync_selection_filters
-    sync_selection_filters(doc,settings)
-    return entries, errors
+    sync_selection_filters(doc, settings, registry)
+    return result
 
 
 def prepare_drafts(doc, elements, settings):
@@ -210,7 +96,7 @@ def prepare_drafts(doc, elements, settings):
             raise ValueError(tr(u'Получатель бокса не совпадает с командой выдачи',u'Draft recipient does not match the issue command'))
         if data['owner_uid'] != inst.UniqueId or data['source_model'] not in (model,doc.ProjectInformation.UniqueId):
             raise ValueError(tr(u'Задание скопировано: создайте новый бокс командой расстановки',u'Copied task: create a new draft with the placement command'))
-        if doc.GetElement(data['source_uid']) is None:
+        if any(doc.GetElement(uid) is None for uid in core.source_ids(data)):
             raise ValueError(tr(u'Исходный элемент ВИС удалён: отзовите или пересоздайте задание',u'Source MEP element is missing; withdraw or regenerate the draft'))
         link = doc.GetElement(data['host_link_uid'])
         if link is None or link.GetLinkDocument() is None:
@@ -229,6 +115,8 @@ def prepare_drafts(doc, elements, settings):
             raise ValueError(tr(u'Бокс относится к другому корпусу',u'Draft belongs to another building number'))
         drafts.append(dict(level=data.get('level'), object_part=settings.get('opening_object_part',''), task_id=data['task_id'], source_model=data['source_model'], source_uid=data['source_uid'],
                            owner_uid=inst.UniqueId, recipient=data.get('recipient','KR'), geometry=host_geometry(inst,data,link)))
+        if data.get('source_uids'):
+            drafts[-1]['source_uids']=core.source_ids(data)
     return drafts
 
 
@@ -247,6 +135,7 @@ def publish(doc, elements, settings):
         visible_issue(by_id[record['task_id']],settings,record)
     if changes:
         store.save_registry(doc,registry)
+        doc.Regenerate()
     from lowlife.opening_tasks_views import sync_selection_filters
     sync_selection_filters(doc,settings,registry)
     return changes
@@ -669,7 +558,7 @@ def confirm_results(doc, results, settings):
 def visible_issue(inst, settings, record=None, changed=False):
     # Values written into the model are data, never translated.
     values = {
-        'opening_status_param': (u'Изменено после выдачи' if changed else
+        'opening_status_param': source_text(u'Изменено после выдачи' if changed else
             u'Отозвано' if record and record['status']=='withdrawn' else
             u'Выдано' if record else u'Черновик'),
         'opening_issue_param': unicode(record.get('issue_number',record['issue_id'])) if record else u'',

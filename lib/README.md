@@ -56,8 +56,11 @@
 
 - `ugo_core.make_profile/seed_profile` переносят списки через локальный
   JsonStore без идентификаторов модели. `match_catalog` привязывает типы
-  по имени только при однозначном соответствии в обе стороны среди точечных
-  типов. `engineering_revit.legend_defaults` заполняет оставшиеся типы.
+  по точному имени при однозначном соответствии в обе стороны среди точечных
+  типов. Неточные пары остаются раздельными до `resolve_proposal`.
+  `free_targets` исключает занятые и зарезервированные типы. `require_reviewed`
+  защищает экспорт, запись и построение. `engineering_revit.legend_defaults`
+  заполняет оставшиеся типы.
   При записи в модель используется `cloud_io.dumps_ascii`. Локальный шаблон
   обновляется только по запросу после подтверждения транзакции Revit.
 - `ugo_core.merge_catalog` сохраняет подписи и показывает удалённые типы;
@@ -138,10 +141,18 @@ detached HEAD — хеш в самом HEAD) и возвращает `(ветк�
 скрывает группы вкладки LowLife, кроме служебной. `favorites.reload_pyrevit`
 снимает свои подписки в finally, а `restore_on_idle` — перед восстановлением
 темы. Окно показывается после применения видимости ленты.
+На стартовом экране Revit может зарегистрировать панель до создания окна.
+Пока `command_pane.waiting_for_host()` возвращает `True`, `restore_on_idle`
+оставляет команды на ленте. Когда окно готово, обработчик ещё раз проверяет
+выбранный режим и тему, открывает окно при необходимости и отписывается.
 
 Закрепляемое окно LowLife. `install` регистрирует его через `datum_filter_panel.install`
 при загрузке расширения. `switch` показывает окно и переключает ленту после закрытия
 «О программе». Флаг `window` в LowLifeTheme_settings.json независим от темы.
+В шапке окна вместо слогана выводится `Document.Title`. При показе панели,
+смене вида, закрытии документа и сохранении под новым именем `Pane.update_model`
+читает активный документ через `param_autocomplete.active_doc(self.uiapp)`.
+Подписки устанавливает `Pane.subscribe` один раз при регистрации панели.
 `panel_themes.command_groups` собирает группы из каталога и своих панелей.
 Кнопки передают исходную запись через ExternalEvent в `ribbon_search.run_button`.
 Старый обработчик окна остаётся в памяти до перезапуска Revit, поэтому
@@ -3426,30 +3437,16 @@ ID категории приводится к Python `int` перед сериа
 элемента, сечение и тип системы первого выбранного участка.
 
 ## tray_boxes_core.py / tray_boxes.py / tray_boxes_settings.py
-Боксы на пересечениях лотков со стенами/перекрытиями
-(`Tools.panel/TrayOpeningBoxes`, подробно — `docs/tray-opening-boxes.md`).
+[Координационные боксы](../docs/tray-opening-boxes.md) для ручной передачи видов.
 
-- `tray_boxes_core.py` — чистая геометрия, **без Revit API** (покрыта
-  `tests/test_tray_boxes_core.py`): `merge_intervals` (куски одного
-  пересечения), `wall_box`/`floor_box` → `Box` (центр, направление оси X,
-  ширина/глубина/высота, толщина) или причина пропуска, `Box.angle`/
-  `Box.origin`, `sized_type_name`, `creation_comment` (текст «Комментариев»:
-  пользователь, дата и время), `name_has`/`split_words`.
-- `tray_boxes.py` — Revit-часть: `find_box_types` (семейство/тип по словам,
-  через `OfClass(Family)`), `placement_supported`, `tray_crossings` (ось
-  лотка × тела стен/перекрытий модели и связей, `Solid.IntersectWithCurve`),
-  `find_box_worksets` (рабочие наборы по словам `box_workset_words`),
-  `run(doc, trays, symbol, settings, progress, workset)` → `Result` (created/existing/skipped/
-  failed, missing_params, new_types). Размеры — параметры экземпляра, а если
-  это параметры типа — типоразмер «<тип> ШxГxВ». Если на пересечении уже
-  стоит бокс (семейство по `box_family_words`; точка вставки рядом или
-  габарит накрывает середину пересечения), новый не ставится, стоящий не
-  меняется — `Result.existing`, кнопка предупреждает.
-- `tray_boxes_settings.py` — JSON `%APPDATA%\pyRevit\LowLifeTrayBoxes_settings.json`:
-  `box_family_words`, `box_type_words`, `box_workset_words`, `box_origin`, `box_width_param`,
-  `box_depth_param`, `box_height_param`, `size_extra_mm`, `depth_extra_mm`,
-  `box_source_model` (`SOURCE_HOST`/`SOURCE_ALL` или имя файла связи; варианты-связи — из
-  открытой модели: `get_settings_interactive(doc)`), `box_hosts`, `max_slope_deg`, `max_wall_angle_deg`.
+- Обе команды используют `opening_tasks_ui.prepare_routes` (схема EIR/ЗНП, `pick_routes`, `opening_tasks_mep.Route`) и `choose_placement` (тип и рабочий набор).
+- `tray_crossings` и `coalesce_crossings` объединяют участки оси внутри одной конструкции отдельно для каждого экземпляра связи. `placement_box` применяет `box_for`, запасы и проверку габарита по итоговому контуру. `in_scope` проверяет центр.
+- Только в ручном режиме `_clipped_passage` пересекает габарит прямой коммуникации с наклонной конструкцией. `tray_boxes_core.passage_box` строит охватывающий бокс. `_clip_prism` также используется для уточнения глубины и высоты по увеличенному контуру. Тесты в `tests/test_coordination_boxes.py`, `tests/test_roof_opening_geometry.py` и `tests/test_tray_boxes_core.py`.
+- `coordination_plans.refresh` проверяет соседние конструкции через `opening_tasks_neighbors.check_sources`, обновляет собственные планы по роли `coord_plan` и уровню. `PositionLabels` расширяет `TextAnnotation` для `equipment_tags.run`. При отсутствии подходящей марки остаётся выноска с текстом.
+- `tray_boxes_settings.BoxSettings` наполняет список `box_plan_tag` при открытии формы через `find_box_types` и `equipment_tags.tag_types_for_category`. Обе команды хранят подпись `tag_type_label` в своих настройках. Пустая строка включает автоматический подбор по позиции. `tray_boxes_core.accept_plan_tag` проверяет результат выбранной марки отдельно для каждого экземпляра.
+- `tray_boxes_core.Positions` резервирует позиции после фиксации бокса. `position_prefix` использует шаблон уровня. `plan_members` собирает уникальные боксы затронутых этажей. `placement_groups` использует `pipe_groups` и `merge_geometry` до ЗНП.
+- `run(doc, routes, symbol, settings, progress, workset, link=None, draft=None)` возвращает `Result` с созданными, обновлёнными, оставленными без изменений боксами и ошибками. `BoxPlacer.apply_geometry` проверяет параметры размеров экземпляра или типа. Ручной режим записывает через `opening_tasks_storage` привязку с ролью `coordination` и позицию, а в текстовый параметр экземпляра — позицию. `coordination_key` сопоставляет оригинал с участком, конструкцией и экземпляром связи. Роль `draft`, выдача и реестр остаются в ВИС.
+- `tray_boxes_settings.py` сохраняет параметры команды отдельно в `LowLifeTrayBoxes_settings.json`. Выбор модели `box_source_model` допускает `SOURCE_HOST`, `SOURCE_ALL` или имя файла загруженной связи.
 
 ## pnotes/ (отдельный пакет рядом с `lowlife/`) — «Заметки по проекту»
 Панель `Notes.panel` (кнопки «Заметка», «Сводка», «Настройка») и напоминания
@@ -3625,9 +3622,43 @@ FIREBOX — одно свободное пространство с `firebox_wid
 `opening_tasks_mep.py` — trays/ducts/pipes/conduits envelope adapter for `tray_boxes` geometry.
 `opening_tasks_storage.py` — JSON parameter writes and model DataStorage/Extensible Storage.
 `opening_tasks_revit.py` — draft placement, publication, native KR openings and VIS confirmations.
+`tray_boxes.placement_groups` groups all supported MEP crossings per host, link and resolved level.
+`_Source.wall_openings` caches rectangular Revit openings and door heads from
+`parking_marks.solid_faces` and generating door IDs in host coordinates transformed into the active model.
+`tray_boxes_core.opening_alignment_warning` checks the final width and bottom elevation
+within a 1,000 mm horizontal edge gap. It returns only a warning and never adjusts the box.
+Placement stores conflicts on each managed box for partial plan refreshes.
+`opening_tasks_neighbors.kr_review` builds `tray_boxes_core.KRRules` for walls and
+slabs of links identified by the KR title token. Calculations use millimetres
+along the opening axes relative to its center. The rules add clearance checks,
+preferred wall positions, projected support zones and review messages only.
+`suggest_move` combines these boundaries with `detector_access_core.ring_offsets`.
+`proposed_move` checks the original host and calls `check_sources` with a
+translated envelope in each source frame. `coordination_plans._guidance` uses
+the plan frame, `detector_access._arrow` and `envelope_loop` for the target,
+then passes the same text to the leader layout and coordination report.
+`MoveRoutes` checks proposed positions only, using `tray_boxes.sources` for the
+active document and every loaded link instance, independent of host selection.
+It combines `detector_access.OBSTACLE_CATEGORIES` with the layers and fabrication
+categories shared with tray bypass validation. `_other_routes` skips the original
+`source_ids` and their layers only in the active model. The link shortlist
+covers the box half-diagonal plus 1 m and is rebuilt outside that margin.
+`check_sources` checks the exact candidate using strict solids and link-local
+offsets. An unreadable solid disqualifies that candidate.
+Only plan-owned labels and detail curves are replaced on refresh.
+See [scope and limitations](../docs/en/tray-opening-boxes.md).
+`opening_tasks_core.pipe_groups` projects EIR rectangles to the host face and uses
+`parking_marks_core.group_boxes` for connected components. `merge_geometry` supplies
+the envelope before ZNP. Placement opts into `rotate_floors` to test both sets of
+rectangle axes before grouping and to project the group into its first member's frame.
+Explicit merging of issued tasks keeps the original orientation check. `source_ids` reads legacy source_uid and grouped source_uids.
+`opening_levels_core.level_pairs` parses per-model exact level overrides before mask matching.
 `opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and three role windows.
-`opening_tasks_core.model_id` identifies shared models by central GUID and reuses
-`engineering_revit.profile_token` for saved standalone models.
+`opening_tasks_core.model_id` uses the central GUID on Revit Server. For file-based
+worksharing it passes the central path to `engineering_revit.profile_token` so local
+copies and links match. Standalone files keep their local path key.
+`model_paths.central_model_path` reads the native ModelPath and `model_paths.model_path`
+resolves the display path for both opening tasks and project notes.
 `opening_tasks_review.record_review` records agreement or a neutral comment.
 `events` and `timeline` join issue, decision, confirmation and comment history by source and GUID.
 `opening_tasks_revit.project_review` reads each loaded document once for
@@ -3809,11 +3840,9 @@ ExternalEvent с проверкой документа и вида; Idling об�
 поиск и перевод — `settings_core`, `text_search` и `xaml_i18n` / `i18n`.
 
 
-`tray_boxes._host_categories(settings, include_roofs=True)` is used by VIS while
-legacy tray defaults stay unchanged. `_Source.horizontal_host` caches the flat-slab
+`tray_boxes._host_categories(settings, include_roofs=True)` is used by both placement commands. `_Source.horizontal_host` caches the flat-slab
 fast path. `fit_vertical_host` clips source solids with the final vertical opening
-prism after EIR/ZNP and disposes transient geometry; non-flat hosts require vertical
-routes. It updates box Z extent/center without rotating it along the roof slope.
+prism after EIR/ZNP and disposes transient geometry; VIS requires vertical routes for non-flat hosts. It updates box Z extent/center without rotating it along the roof slope.
 `geometry.get_element_level` falls back to the built-in roof base/reference level. Native
 Floor/RoofBase openings use NewOpening(..., False), explicitly vertical as documented
 by Autodesk; KR plan ranges include accepted roof hosts.
@@ -3831,7 +3860,7 @@ because selection filters do not evaluate parameter changes themselves. A schedu
 failure rolls back only its subtransaction, preserving graphical control views.
 
 
-`opening_tasks_visibility.configure(doc, view, elements, structures=False)`
+`opening_tasks_visibility.configure(doc, view, elements, structures=False, cache=None, source_ids=None)`
 configures owned control views: boxes only in general 3D, structures and openings
 on control plans/sections. Reuses `loi_check._hide_other_categories`,
 `_keep_with_nested` and `_hide_by_filter` to exclude unrelated families in the
@@ -3857,7 +3886,13 @@ RefreshActiveView/ZoomToFit. Control views use shading with edges and explicitly
 visible solid status fills.
 
 
-`opening_tasks_visibility.transparent_structures(doc, view, links=None)` unifies
+For coordination plans, `source_ids` retains each explicit host instance.
+The build cache adds loaded AR/KR instances selected by
+`tray_boxes_core.is_architecture_or_structure_model`, the same title-token
+test used by tray bypass routing. This only broadens display. Placement,
+task ownership and neighbor checks keep their original source sets.
+
+`opening_tasks_visibility.transparent_structures(doc, view, links=None, categories=None)` unifies
 structural category and link-instance transparency at 70% across control plans,
 sections, structural source views and focused previews. Existing override settings
 are preserved; box overrides are untouched. `configure` shares a native link
@@ -3966,7 +4001,7 @@ is hardcoded and valid configured names are not silently removed.
 
 VIS construction classification is optional and independent from issue status.
 The existing `_set_host_filter(..., required=True)` retains strict behaviour for
-the legacy tray button; VIS calls it with required=False so an unavailable optional
+the manual coordination command; VIS calls it with required=False so an unavailable optional
 field cannot generate placement warnings. The VIS form no longer inherits this
 family-specific field automatically from shared memory. Explicitly configured
 valid text fields still receive wall/floor; status uses opening_status_param only.

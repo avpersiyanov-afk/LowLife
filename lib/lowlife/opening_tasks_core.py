@@ -5,18 +5,29 @@ import json
 import math
 import uuid
 from lowlife.i18n import tr
+from lowlife.model_paths import central_model_path, model_path
 
 VERSION = 1
 
 
 def model_id(doc):
-    """ProjectInformation is copied by templates. A central GUID survives local copies."""
-    central = getattr(doc, 'WorksharingCentralGUID', None) if getattr(doc, 'IsWorkshared', False) else None
-    if central and str(central) != '00000000-0000-0000-0000-000000000000':
-        return 'central-' + str(central).lower()
-    if getattr(doc, 'PathName', None):
+    """Local copies and links must identify the same central model."""
+    path = getattr(doc, 'PathName', None)
+    if getattr(doc, 'IsWorkshared', False):
+        central_path = central_model_path(doc)
+        # Revit 2024 can throw InternalException for file-based worksharing.
+        if central_path is None or central_path.ServerPath:
+            try:
+                central = doc.WorksharingCentralGUID
+            except Exception:
+                central = None
+            if central and str(central) != '00000000-0000-0000-0000-000000000000':
+                return 'central-' + str(central).lower()
+        if central_path is not None:
+            path = model_path(doc, central_path)
+    if path:
         from lowlife.engineering_revit import profile_token
-        token = profile_token(doc)
+        token = profile_token(doc, path)
         if token:
             return 'file-' + token
     return doc.ProjectInformation.UniqueId
@@ -65,6 +76,11 @@ def geometry_equal(a, b, tolerance_mm=0.1):
             and all(abs(x-y) < 1e-8 for x, y in zip(a['x_dir'], b['x_dir'])))
 
 
+def source_ids(record):
+    """Keep the original single-source format readable across revisions."""
+    return sorted(set(record.get('source_uids', [])) | set([record['source_uid']]))
+
+
 def issue(registry, drafts, project, discipline, author, when, recipient='KR',windows_user=''):
     """Explicit selected scope. Missing tasks NEVER become withdrawn implicitly."""
     validate_recipient(recipient)
@@ -92,7 +108,7 @@ def issue(registry, drafts, project, discipline, author, when, recipient='KR',wi
         if old and (old['source_model'] != draft['source_model'] or old['project'] != project):
             raise ValueError(tr(u'Конфликт идентификатора задания или кода проекта',u'Task identity or project conflict'))
         if (old and old['status'] == 'issued' and geometry_equal(old['geometry'], draft['geometry'])
-                and old['source_uid'] == draft['source_uid'] and old['discipline'] == discipline
+                and source_ids(old) == source_ids(draft) and old['discipline'] == discipline
                 and old.get('object_part','')==draft.get('object_part','')
                 and old.get('level')==draft.get('level')):
             continue
@@ -150,22 +166,64 @@ def incoming_state(record, receipt, opening_exists=True):
     return receipt['status']
 
 
-def merge_geometry(geometries):
-    """Bounding rectangle in one host's frame; no cross-host or rotated merges."""
+def _host_axes(g):
+    x = g['x_dir']
+    return (x, (-x[1], x[0], 0), (0, 0, 1))
+
+
+def _host_ranges(g, axes):
+    center = [sum(p*q for p,q in zip(g['center_mm'], ax)) for ax in axes]
+    width, depth, height = g['size_mm']
+    x, y, _ = _host_axes(g)
+    if tuple(x) == tuple(axes[0]):
+        return [(v-size/2.0,v+size/2.0) for v,size in zip(center,g['size_mm'])]
+    # A rotated rectangle projects both its width and depth onto each axis.
+    spans = [abs(x[0]*ax[0]+x[1]*ax[1])*width +
+             abs(y[0]*ax[0]+y[1]*ax[1])*depth for ax in axes[:2]]
+    return [(v-size/2.0,v+size/2.0) for v,size in zip(center,spans+[height])]
+
+
+def pipe_groups(geometries, rotate_floors=False):
+    """Connected EIR footprints of any MEP routes, before ZNP. Keep legacy grouping by default."""
+    from lowlife.parking_marks_core import group_boxes
+    buckets = {}
+    for i,g in enumerate(geometries):
+        axes = _host_axes(g)
+        rotated = rotate_floors and g['kind'] == 'floor'
+        orientation = None if rotated else tuple(round(v,7) for v in axes[0])
+        key = (g['host_model'],g['host_uid'],g.get('level_uid'),g['kind'],orientation)
+        spans = _host_ranges(g, ((1,0,0),(0,1,0),(0,0,1)) if rotated else axes)
+        a,b = spans[0],spans[2 if g['kind']=='wall' else 1]
+        buckets.setdefault(key,[]).append((i,(a[0],b[0],a[1],b[1])))
+    groups = []
+    for key, items in buckets.items():
+        def intersects(i, j):
+            first, second = geometries[items[i][0]], geometries[items[j][0]]
+            for axes in (_host_axes(first), _host_axes(second)):
+                for a, b in zip(_host_ranges(first, axes)[:2], _host_ranges(second, axes)[:2]):
+                    if min(a[1],b[1])-max(a[0],b[0]) <= 1e-6:
+                        return False
+            return True
+        for indices in group_boxes([rect for _,rect in items],tol=-1e-6,
+                                   intersects=intersects if key[-1] is None else None):
+            groups.append([items[j][0] for j in indices])
+    return sorted(groups)
+
+
+def merge_geometry(geometries, rotate_floors=False):
+    """Bound a group in the first member's axes. Only placement may reorient floor footprints."""
     first = geometries[0]
     validate_geometry(first)
     axis = first['x_dir']
-    yaxis = [-axis[1], axis[0], 0.0]
-    axes = [axis, yaxis, [0, 0, 1]]
+    axes = _host_axes(first)
     ranges = []
     for g in geometries:
         validate_geometry(g)
         if any(g[k] != first[k] for k in ('host_uid', 'host_model', 'kind')):
             raise ValueError(tr(u'Объединять можно только задания одной конструкции',u'Merge requires a single host'))
-        if any(abs(a-b)>1e-6 for a,b in zip(g['x_dir'], axis)):
+        if not (rotate_floors and first['kind']=='floor') and any(abs(a-b)>1e-6 for a,b in zip(g['x_dir'], axis)):
             raise ValueError(tr(u'Для объединения нужна одинаковая ориентация',u'Merge requires matching orientation'))
-        c = [sum(p*q for p,q in zip(g['center_mm'], ax)) for ax in axes]
-        ranges.append([(v-size/2.0,v+size/2.0) for v,size in zip(c,g['size_mm'])])
+        ranges.append(_host_ranges(g,axes))
     lo = [min(r[i][0] for r in ranges) for i in range(3)]
     hi = [max(r[i][1] for r in ranges) for i in range(3)]
     local = [(a+b)/2.0 for a,b in zip(lo,hi)]
@@ -190,6 +248,8 @@ def change_kinds(old, new, tolerance_mm=0.1):
         changes.append('rehosted')
     if old.get('level')!=new.get('level'):
         changes.append('level')
+    if ('source_uids' in old or 'source_uids' in new) and source_ids(old)!=source_ids(new):
+        changes.append('sources')
     if old.get('object_part','')!=new.get('object_part',''):
         changes.append('object_part')
     if old['status']=='withdrawn' and new['status']=='issued':

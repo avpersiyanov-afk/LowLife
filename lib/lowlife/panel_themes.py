@@ -74,7 +74,7 @@ replaced: ExportAddressesToExcel and DeleteViewCircuits were missing from
 THEMES, which pinned SCS.panel and Tools.panel visible under every theme).
 """
 
-from lowlife.ribbon_focus import TAB_NAME
+from lowlife.ribbon_focus import TAB_NAME, _cancel_pending
 
 # «Моя панель»: на вкладке остаются только свои панели пользователя («Мои панели», lowlife.favorites)
 # и панель LowLife с этим списком; прячутся и панели вне THEMES (см. _other_panels).
@@ -615,8 +615,28 @@ def command_groups(entries, custom, theme=None, query=u""):
     return groups
 
 
+_RESTORE_KEY = "LowLife.CommandPane.restore.v1"
+_LOCAL_RESTORE = {}
+
+
+def _restore_storage():
+    """Share only the pending restore across pyRevit startup and button engines."""
+    try:
+        from System import AppDomain
+    except ImportError:
+        return _LOCAL_RESTORE.get, _LOCAL_RESTORE.__setitem__
+    domain = AppDomain.CurrentDomain
+    return domain.GetData, domain.SetData
+
+
 def save_window(enabled):
-    return _store().update({"window": bool(enabled)})
+    saved = _store().update({"window": bool(enabled)})
+    if saved and not enabled:
+        get_data, _ = _restore_storage()
+        cancel = get_data(_RESTORE_KEY)
+        if cancel is not None:
+            cancel(True)  # Keep the first idle for ribbon restoration.
+    return saved
 
 
 def _theme_combobox(uiapp):
@@ -630,6 +650,54 @@ def _theme_combobox(uiapp):
             if isinstance(item, ComboBox):
                 return item
     return None
+
+
+def style_theme_dropdown(sender):
+    """Style only the open LowLife theme list, leaving the closed caption alone."""
+    from System.Windows.Controls import ComboBox
+    from lowlife import ribbon_focus, ui_theme
+
+    suffix = u"%{}%{}%{}".format(TAB_NAME, THEME_PANEL_FOLDER, sender.Name)
+    for box in ribbon_focus.visible_elements():
+        if not isinstance(box, ComboBox):
+            continue
+        if (getattr(box.DataContext, "Id", None) or u"").endswith(suffix):
+            _style_theme_items(box, ui_theme.current_theme())
+            return
+
+
+def _style_theme_items(box, theme):
+    """Keep Revit's own colours on selected and highlighted rows."""
+    import clr
+    from System.Windows import MultiTrigger, Condition, Setter, Style
+    from System.Windows.Controls import ComboBoxItem, Control
+    from System.Windows.Media import Brushes
+
+    # DropDownOpened runs after Revit has generated the containers. Derive
+    # from their actual styles so we never replace Autodesk's style selector.
+    key = "LowLife.ThemeSelector.Dark"
+    styles = {}
+    for index in range(box.Items.Count):
+        item = box.ItemContainerGenerator.ContainerFromIndex(index)
+        if not isinstance(item, ComboBoxItem):
+            continue
+        base = item.Style
+        if base is not None and base.Resources.Contains(key):
+            if theme != "dark":
+                item.Style = base.BasedOn
+            continue
+        if theme != "dark":
+            continue
+        if base not in styles:
+            style = Style(clr.GetClrType(ComboBoxItem), base)
+            style.Resources[key] = True
+            normal = MultiTrigger()
+            normal.Conditions.Add(Condition(ComboBoxItem.IsSelectedProperty, False))
+            normal.Conditions.Add(Condition(ComboBoxItem.IsHighlightedProperty, False))
+            normal.Setters.Add(Setter(Control.ForegroundProperty, Brushes.White))
+            style.Triggers.Add(normal)
+            styles[base] = style
+        item.Style = styles[base]
 
 
 def _combobox_theme(cmb):
@@ -675,35 +743,75 @@ def restore_on_idle(app):
     достроена) включить запомненную тему. Тема читается сразу — до того,
     как комбобокс при построении ленты успеет что-то сохранить. app —
     UIApplication или UIControlledApplication (у обоих есть Idling).
+    На стартовом экране окно может быть только зарегистрировано. До его
+    создания оставляем доступной ленту с выбранной темой. Успешный
+    переход на ленту отменяет ожидание, а Reload заменяет подписку.
     """
+    get_data, set_data = _restore_storage()
+    previous = get_data(_RESTORE_KEY)
+    if previous is not None:
+        previous()
+
     saved = load_selected()
-    release = guard_window_reload()
-    state = {"done": False}
+    state = {"uiapp": app, "cancelled": False, "busy": False,
+             "waiting": False, "release": guard_window_reload()}
+
+    def cancel(waiting_only=False):
+        if state["cancelled"] or (waiting_only and not state["waiting"]):
+            return
+        _cancel_pending(state)
+        if get_data(_RESTORE_KEY) is cancel:
+            set_data(_RESTORE_KEY, None)
+        release = state.pop("release", None)
+        if release:
+            release()
 
     def on_idle(sender, args):
-        if state["done"]:
+        if state["cancelled"] or state["busy"]:
             return
-        state["done"] = True
-        if release:
-            release()
+        state["busy"] = True
+        keep_waiting = False
         try:
-            app.Idling -= on_idle
-        except Exception:
-            pass
-        try:
-            enabled = window_enabled()
-            if enabled or active_window() is not None:
+            release = state.pop("release", None)
+            if release:
+                release()
+            if state["waiting"]:
+                # save_window(False) cancels across engines without polling JSON.
+                if active_window() is not None:
+                    return
                 from lowlife import command_pane
-                command_pane.switch(sender, enabled, remember=False, theme=saved)
+                if command_pane.waiting_for_host():
+                    keep_waiting = True
+                    return
+                # Recheck persisted preferences even if another process wrote them.
+                if not window_enabled():
+                    return
+                enabled, theme = True, load_selected()
             else:
-                restore_theme(sender, saved)
+                enabled, theme = window_enabled(), saved
+                if not enabled and active_window() is None:
+                    restore_theme(sender, theme)
+                    return
+                from lowlife import command_pane
+                if enabled and command_pane.waiting_for_host():
+                    state["waiting"] = True
+                    restore_theme(sender, theme)
+                    keep_waiting = True
+                    return
+            if not state["cancelled"]:
+                command_pane.switch(sender, enabled, remember=False, theme=theme)
         except Exception:
             pass
+        finally:
+            if not keep_waiting:
+                cancel()
+            state["busy"] = False
 
+    state["idle"] = on_idle
     try:
+        set_data(_RESTORE_KEY, cancel)
         app.Idling += on_idle
     except Exception:
-        if release:
-            release()
+        cancel()
         raise
 

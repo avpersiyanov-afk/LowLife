@@ -28,7 +28,15 @@ def selected_rows(rows, group):
             or systems.intersection(tokens(row.get('systems')))]
 
 
+def require_reviewed(rows):
+    """Check before flattening UI rows or writing any part of the registry."""
+    if any('proposal' in row for row in rows):
+        raise ValueError(tr(u'Сначала проверьте все неточные соответствия УГО.',
+                            u'Review all suggested UGO matches first.'))
+
+
 def validate(rows, groups):
+    require_reviewed(rows)
     names = [g['name'].strip() for g in groups]
     if any(not name for name in names) or len(set(names)) != len(names):
         raise ValueError(tr(u'Имена списков должны быть непустыми и уникальными.',
@@ -148,7 +156,7 @@ def _same_type(left, right):
 
 
 def match_catalog(catalog, saved, point_ids=None, defaults=None):
-    """Prefer live IDs, then exact names, then unique suffixes in both directions."""
+    """Bind IDs and normalized exact names. Only suggest unique heuristic matches."""
     names = dict(catalog)
     result = {uid: row for uid, row in saved.items() if uid in names}
     missing = {uid: _name_parts(row.get('name', u'')) for uid, row in saved.items()
@@ -174,7 +182,14 @@ def match_catalog(catalog, saved, point_ids=None, defaults=None):
         for old, hits in candidates.items():
             uid = hits[0]
             if len(hits) == 1 and claims[uid] == 1:
-                result[uid] = dict(saved[old], matched=saved[old]['name'])
+                if compare is None:
+                    result[uid] = dict(saved[old], matched=saved[old]['name'])
+                else:
+                    # Keep both rows until review. Never copy a preset onto a
+                    # live symbol or suppress its engineering defaults here.
+                    reason = 'family' if compare is _similar_parts else 'type'
+                    result[old] = dict(saved[old], proposal=dict(
+                        uid=uid, name=names[uid], reason=reason))
                 del missing[old]
             else:
                 ambiguous.add(old)
@@ -186,4 +201,39 @@ def match_catalog(catalog, saved, point_ids=None, defaults=None):
     for uid, row in (defaults or {}).items():
         if uid in names:
             result.setdefault(uid, row)
-    return merge_catalog(catalog, result)
+    rows = merge_catalog(catalog, result)
+    for row in rows:
+        row['point'] = row['available'] and (point_ids is None or row['uid'] in point_ids)
+    return rows
+
+
+def free_targets(rows):
+    """Free point types, excluding exact, accepted and still reserved targets."""
+    reserved = set(r['proposal']['uid'] for r in rows if 'proposal' in r)
+    return {r['uid']: r for r in rows
+            if r['available'] and r['point'] and r['uid'] not in reserved
+            and not r.get('matched') and not r.get('systems') and not r.get('groups')
+            and r['label'] == r['name']}
+
+
+def resolve_proposal(rows, source, decision, replacement=None):
+    """Resolve one in-memory pair by UID. No changes on stale or invalid input."""
+    proposal = source.get('proposal')
+    if not proposal or source['available'] or not any(r is source for r in rows):
+        raise ValueError(tr(u'Предложение УГО устарело.', u'Stale UGO suggestion.'))
+    if decision == 'reject':
+        del source['proposal']
+        return
+    target = None
+    if decision == 'confirm':
+        target = next((r for r in rows if r['uid'] == proposal['uid']
+                       and r['name'] == proposal['name'] and r['available']
+                       and r['point'] and not r.get('matched')), None)
+    elif decision == 'replace':
+        target = free_targets(rows).get(replacement)
+    if target is None:
+        raise ValueError(tr(u'Тип УГО недоступен или уже занят.',
+                            u'The detail type is unavailable or already assigned.'))
+    target.update(label=source['label'], systems=source['systems'],
+                  groups=source['groups'], matched=source['name'], reviewed=True)
+    rows.remove(source)

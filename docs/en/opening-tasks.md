@@ -25,8 +25,9 @@ Search includes comments and authors. Confirmed openings are a subset of accepte
 Reopen the summary after reloading links. Update the optional Google journal deployment
 to display new decisions and comments.
 
-Update all participants together. Workshared files use the central GUID to distinguish
-models created from a common template. Standalone saved files require a consistent path.
+Update all participants together. Revit Server models use the central GUID.
+File-based worksharing uses the central model path. Standalone RVT files use the
+saved file path. All participants should use the same network path.
 For a legacy model ID, check the host link and reissue from VIS to retain task identity
 and release history. Legacy active releases are hidden from recipients until reissued.
 Missing optional issue fields produce a warning. The release remains in JSON and the registry.
@@ -58,6 +59,19 @@ VIS must link KR; KR must link VIS. Tasks target the actual model and host ident
 Do not duplicate a model with its identifiers for another project.
 
 ## VIS
+
+Select neighboring straight pipes, cable trays, ducts and conduits together. Overlapping footprints after insulation and EIR are grouped transitively within one host, link instance and level. Mixed groups and rotated slab footprints are supported. Apply ZNP once to the combined envelope. In auto mode,
+a 363 × 156 mm EIR envelope becomes a 463 × 256 mm opening.
+
+The report lists all source IDs. The 3D preview shows all member routes.
+Select the whole group to update it and retain the original task GUID.
+A partial selection or multiple existing tasks in one group require review.
+The command leaves these tasks intact. Withdraw issued tasks separately.
+
+In VIS settings, use **Level mapping for this model** for explicit exceptions.
+Enter full names as `linked level => VIS level`. Separate pairs with a semicolon.
+Each linked name must map to exactly one existing level. This model-specific
+mapping takes precedence over the mask. Other levels keep the usual matching rules.
 
 - Place/update boxes on selected straight trays, ducts, pipes and conduits.
   Round/oval profiles use a rectangular envelope. Duct/pipe insulation is included.
@@ -256,12 +270,31 @@ Inclined VIS passages project the actual connector section frame along the route
 onto both host faces and include drift through host thickness. Round sections use
 elliptical projection bounds; rectangular sections include roll. Oval profiles use
 a conservative rectangular envelope. Insulation precedes EIR and ZNP clearances.
-Boxes and native openings remain rectangular and aligned to the host. The legacy
-tray button retains its previous slope restrictions; VIS no longer shows that setting.
+Boxes and native openings remain rectangular and aligned to the host. For manual handover use
+[Create intersection boxes](tray-opening-boxes.md) for slanted walls or inclined routes through pitched roofs.
 Slanted wall cutting remains unsupported. Re-place and reissue changed drafts.
 
 
-Group remarks: KR/AR select tasks across disciplines and enter one comment via
+## Opening alignment check
+
+VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edge gap on the same wall. The full box including EIR and ZNP must fit above the opening within its width. This check never moves the box. Misaligned boxes appear red on the plan. The report shows **Not aligned above the opening** and the opening ID. The note and green outline indicate the proposed move. KR link walls and slabs receive additional clearance checks. The report repeats the guidance. See [shared placement rules](tray-opening-boxes.md).
+
+## Coordination plans on placement
+
+Each VIS plan shows all loaded architectural and structural link instances
+together. Separate AR, KR, АР and КР tokens in model titles identify these
+links. The plan includes walls, floors, architectural and structural columns,
+beams, foundations and roofs. The task host link remains visible even with
+a custom name. No links are loaded automatically. The recipient still determines
+which tasks appear. Context links do not change clash checks or issue routing.
+
+VIS shares placement and route grouping with [Create intersection boxes](tray-opening-boxes.md). VIS retains drafts for subsequent issue. A coordination position is separate from task number and status. Repeating placement does not publish a revision.
+
+VIS refreshes a floor plan for each affected level and recipient, showing structures and labeled boxes. In **Settings → Coordination plans → Box tag type**, select a loaded tag or keep **Automatic by position**. The selected type displays its own fields. If it is unavailable or empty, VIS adds a position text leader and a warning. VIS saves the choice independently and applies it on the next placement. Red indicates overlap with a neighboring wall, slab or roof in the checked links. Blue means clear and orange means an incomplete check. The report lists plan links and neighboring element IDs. Status-based 3D views remain a separate command.
+
+## Group remarks
+
+KR/AR select tasks across disciplines and enter one comment via
 Group remark. One receiver-scoped sequence number and permanent group GUID bind
 the member task revisions. Existing merged openings require all members to be
 selected; assigning a remark preserves their opening identity. VIS refresh shows
@@ -283,8 +316,8 @@ Flat-slab shape checks are cached and retain the fast path. KR/AR use Floor/Roof
 native openings with bPerpendicularFace=False for a vertical cut. Roof base levels
 use the shared geometry.get_element_level reader; KR plans include roof openings.
 Roof classification is stored as host_category=roof while the compatible internal
-passage kind remains floor. Inclined routes through inclined hosts remain explicitly
-unsupported; re-place after changing clearances. No new family parameters are required.
+passage kind remains floor. VIS still excludes inclined routes through inclined hosts from issuance.
+Please re-place after changing clearances. No new family parameters are required.
 
 
 ## Consolidated register and placement scope

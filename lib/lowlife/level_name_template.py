@@ -20,18 +20,18 @@ Revit API.
 """
 
 import re
-from lowlife.i18n import tr
+from lowlife.i18n import source_text, tr
 
-BUILDING = u"Корпус"
-FLOOR = u"Этаж"
-COMMENT = u"Комментарий"
-DISCIPLINE = u"Дисциплина"
+BUILDING = source_text(u"Корпус")
+FLOOR = source_text(u"Этаж")
+COMMENT = source_text(u"Комментарий")
+DISCIPLINE = source_text(u"Дисциплина")
 
-DEFAULT_TEMPLATE = u"{Дисциплина}_{Корпус}_{Отметка}_{Этаж}_{Комментарий}"
+DEFAULT_TEMPLATE = source_text(u"{Дисциплина}_{Корпус}_{Отметка}_{Этаж}_{Комментарий}")
 
 _PLACEHOLDER_RE = re.compile(u"\\{([^{}]*)\\}", re.UNICODE)
 _AUXILIARY_SUFFIX_RE = re.compile(
-    u"\\s*\\(\\s*(?:вспомогательный|вспомогательная|вспомогательное|вспом\\.|auxiliary)\\s*\\)\\s*$",
+    source_text(u"\\s*\\(\\s*(?:вспомогательный|вспомогательная|вспомогательное|вспом\\.|auxiliary)\\s*\\)\\s*$"),
     re.UNICODE | re.IGNORECASE)
 
 

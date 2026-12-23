@@ -93,7 +93,11 @@ def test_match_preserves_live_ids_and_prioritizes_names_over_suffixes():
                ('d', u'Х_Датчик дыма : A')]
     rows = core.match_catalog(catalog, saved)
     assert [r['label'] for r in rows] == ['custom', catalog[1][1], 'B']
-    assert core.match_catalog(catalog[:2], saved)[1]['label'] == 'B'
+    rows = core.match_catalog(catalog[:2], saved)
+    assert rows[1]['label'] == catalog[1][1]
+    assert rows[2]['proposal']['uid'] == 'c' and not rows[2]['available']
+    core.resolve_proposal(rows, rows[2], 'confirm')
+    assert [r['label'] for r in rows] == ['custom', 'B']
 
 
 def test_unique_descriptive_type_renamed_family_and_ambiguity():
@@ -101,7 +105,11 @@ def test_unique_descriptive_type_renamed_family_and_ambiguity():
     catalog = [('new', u'Б : Замок магнитный'), ('other', u'В : Замок магнитный')]
     rows = core.match_catalog(catalog, saved)
     assert rows[-1]['ambiguous'] and not rows[-1]['available']
-    assert core.match_catalog(catalog, saved, {'new'})[0]['label'] == 'X'
+    assert not any('proposal' in r for r in rows)
+    rows = core.match_catalog(catalog, saved, {'new'})
+    assert rows[-1]['proposal']['reason'] == 'type' and rows[0]['label'] == catalog[0][1]
+    core.resolve_proposal(rows, rows[-1], 'confirm')
+    assert rows[0]['label'] == 'X' and len(rows) == 2
     saved['second'] = dict(name=u'Г : Замок магнитный', label='Y')
     rows = core.match_catalog(catalog[:1], saved)
     assert len(rows) == 3 and all(r['ambiguous'] for r in rows[1:])
@@ -109,9 +117,13 @@ def test_unique_descriptive_type_renamed_family_and_ambiguity():
 
 def test_family_copy_number_does_not_change_type_numbers_or_match_short_codes():
     saved = {'x': dict(name=u'Кнопка1 : Тип 1', label='X')}
-    assert core.match_catalog([('y', u'Кнопка : Тип 1')], saved)[0]['label'] == 'X'
+    rows = core.match_catalog([('y', u'Кнопка : Тип 1')], saved)
+    assert rows[-1]['proposal']['reason'] == 'family' and rows[0]['label'] != 'X'
+    core.resolve_proposal(rows, rows[-1], 'confirm')
+    assert rows[0]['label'] == 'X' and len(rows) == 1
     for name in (u'Кнопка : Тип 2', u'Другое : Тип 1'):
-        assert not core.match_catalog([('y', name)], saved)[-1]['available']
+        missing = core.match_catalog([('y', name)], saved)[-1]
+        assert not missing['available'] and 'proposal' not in missing
 
 
 def test_engineering_defaults_fill_only_unassigned_live_types():

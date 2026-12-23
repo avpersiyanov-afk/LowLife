@@ -618,6 +618,7 @@ class TaskWindow(forms.WPFWindow):
             try:
                 current_geometry=api.host_geometry(inst,data,link)
                 if r['status']=='issued' and (
+                        (('source_uids' in data or 'source_uids' in r) and api.core.source_ids(r)!=api.core.source_ids(data)) or
                         not api.core.geometry_equal(r['geometry'],current_geometry) or
                         r.get('level')!=data.get('level') or r.get('object_part','')!=data.get('object_part','')):
                     status=u'Изменено после выдачи'

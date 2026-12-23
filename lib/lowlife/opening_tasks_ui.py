@@ -35,6 +35,7 @@ def state_label(state):
         'moved':tr(u'Перемещено',u'Moved'), 'resized':tr(u'Изменены размеры',u'Resized'),
         'rotated':tr(u'Повёрнуто',u'Rotated'), 'rehosted':tr(u'Изменена конструкция',u'Host changed'),
         'level':tr(u'Уточнён уровень конструкции',u'Host level corrected'),
+        'sources':tr(u'Изменён состав коммуникаций',u'Route group changed'),
         'object_part':tr(u'Назначен номер корпуса',u'Building number assigned'),
         'reissued':tr(u'Повторная выдача после отзыва',u'Reissued after withdrawal'),
     }.get(state,state)
@@ -53,7 +54,11 @@ def selected_elements(selection_filter=None):
     doc, uidoc = revit.doc, revit.uidoc
     result = [doc.GetElement(eid) for eid in uidoc.Selection.GetElementIds()]
     if selection_filter is not None:
-        result=[e for e in result if selection_filter.AllowElement(e)]
+        if getattr(selection_filter, 'settings', {}).get('_coordination'):
+            from lowlife.tray_tags import resolve_tagged_selection
+            result = resolve_tagged_selection(doc, result, selection_filter.AllowElement)
+        else:
+            result = [e for e in result if selection_filter.AllowElement(e)]
     if not result and selection_filter is not None:
         refs=uidoc.Selection.PickObjects(ObjectType.Element,selection_filter,
              tr(u'Выберите прямые лотки, воздуховоды, трубы или кабельные трубы',
@@ -76,11 +81,13 @@ def report_errors(errors):
     out.show()
 
 
-def report_placement_result(created,errors):
+def report_placement_result(created,errors,summary=u""):
     report_errors(errors)
     details=u'\n'.join(u'ID {}: {}'.format(boxes._id_int(eid),error) for eid,error in errors)
     message=tr(u'Создано/обновлено: {}. Пропусков/ошибок: {}. Боксы ещё не выданы.',
                u'Created/updated: {}. Skips/errors: {}. Boxes are not issued yet.').format(created,len(errors))
+    if summary:
+        message+=u'\n'+summary
     if errors:
         message+=tr(u'\nПричины: раскройте подробности этого сообщения. Ссылки на элементы — в окне вывода.',
                     u'\nReasons: expand this message for details. Element links are in the output window.')
@@ -122,10 +129,8 @@ def pick_routes(settings):
     return [el for el in collector if selection.AllowElement(el)]
 
 
-def place(settings):
-    from lowlife import opening_tasks_parts as parts
-    parts.require_choice(settings['opening_project'],settings.get('opening_object_part',''))
-    doc = revit.doc
+def prepare_routes(settings):
+    """Review clearances and select once, without starting a transaction."""
     from lowlife import tray_boxes_result
     mode=settings.get('opening_increase','none')
     initial=None if mode=='auto' else 0 if mode=='none' else int(mode)
@@ -133,7 +138,6 @@ def place(settings):
                                       preflight=True,initial_increase=initial)
     if not apply:
         return
-    settings=dict(settings)
     settings['opening_increase']='auto' if amount is None else 'none' if not amount else unicode(amount)
     raw = pick_routes(settings)
     routes, errors = [], []
@@ -143,16 +147,10 @@ def place(settings):
         except Exception as ex:
             errors.append((el.Id,unicode(ex)))
     report_errors(errors)
-    if not routes:
-        return
-    links = {u'{} — {}'.format(link.Name,boxes._id_int(link.Id)):link
-             for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance)
-             if link.GetLinkDocument() is not None}
-    if not links:
-        raise ValueError(tr(u'Нет загруженной связи получателя {}.',u'No loaded link for recipient {}.').format(settings.get('opening_recipient','KR')))
-    link = choose(links,tr(u'Модель-получатель: {}',u'Target model: {}').format(settings.get('opening_recipient','KR')))
-    if link is None:
-        return
+    return routes
+
+
+def choose_placement(doc, settings):
     types = boxes.find_box_types(doc,settings)
     if not types:
         raise ValueError(tr(u'Нет подходящего семейства бокса. Проверьте настройки.',
@@ -171,18 +169,89 @@ def place(settings):
         workset = worksets[0] if len(worksets)==1 else choose({w.Name:w for w in worksets},tr(u'Рабочий набор',u'Workset'))
         if workset is None:
             return
-    with forms.ProgressBar(title=tr(u'Поиск пересечений: {value}/{max_value}',u'Finding crossings: {value}/{max_value}'),
+    return symbol, workset
+
+
+def place(settings):
+    from lowlife import opening_tasks_parts as parts
+    parts.require_choice(settings['opening_project'],settings.get('opening_object_part',''))
+    doc = revit.doc
+    settings = dict(settings)
+    routes = prepare_routes(settings)
+    if not routes:
+        return
+    links = {u'{} — {}'.format(link.Name,boxes._id_int(link.Id)):link
+             for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance)
+             if link.GetLinkDocument() is not None}
+    if not links:
+        raise ValueError(tr(u'Нет загруженной связи получателя {}.',u'No loaded link for recipient {}.').format(settings.get('opening_recipient','KR')))
+    link = choose(links,tr(u'Модель-получатель: {}',u'Target model: {}').format(settings.get('opening_recipient','KR')))
+    if link is None:
+        return
+    placement = choose_placement(doc, settings)
+    if not placement:
+        return
+    symbol, workset = placement
+    with forms.ProgressBar(title=tr(u'Поиск пересечений и расстановка боксов — {value}/{max_value}',u'Finding crossings and placing boxes — {value}/{max_value}'),
                            step=max(1,len(routes)//100)) as bar:
         with revit.Transaction(tr(u'Боксы заданий ВИС',u'VIS task boxes')):
-            entries, errors = api.place(doc,routes,link,symbol,settings,workset,
-                                       lambda i,n:bar.update_progress(i,n))
+            result = api.place(doc, routes, link, symbol, settings, workset,
+                               lambda i,n:bar.update_progress(i+1,n))
+    entries = result.entries
+    errors = [(route.Id, error) for route, crossing, error in result.failed]
     out = script.get_output()
-    if entries:
-        out.print_table([[out.linkify(route.Id),u'{:.0f} × {:.0f}'.format(float(boxes.mm(mep.Route(route).Width)),float(boxes.mm(mep.Route(route).Height))),
-                      crossing.host_label(),out.linkify(inst.Id)] for route,crossing,inst,box in entries],
-                    columns=[tr(u'Источник',u'Source'),tr(u'Сечение, мм',u'Cross-section, mm'),
-                             tr(u'Конструкция',u'Host'),tr(u'Бокс',u'Box')])
-    report_placement_result(len(entries),errors)
+    report_boxes(out, result)
+    summary = report_coordination(out, result)
+    report_placement_result(len(entries), errors, summary)
+
+
+def report_boxes(out, result):
+    rows = []
+    for state, entries in ((tr(u'Новый', u'New'), result.created),
+                           (tr(u'Обновлён', u'Updated'), result.updated),
+                           (tr(u'Уже есть, без изменений', u'Existing, unchanged'), result.existing)):
+        for route, crossing, inst in entries:
+            members, box, position = result.by_box.get(inst.UniqueId, ([route], None, u'—'))
+            size = (u'{:.1f} × {:.1f}'.format(*[float(boxes.mm(v)) for v in boxes.core.opening_sides(box)])
+                    if box else u'—')
+            rows.append([u', '.join(out.linkify(r.Id) for r in members), size, crossing.host_label(),
+                         out.linkify(inst.Id), position, state])
+    if rows:
+        out.print_table(rows, columns=[tr(u'Источники',u'Sources'), tr(u'Проём, мм',u'Opening, mm'),
+                                      tr(u'Конструкция',u'Host'), tr(u'Бокс',u'Box'),
+                                      tr(u'Позиция',u'Position'), tr(u'Результат',u'Result')])
+
+
+def report_coordination(out, result):
+    if not result.touched:
+        return u''
+    if result.plans:
+        out.print_table([[out.linkify(plan.Id), plan.Name] for plan in result.plans],
+                        columns=[tr(u'Вид',u'View'),tr(u'Координационный план',u'Coordination plan')])
+    if result.conflicts:
+        out.print_table([[out.linkify(inst.Id), link.Name if link else tr(u'модель'),
+                          u', '.join(unicode(boxes._id_int(e.Id)) for e in elements)]
+                         for inst, link, elements in result.conflicts],
+                        columns=[tr(u'Бокс',u'Box'),tr(u'Модель',u'Model'),
+                                 tr(u'ID соседних конструкций',u'Neighboring host IDs')])
+    if result.guidance:
+        out.print_table([[out.linkify(eid),position,note.replace(u'\r',u' · ')]
+                         for eid,position,note in result.guidance],
+                        columns=[tr(u'Бокс',u'Box'),tr(u'Позиция',u'Position'),
+                                 tr(u'Причина и рекомендация',u'Reason and guidance')])
+    report_errors(result.warnings)
+    text = tr(u'Планов — {}. Боксов с пересечениями — {}. Предупреждений — {}.',
+              u'Plans — {}. Boxes with conflicts — {}. Warnings — {}.').format(
+                  len(result.plans), len(set(i.UniqueId for i,link,els in result.conflicts)), len(result.warnings))
+    if result.guidance:
+        text += tr(u' Боксов с рекомендациями — {}.',u' Boxes with guidance — {}.').format(len(result.guidance))
+    if result.opening_conflicts:
+        text += tr(u' Не в створе проёма — {}.', u' Not aligned above openings — {}.').format(
+            result.opening_conflicts)
+    if result.text_labels:
+        text += tr(u' Подписей с текстовой выноской — {}.', u' Text labels with leaders — {}.').format(result.text_labels)
+    out.print_md(text)
+    return text
 
 
 def publish(settings, elements=None):
@@ -196,7 +265,7 @@ def publish(settings, elements=None):
     with revit.Transaction(tr(u'Проверить статус выдачи',u'Check issue status')):
         for inst,draft in zip(elements,drafts):
             record = registry['tasks'].get(draft['task_id'])
-            api.visible_issue(inst,settings,record,bool(record and record['status']=='issued' and (not core.geometry_equal(record['geometry'],draft['geometry']) or
+            api.visible_issue(inst,settings,record,bool(record and record['status']=='issued' and (core.source_ids(record)!=core.source_ids(draft) or not core.geometry_equal(record['geometry'],draft['geometry']) or
                 record.get('level')!=draft.get('level') or record.get('object_part','')!=draft.get('object_part',''))))
         from lowlife.opening_tasks_views import sync_selection_filters
         sync_selection_filters(doc,settings,registry)

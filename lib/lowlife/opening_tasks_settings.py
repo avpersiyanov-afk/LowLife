@@ -20,10 +20,11 @@ def make(role, doc=None):
     if role == 'VIS':
         fields = common + [sc.TextField('opening_discipline', u'', u'Дисциплина ВИС',
                      hint=u'Дисциплина для номера задания и журнала ГИПа. При установленном подключении отдел определяется по токену автоматически и используется вместо этого поля.', required=True)]
-        fields += [sc.ChoiceField('opening_increase', u'', u'Дополнительно по ЗНП',
-                    [('none', u'Без увеличения'), ('auto', u'Автоматически'),
-                     ('50', u'+50 мм'), ('100', u'+100 мм'), ('150', u'+150 мм'), ('200', u'+200 мм')],
-                    hint=u'Добавка к обоим размерам сечения: +50 мм увеличивает каждый размер на 50 мм, по 25 мм с каждой стороны. Авто: большая сторона до 300 мм — +50, свыше 300 — +100, свыше 600 до 1200 включительно — +150, свыше 1200 — +200. Толщина конструкции не увеличивается.')]
+        if doc is not None:
+            fields.append(sc.TextField('opening_level_pairs_'+core.model_id(doc),u'',
+                tr(u'Соответствие уровней этой модели',u'Level mapping for this model'),
+                hint=tr(u'Полные имена через => в порядке «уровень связи => уровень ВИС». Несколько пар разделите точкой с запятой. Для остальных уровней действует маска.',
+                        u'Use full names in the form "linked level => VIS level". Separate pairs with a semicolon. Other levels use the mask.')))
         fields += [sc.TextField(key, u'Фиксация выдачи', label, hint=hint, required=(key=='opening_status_param'))
                    for key,label,hint in [
                        ('opening_status_param',N_(u'Параметр статуса выдачи'),N_(u'Текстовый параметр экземпляра бокса для статуса: черновик, выдано, изменено после выдачи или отозвано. Можно включить в спецификации и фильтры.')),
@@ -34,20 +35,12 @@ def make(role, doc=None):
             'box_host_filter_param':sc.TextField('box_host_filter_param',u'',u'Параметр фильтра по конструкции',
                 hint=tr(u'Необязательно. Дополнительная запись «стена»/«перекрытие» в текстовый параметр экземпляра. К статусу выдачи не относится. Пустой или недоступный параметр пропускается; имена из общих настроек автоматически не подставляются.',
                         u'Optional wall/floor classification in a text instance parameter. Independent of issue status. Blank or unavailable parameters are skipped; shared defaults are not inserted.'),required=False),
-            'box_hosts':sc.ChoiceField('box_hosts',u'⑤ Что пересекать',u'Элементы',
-                [(trays.HOSTS_ALL,N_(u'Стены, перекрытия и кровли')),
-                 (trays.HOSTS_WALLS,N_(u'Только стены')),
-                 (trays.HOSTS_FLOORS,N_(u'Перекрытия и кровли'))],default=trays.HOSTS_ALL,
-                hint=N_(
-                    u"Выберите виды строительных конструкций, пересечения с которыми нужно учитывать при "
-                    u"размещении заданий. Конструкции вне выбранного списка не обрабатываются.")),
-            'size_extra_mm': sc.NumberField('size_extra_mm', u'③ Размеры', u'Запас по EIR с каждой стороны, мм',
-                                            hint=u'Запас добавляется к габариту элемента ВИС с каждой стороны.', default=50.0, minimum=0.0),
             'max_wall_angle_deg': sc.NumberField('max_wall_angle_deg', u'', u'Максимальный угол прохода к нормали стены, градусы',
                                                 hint=u'0° — проход перпендикулярно стене. Если угол к нормали больше заданного, пересечение пропускается.',
                                                 default=60.0, minimum=0.0),
         }
-        fields += [replacements.get(f.key,f) for f in trays._make_settings([]).fields if f.key not in ('box_source_model','max_slope_deg')]
+        fields += [replacements.get(f.key,f) for f in trays._make_settings([]).fields if f.key not in ('box_source_model', 'coord_discipline', 'box_position_param')]
+        fields.append(replacements['max_wall_angle_deg'])
     else:
         fields = common
     hints={
@@ -62,10 +55,10 @@ def make(role, doc=None):
                           u'Optional. Leave blank: data remains in JSON, the interface and Google journal. Fill only for a separate Revit schedule column.')
         if field.key in hints:
             field.hint=hints[field.key]
-    form=sc.TextSettings('LowLifeOpeningTasks' + role + '_settings.json',
+    form=trays.BoxSettings('LowLifeOpeningTasks' + role + '_settings.json',
                            N_(u'Задания ВИС') if role == 'VIS' else N_(u'Задания КР') if role=='KR' else N_(u'Задания АР'),
                            u'Задания на отверстия', u'заданий на отверстия', fields,
-                           width=780, height=700)
+                           width=780, height=700, doc=doc)
     if role=='VIS':
         def migrate(saved,values):
             # This optional family-specific field must be explicitly saved here.
@@ -91,7 +84,9 @@ def for_document(settings,doc):
     value['opening_project']=project_code(doc,value)
     if 'opening_discipline' in value:
         from lowlife import opening_tasks_journal as journal
-        connection=journal.connection_value(value['opening_project'],'VIS',core.model_id(doc)) or {}
+        model=core.model_id(doc)
+        value['opening_level_pairs']=settings.get('opening_level_pairs_'+model,u'')
+        connection=journal.connection_value(value['opening_project'],'VIS',model) or {}
         discipline=manifest.canonical_discipline(connection.get('discipline',''))
         if manifest.INSTALL_DISCIPLINES.get(discipline)=='VIS':
             value['opening_discipline']=discipline

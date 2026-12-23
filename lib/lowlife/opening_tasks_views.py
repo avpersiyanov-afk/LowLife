@@ -9,7 +9,7 @@ from Autodesk.Revit.DB import (Color, ElementId, ElementParameterFilter, FamilyI
 from lowlife.dialogs import Forms
 from pyrevit import revit, script
 forms = Forms()
-from lowlife.i18n import tr
+from lowlife.i18n import source_text, tr
 from lowlife.opening_tasks_names import safe_name
 from lowlife.opening_tasks_visibility import configure
 from lowlife.loi_check import _selection_filter
@@ -17,8 +17,8 @@ from lowlife import opening_tasks_storage as store
 from lowlife import opening_tasks_revit as api
 from lowlife import opening_tasks_settings as cfg
 
-STATUSES = [(u'Черновик',(130,130,130)),(u'Выдано',(45,165,80)),
-            (u'Изменено после выдачи',(240,140,40)),(u'Отозвано',(220,55,55))]
+STATUSES = [(source_text(u'Черновик'),(130,130,130)),(source_text(u'Выдано'),(45,165,80)),
+            (source_text(u'Изменено после выдачи'),(240,140,40)),(source_text(u'Отозвано'),(220,55,55))]
 REQUIRED_KEYS = ['opening_status_param','opening_json_param']
 KEYS = ['opening_status_param','opening_issue_param','opening_revision_param','opening_date_param','opening_json_param']
 
@@ -32,6 +32,24 @@ def unique_name(doc, base):
         i += 1
         name = base + u' ({})'.format(i)
     return name
+
+
+def box_style(rgb, solid):
+    color = Color(*rgb)
+    style = OverrideGraphicSettings().SetProjectionLineColor(color).SetCutLineColor(color).SetSurfaceTransparency(0)
+    if solid:
+        style.SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(color).SetSurfaceForegroundPatternVisible(True)
+        style.SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(color).SetCutForegroundPatternVisible(True)
+    return style
+
+
+def set_plan_range(plan, level, top, cut, bottom):
+    vr = plan.GetViewRange()
+    for plane, offset in [(PlanViewPlane.TopClipPlane, top), (PlanViewPlane.CutPlane, cut),
+                          (PlanViewPlane.BottomClipPlane, bottom), (PlanViewPlane.ViewDepthPlane, bottom)]:
+        vr.SetLevelId(plane, level.Id)
+        vr.SetOffset(plane, offset)
+    plan.SetViewRange(vr)
 
 
 def build(doc, settings):
@@ -108,10 +126,7 @@ def build(doc, settings):
         colors = []
         for index,(status,rgb) in enumerate(STATUSES):
             f = pf('/color/'+str(index),status,status)
-            ogs = OverrideGraphicSettings().SetProjectionLineColor(Color(*rgb)).SetCutLineColor(Color(*rgb)).SetSurfaceTransparency(0)
-            if solid:
-                ogs.SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(Color(*rgb)).SetSurfaceForegroundPatternVisible(True)
-                ogs.SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(Color(*rgb)).SetCutForegroundPatternVisible(True)
+            ogs = box_style(rgb, solid)
             colors.append((f,ogs))
         for index,status in enumerate([None]+[s for s,rgb in STATUSES]):
             key = root+'/view/'+str(index)
@@ -150,14 +165,8 @@ def build(doc, settings):
                     plan=remember(key,ViewPlan.Create(doc,plan_type.Id,level.Id))
                     plan.Name=unique_name(doc,prefix+u' | План | '+level.Name)
                 # Full storey visibility; normal plan cut plane at 1.2 m.
-                vr=plan.GetViewRange()
                 top=max(1201.0,api.boxes.mm(levels[i+1].ProjectElevation-level.ProjectElevation)) if i+1<len(levels) else 4000.0
-                for plane,offset in [(PlanViewPlane.TopClipPlane,api.boxes.ft(top)),
-                                     (PlanViewPlane.CutPlane,api.boxes.ft(1200)),
-                                     (PlanViewPlane.BottomClipPlane,0.0),(PlanViewPlane.ViewDepthPlane,0.0)]:
-                    vr.SetLevelId(plane,level.Id)
-                    vr.SetOffset(plane,offset)
-                plan.SetViewRange(vr)
+                set_plan_range(plan, level, api.boxes.ft(top), api.boxes.ft(1200), 0.0)
                 configure(doc,plan,instances,structures=True,cache=visibility_cache)
                 for f,ogs in colors:
                     if not plan.IsFilterApplied(f.Id):

@@ -16,6 +16,9 @@
 опциональное сохранение регистра в общем `split_words`. Проверяются также
 перенос шаблона без идентификаторов, приоритет данных модели и шаблона
 над значениями инженерной базы, исключение линейных типов и неоднозначных совпадений.
+`test_ugo_review.py` — проверка пар перед открытием редактора, подтверждение,
+отклонение, замена, отмена и запрет записи непроверенных пар. WPF и Revit API
+заменены тестовыми объектами.
 
 Юнит-тесты для чистой (без Revit API) логики в `lib/lowlife/`: графовые и
 геометрические алгоритмы, которые работают на обычных `dict`/`tuple`, а не
@@ -245,6 +248,7 @@ python -m pytest tests -v
   deleted-box history, geometry validation, same-host merge and revision-specific receipts.
 - `test_opening_tasks_mep.py` — connector envelopes, insulation and unsupported-route rejection
   with an API substitute; native Revit placement/openings are not exercised.
+- `test_coordination_boxes.py` — наклонные проходы, проверка створа без смещения, направления переноса в плоскости конструкции, зазоры и зоны опор КР, отказ от неподтверждённого варианта, нумерация, выбор типа марки, состав планов и соседние конструкции. Проверка занятости предлагаемого места сетями в модели и связях, исключение собственных участков и изоляции — в `test_opening_neighbors.py`. Смешанные группы и сохранение EIR проверяются в `test_opening_placement_scope.py`.
 - `test_opening_tasks_coordinates.py` — host-local snapshot coordinates under link rotation,
   translation, bottom insertion and invalid tilted-link transforms.
 - `test_opening_tasks_settings.py` — blank project parameter defaults and scoped VIS/KR requirements.

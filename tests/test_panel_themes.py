@@ -55,17 +55,252 @@ def appdata(tmpdir, monkeypatch):
     return tmpdir
 
 
+class Event(list):
+    def __iadd__(self, handler):
+        self.append(handler)
+        return self
+
+    def __isub__(self, handler):
+        self.remove(handler)
+        return self
+
+
+@pytest.fixture
+def startup(appdata, monkeypatch):
+    import lowlife
+
+    app = types.SimpleNamespace(Idling=Event(), ready=False)
+    calls = []
+    commands = types.SimpleNamespace(
+        waiting_for_host=lambda: not app.ready,
+        switch=lambda sender, enabled, remember, theme: calls.append(
+            ('window', enabled, remember, theme)))
+    monkeypatch.setattr(lowlife, 'command_pane', commands, raising=False)
+    monkeypatch.setattr(panel_themes, 'restore_theme',
+                        lambda sender, name: calls.append(('ribbon', name)))
+    panel_themes.save_selected('SCS')
+    return app, calls
+
+
+@pytest.mark.parametrize('enabled', [True, False])
+def test_ready_window_or_ribbon_restored_on_first_idle(startup, enabled):
+    app, calls = startup
+    app.ready = enabled
+    panel_themes.save_window(enabled)
+    panel_themes.restore_on_idle(app)
+    app.Idling[0](app, None)
+    assert not app.Idling
+    assert calls == ([('window', True, False, 'SCS')] if enabled else [('ribbon', 'SCS')])
+
+
+@pytest.mark.parametrize('keep_window', [True, False])
+def test_window_waits_for_revit_pane_without_blocking_ribbon(startup, keep_window):
+    app, calls = startup
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    idle = app.Idling[0]
+    idle(app, None)
+    idle(app, None)
+    assert calls == [('ribbon', 'SCS')]
+    assert app.Idling == [idle]
+
+    # Changes made on the ribbon while waiting take precedence over startup.
+    panel_themes.save_selected('ACS')
+    panel_themes.save_window(keep_window)
+    app.ready = True
+    idle(app, None)
+    idle(app, None)  # Some pyRevit engines can still invoke the old delegate.
+    assert not app.Idling
+    assert calls[1:] == ([('window', True, False, 'ACS')] if keep_window else [])
+
+
+@pytest.fixture
+def reload_engine(monkeypatch, startup):
+    """Separate module globals, same Revit process and preferences."""
+    import importlib.util
+    data = {}
+    domain = types.SimpleNamespace(GetData=data.get, SetData=data.__setitem__)
+    system = types.SimpleNamespace(AppDomain=types.SimpleNamespace(CurrentDomain=domain))
+    monkeypatch.setitem(sys.modules, 'System', system)
+    spec = importlib.util.spec_from_file_location('reloaded_themes', panel_themes.__file__)
+    other = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(other)
+    other.restore_theme = panel_themes.restore_theme
+    return other
+
+
+def test_disable_before_host_cancels_wait_across_engines(startup, reload_engine, monkeypatch):
+    import lowlife
+    app, calls = startup
+    probes = []
+    monkeypatch.setattr(lowlife.command_pane, 'waiting_for_host',
+                        lambda: probes.append(app.ready) or not app.ready)
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    idle = app.Idling[0]
+    idle(app, None)
+    assert app.Idling == [idle]
+    reload_engine.save_selected('ACS')
+    assert reload_engine.save_window(False)
+    assert not app.Idling
+    idle(app, None)  # Host still missing. A queued callback must do nothing.
+    assert probes == [False]
+    assert panel_themes.load_selected() == 'ACS'
+    app.ready = True
+    reload_engine.save_window(True)
+    idle(app, None)
+    assert calls == [('ribbon', 'SCS')]
+
+
+@pytest.mark.parametrize('first_idle', [False, True])
+def test_reload_replaces_restore_even_with_new_app(startup, reload_engine, monkeypatch, first_idle):
+    app, calls = startup
+    releases = []
+    for engine, name in [(panel_themes, 'old'), (reload_engine, 'new')]:
+        monkeypatch.setattr(engine, 'guard_window_reload',
+                            lambda name=name: lambda: releases.append(name))
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    old = app.Idling[0]
+    if first_idle:
+        old(app, None)
+    new_app = types.SimpleNamespace(Idling=Event())
+    reload_engine.save_selected('ACS')
+    reload_engine.restore_on_idle(new_app)
+    assert not app.Idling and len(new_app.Idling) == 1
+    assert releases == ['old']
+    current = new_app.Idling[0]
+    old(app, None)
+    current(new_app, None)
+    assert new_app.Idling == [current]
+    reload_engine.save_selected('SOT')
+    app.ready = True
+    old(app, None)
+    current(new_app, None)
+    current(new_app, None)
+    assert not new_app.Idling
+    assert releases == ['old', 'new']
+    initial = [('ribbon', 'SCS')] if first_idle else []
+    assert calls == initial + [('ribbon', 'ACS'), ('window', True, False, 'SOT')]
+
+
+def test_disable_before_first_idle_still_restores_ribbon(startup):
+    app, calls = startup
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    assert panel_themes.save_window(False)
+    app.Idling[0](app, None)
+    assert not app.Idling and calls == [('ribbon', 'SCS')]
+
+
+def test_failed_disable_keeps_wait_and_does_not_poll_json(startup, monkeypatch):
+    app, calls = startup
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    idle = app.Idling[0]
+    idle(app, None)
+    store = panel_themes._store()
+    monkeypatch.setattr(store, 'update', lambda values: False)
+    assert not panel_themes.save_window(False)
+    reads = []
+    read = store.read
+    monkeypatch.setattr(store, 'read', lambda: reads.append(True) or read())
+    for _ in range(10):
+        idle(app, None)
+    assert app.Idling == [idle] and not reads
+    app.ready = True
+    idle(app, None)
+    assert not app.Idling
+    assert calls == [('ribbon', 'SCS'), ('window', True, False, 'SCS')]
+
+
+def test_active_pane_stops_wait_even_before_host(startup, monkeypatch):
+    app, calls = startup
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    idle = app.Idling[0]
+    idle(app, None)
+    monkeypatch.setattr(panel_themes, 'active_window', lambda: object())
+    idle(app, None)
+    assert not app.Idling and calls == [('ribbon', 'SCS')]
+
+
+def test_reload_after_failed_subscription_releases_guard(startup, reload_engine, monkeypatch):
+    app, calls = startup
+    releases = []
+    monkeypatch.setattr(panel_themes, 'guard_window_reload',
+                        lambda: lambda: releases.append(True))
+    with pytest.raises(TypeError):
+        panel_themes.restore_on_idle(types.SimpleNamespace(Idling=None))
+    reload_engine.restore_on_idle(app)
+    app.Idling[0](app, None)
+    assert releases == [True] and not app.Idling
+    assert calls == [('ribbon', 'SCS')]
+
+
+def test_reload_inert_delegate_after_failed_detach(startup, reload_engine):
+    class StickyEvent(Event):
+        def __isub__(self, handler):
+            raise RuntimeError("engine retained delegate")
+
+    app, calls = startup
+    app.Idling = StickyEvent()
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    old = app.Idling[0]
+    old(app, None)
+    reload_engine.restore_on_idle(app)
+    app.ready = True
+    for _ in range(2):
+        for callback in list(app.Idling):
+            callback(app, None)
+    assert calls == [('ribbon', 'SCS'), ('window', True, False, 'SCS')]
+    assert sys.modules['System'].AppDomain.CurrentDomain.GetData(panel_themes._RESTORE_KEY) is None
+
+
+def test_wait_rechecks_settings_written_outside_engine_at_readiness(startup):
+    app, calls = startup
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    idle = app.Idling[0]
+    idle(app, None)
+    assert panel_themes._store().update({'window': False})
+    app.ready = True
+    idle(app, None)
+    assert not app.Idling and calls == [('ribbon', 'SCS')]
+
+
+def test_wait_error_detaches_only_own_handler(startup, monkeypatch):
+    import lowlife
+    app, calls = startup
+    other = object()
+    app.Idling.append(other)
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    idle = app.Idling[1]
+    idle(app, None)
+
+    def fail():
+        raise RuntimeError("host unavailable")
+
+    monkeypatch.setattr(lowlife.command_pane, 'waiting_for_host', fail)
+    idle(app, None)
+    assert app.Idling == [other]
+    assert calls == [('ribbon', 'SCS')]
+
+
+def test_first_idle_can_hide_previously_active_pane(startup, monkeypatch):
+    app, calls = startup
+    monkeypatch.setattr(panel_themes, 'active_window', lambda: object())
+    monkeypatch.setattr(panel_themes, 'guard_window_reload', lambda: None)
+    panel_themes.save_window(False)
+    panel_themes.restore_on_idle(app)
+    app.Idling[0](app, None)
+    assert not app.Idling and calls == [('window', False, False, 'SCS')]
+
+
 def test_window_reload_keeps_only_controls_until_release(monkeypatch):
     from lowlife import ribbon_focus
-
-    class Event(list):
-        def __iadd__(self, handler):
-            self.append(handler)
-            return self
-
-        def __isub__(self, handler):
-            self.remove(handler)
-            return self
 
     def strip(name):
         return types.SimpleNamespace(Source=types.SimpleNamespace(Id=name, Title=name),

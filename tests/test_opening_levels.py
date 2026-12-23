@@ -129,3 +129,36 @@ def test_auxiliary_suffix_never_converts_aboveground_floor_to_basement():
                 dict(name=u'АР_0_-8,050_Этаж П2',elevation=-8.05)]
     with pytest.raises(ValueError):
         levels.match_level(candidates,u'КР_0_+0,000_Этаж 1 (вспомогательный)',0,identity_only=True)
+
+
+def test_building_spacing_only_in_numeric_group_fallback():
+    main=dict(name=u'АР_6 и7_+8,900_Этаж 2',elevation=9)
+    other=dict(name=u'АР_67_+9,000_Этаж 2',elevation=9)
+    assert levels.match_level([other,main],u'КР_6 и 7_+9,000_Этаж 2',9,identity_only=True) is main
+    with pytest.raises(ValueError):
+        levels.match_level([dict(name=u'АР_6 и 7_-0,550_Этаж П1 (Подвал)',elevation=-1)],
+                           u'КР_6 и7_-0,650_Этаж П1',-1,identity_only=True)
+
+
+def test_ironpython_level_mask_and_auxiliary_suffix(monkeypatch):
+    from pathlib import Path
+    from lowlife import i18n
+    monkeypatch.setattr(i18n,'_LATIN1_SOURCE',True)
+    src=Path(__file__).parents[1]/'lib/lowlife/level_name_template.py'
+    scope={}
+    exec(compile(src.read_bytes().decode('latin-1'),str(src),'exec'),scope)
+    mask=scope['LevelNameTemplate'](scope['DEFAULT_TEMPLATE'])
+    assert mask.identity(u'КР_4_+2.800_Этаж 1 (Вспомогательный)',True)==('4',u'этаж 1')
+
+
+def test_explicit_level_pair_requires_full_names_and_unique_target():
+    source=u'КР_6 и7_-0,650_Этаж П1'
+    level=dict(name=u'АР_6 и 7_-0,550_Этаж П1 (Подвал)',elevation=-0.55)
+    pairs=levels.level_pairs(source+' => '+level['name'])
+    assert levels.match_level([level],source,-.65,pairs=pairs) is level
+    with pytest.raises(ValueError):
+        levels.match_level([level],source+'x',-.65,pairs=pairs)
+    with pytest.raises(ValueError):
+        levels.match_level([level,dict(level)],source,-.65,pairs=pairs)
+    with pytest.raises(ValueError):
+        levels.level_pairs('a => b; a => c')

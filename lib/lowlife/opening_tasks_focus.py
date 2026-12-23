@@ -55,8 +55,9 @@ def focus(doc, inst):
     if not data or data.get('owner_uid')!=inst.UniqueId:
         raise ValueError(tr(u'Выберите собственный бокс задания ВИС.',u'Select an original VIS task box.'))
     source = doc.GetElement(data['source_uid'])
+    sources = [source]+[doc.GetElement(uid) for uid in api.core.source_ids(data) if uid!=data['source_uid']]
     link = doc.GetElement(data['host_link_uid'])
-    if source is None or link is None or link.GetLinkDocument() is None:
+    if any(item is None for item in sources) or link is None or link.GetLinkDocument() is None:
         raise ValueError(tr(u'Нет исходного элемента или загруженной связи КР.',u'Source element or loaded KR link is missing.'))
     linked = link.GetLinkDocument()
     structure = next((v for v in FilteredElementCollector(linked).OfClass(View3D)
@@ -83,17 +84,19 @@ def focus(doc, inst):
     crop.Max=bounds.Max.Add(XYZ(margin,margin,margin))
     view.SetSectionBox(crop)
     view.IsSectionBoxActive=True
-    isolate_preview(doc,view,[inst,source,link],crop)
+    isolate_preview(doc,view,[inst,link]+sources,crop)
     configuration=dict(schema=api.core.VERSION,role='box_preview',version=2,owner_uid=inst.UniqueId,
                        source_uid=source.UniqueId,link_uid=link.UniqueId,
                        structure_uid=structure.UniqueId if structure is not None else '')
+    if len(sources)>1:
+        configuration['source_uids']=api.core.source_ids(data)
     if store.read(view)!=configuration:
         view.ViewTemplateId=ElementId.InvalidElementId
         view.DisplayStyle=DisplayStyle.ShadingWithEdges
         linked_settings=RevitLinkGraphicsSettings()
         link_visibility(linked_settings,structure)
         allowed=structural_categories() | set([api.boxes._id_int(inst.Category.Id),
-            api.boxes._id_int(source.Category.Id),int(BuiltInCategory.OST_RvtLinks)])
+            api.boxes._id_int(sources[0].Category.Id),int(BuiltInCategory.OST_RvtLinks)])
         for category in doc.Settings.Categories:
             if view.CanCategoryBeHidden(category.Id):
                 view.SetCategoryHidden(category.Id,api.boxes._id_int(category.Id) not in allowed)

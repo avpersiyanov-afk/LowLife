@@ -62,6 +62,7 @@ def load(doc):
 
 
 def save(doc, data):
+    core.require_reviewed(data['rows'].values())
     registries = [el for el in FilteredElementCollector(doc).OfClass(DataStorage)
                   if _read(el) is not None]
     if len(registries) > 1:
@@ -75,11 +76,8 @@ def catalog(doc, data):
     pairs = [(s.UniqueId, TypeOption(s).name) for s in symbols]
     points = set(s.UniqueId for s in symbols
                  if s.Family.FamilyPlacementType == FamilyPlacementType.ViewBased)
-    rows = core.match_catalog(sorted(pairs, key=lambda p: p[1].lower()), data['rows'],
+    return core.match_catalog(sorted(pairs, key=lambda p: p[1].lower()), data['rows'],
                               points, legend_defaults(doc, data['rows']))
-    for row in rows:
-        row['point'] = row['uid'] in points
-    return rows
 
 
 def legends(doc):
@@ -97,6 +95,8 @@ def _owned(element, view, group_id):
 
 def build(doc, data, group, rows):
     """Validate before deleting, duplicate a blank legend, replace only owned items."""
+    core.require_reviewed(data['rows'].values())
+    core.require_reviewed(rows)
     if not rows:
         raise ValueError(tr(u'Выбранный список пуст.', u'The selected list is empty.'))
     for row in rows:

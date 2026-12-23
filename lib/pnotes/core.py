@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Заметки по проекту: настройки, связь с Google Таблицей, сведения из модели."""
 from lowlife.element_ids import id_value
+from lowlife.model_paths import model_path
 import os
 from lowlife.i18n import tr, N_
 from pnotes.localization import server_error
@@ -14,7 +15,7 @@ clr.AddReference('System')
 import System
 from System.Threading import Thread, ThreadStart
 
-from Autodesk.Revit.DB import (BuiltInParameter, StorageType, ModelPathUtils, ElementId, ViewSheet, View,
+from Autodesk.Revit.DB import (BuiltInParameter, StorageType, ElementId, ViewSheet, View,
                                FilteredElementCollector)
 
 
@@ -247,17 +248,6 @@ def read_param(doc,ref):
         return u''
     from lowlife.params import read_project_parameter
     return read_project_parameter(doc,ref)
-
-
-def model_path(doc):
-    try:
-        if doc.IsWorkshared:
-            central = doc.GetWorksharingCentralModelPath()
-            if central is not None:
-                return ModelPathUtils.ConvertModelPathToUserVisiblePath(central)
-    except Exception:
-        pass
-    return doc.PathName or doc.Title
 
 
 def file_key(doc):

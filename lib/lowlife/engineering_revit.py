@@ -439,14 +439,14 @@ def connection(doc):
     return cfg if matches_document(doc, cfg) else {}
 
 
-def profile_token(doc):
-    """Separate local copies sharing ProjectInformation.UniqueId. Never transmit the path."""
+def profile_token(doc, path=None):
+    """Hash the local path by default, or a shared path for cross-model exchange."""
     import ntpath
     from lowlife.datum_filter_presets import document_key
     from lowlife.documentation_history import digest
     if doc is None or getattr(doc,'IsFamilyDocument',False) or getattr(doc,'IsDetached',False):
         return None
-    path = document_key(None, getattr(doc,'PathName',None))
+    path = document_key(None, path or getattr(doc,'PathName',None))
     if not path or not getattr(doc,'ProjectInformation',None):
         return None
     return digest([unicode(doc.ProjectInformation.UniqueId), ntpath.normcase(ntpath.normpath(path))])

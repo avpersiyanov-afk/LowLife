@@ -9,6 +9,18 @@ NAMES = [u"Адрес устройства", u"ADSK_Марка", u"Марка", 
          u"Длина проводника в лотке", u"Этаж", u"Номер помещения", u"Объём"]
 
 
+def test_active_doc_tracks_only_its_revit_instance():
+    from types import SimpleNamespace
+    a = SimpleNamespace(ActiveUIDocument=SimpleNamespace(Document=object()))
+    b = SimpleNamespace(ActiveUIDocument=SimpleNamespace(Document=object()))
+    assert pa.active_doc(a) is a.ActiveUIDocument.Document
+    a.ActiveUIDocument = SimpleNamespace(Document=object())
+    assert pa.active_doc(a) is a.ActiveUIDocument.Document
+    a.ActiveUIDocument = None
+    assert pa.active_doc(a) is None
+    assert pa.active_doc(b) is b.ActiveUIDocument.Document
+
+
 def test_spec_for_key():
     assert pa.spec_for_key("addr_param_name") == pa.SINGLE
     assert pa.spec_for_key("circuit_panel_param") == pa.SINGLE

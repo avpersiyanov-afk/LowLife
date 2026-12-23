@@ -68,11 +68,12 @@ class Resolver(object):
                 target=source_level
             else:
                 template=getattr(self,'level_template',None)
+                pairs=getattr(self,'level_pairs',None)
                 try:
-                    target=core.match_level(candidates,name,elevation,template=template)['element']
+                    target=core.match_level(candidates,name,elevation,template=template,pairs=pairs)['element']
                 except ValueError:
                     # Keep successful existing mapping. Mask identity is a fallback.
-                    target=core.match_level(candidates,name,elevation,template=template,identity_only=True)['element']
+                    target=core.match_level(candidates,name,elevation,template=template,identity_only=True,pairs=pairs)['element']
         else:
             # No assigned KR level: use the actual support hit, never the nearest
             # level below the opening. For a pierced slab, probe its top surface.
