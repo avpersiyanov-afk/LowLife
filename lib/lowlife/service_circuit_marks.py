@@ -42,7 +42,7 @@ def mark_key(system_kind, circuit_id, view_id):
     return u"ServiceCircuit:{}:{}:{}".format(system_kind, circuit_id, view_id)
 
 
-def write_parameters(doc, rows, settings):
+def write_parameters(doc, rows, settings, check_only=False):
     from Autodesk.Revit.DB import ElementId, StorageType, SpecTypeId
     from lowlife.service_circuit_settings import OUTPUTS, PARAMS
     fields = [(key, settings.get(PARAMS[key], "").strip()) for key, _ in OUTPUTS]
@@ -52,9 +52,10 @@ def write_parameters(doc, rows, settings):
         raise ValueError(tr(u"Задайте разные параметры записи через Shift+клик.",
                             u"Set distinct output parameters using Shift+click."))
     pending = []
+    issues = {}
     for row in rows:
-        values = output_values(row)
-        if not values:
+        values = None if check_only else output_values(row)
+        if not check_only and not values:
             continue
         circuit = doc.GetElement(ElementId(row["circuit"].circuit_id))
         for key, name in fields:
@@ -64,14 +65,21 @@ def write_parameters(doc, rows, settings):
                     (key in ("number", "route") and p.StorageType != StorageType.String) or
                     (key not in ("number", "route") and
                      (p.StorageType != StorageType.Double or p.Definition.GetDataType() not in (SpecTypeId.Length, SpecTypeId.Number, SpecTypeId.Currency)))):
+                if check_only:
+                    issues.setdefault(name, []).append(row["circuit"].circuit_id)
+                    continue
                 raise ValueError(tr(u"Цепь {} — проверьте тип и доступность параметра {}",
                                     u"Circuit {} — check type and writability of {}").format(circuit.Id, name))
+            if check_only:
+                continue
             value = values[key]
             if key not in ("number", "route") and p.Definition.GetDataType() != SpecTypeId.Length:
                 value *= FT_TO_M * (1000.0 if settings.get("units") == "mm" else 1.0)
             if value == "":
                 raise ValueError(tr(u"Нет данных для {}", u"No data for {}").format(name))
             pending.append((p, value))
+    if check_only:
+        return issues
     for p, value in pending:
         if not p.Set(value):
             raise ValueError(tr(u"Не записан параметр {}", u"Failed to write {}").format(p.Definition.Name))

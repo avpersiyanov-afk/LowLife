@@ -34,7 +34,7 @@ ISOLATOR_KEYWORD = u"изолятор"
 RISER_KEYWORD = u"стояк"
 
 
-def parse_device_address(address):
+def parse_device_address(address, allow_prefix=False):
     """
     "3.1.2" -> (3, 1, 2) — (номер панели, номер шлейфа, порядковый номер).
 
@@ -44,27 +44,33 @@ def parse_device_address(address):
     if not address:
         return None
 
-    parts = [p.strip() for p in unicode(address).split(u".")]
+    parts = [p.strip() for p in unicode(address).rsplit(u".", 2)]
 
     if len(parts) != 3:
         return None
 
     try:
-        return tuple(int(p) for p in parts)
-    except:
+        panel = parse_panel_address(parts[0], allow_prefix=allow_prefix)
+        return (panel, int(parts[1]), int(parts[2])) if panel is not None else None
+    except (ValueError, TypeError):
         return None
 
 
-def parse_panel_address(address):
+def parse_panel_address(address, allow_prefix=False):
     """
     "3" -> 3 — номер панели из её параметра адреса устройства.
 
-    Возвращает None, если это не одно целое число.
+    При allow_prefix=True «Е.3» даёт пару («Е», 3), чтобы не смешать корпуса.
+    По умолчанию принимается только целое число.
     """
     if not address:
         return None
 
     value = unicode(address).strip()
+    if allow_prefix:
+        prefix, sep, number = value.partition(u".")
+        if sep and prefix.isalpha() and number.isdigit():
+            return prefix.upper(), int(number)
 
     try:
         return int(value)

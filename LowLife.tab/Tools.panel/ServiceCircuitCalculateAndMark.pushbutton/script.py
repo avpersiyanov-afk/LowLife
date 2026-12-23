@@ -9,7 +9,8 @@ from lowlife.select_list import CommandSwitchWindow
 from lowlife.service_circuit_settings import SETTINGS, PARAMS
 from lowlife.service_circuit_calculator import calculate_document, report_table
 from lowlife.service_circuit_marks import update_notes, write_parameters
-from lowlife.element_ids import id_value
+from lowlife.service_circuit_runtime import panel_circuit_ids
+from lowlife.service_circuit_review import print_checks, print_problems, show_preview
 
 if EXEC_PARAMS.config_mode:
     SETTINGS.get_settings_interactive()
@@ -18,30 +19,40 @@ if EXEC_PARAMS.config_mode:
 doc = revit.doc
 try:
     options = SETTINGS.get_settings_silent()
-    selected = set(id_value(i) for i in revit.uidoc.Selection.GetElementIds())
-    if not selected and options["system"] != "auto":
-        forms.alert(tr(u"Для принудительного режима выделите цепи или выберите автоматический режим через Shift+клик.",
-                       u"Select circuits for a forced system or use Shift+click to switch to automatic mode."))
+    selected = panel_circuit_ids(doc, revit.uidoc.Selection.GetElementIds())
+    if not selected:
+        forms.alert(tr(u"Выделите одну или несколько панелей с исходящими цепями и запустите расчёт снова.",
+                       u"Select one or more panels with outgoing circuits and run the calculation again."))
         script.exit()
-    results = calculate_document(doc, options, selected or None)
+    review = {}
+    results = calculate_document(doc, options, selected, review=review)
     if not results:
-        forms.alert(tr(u"Нет цепей. Выберите электрические цепи или снимите выделение.",
-                       u"No circuits. Select electrical circuits or clear the selection."))
+        forms.alert(tr(u"Для выбранных панелей нет цепей.", u"No circuits on the selected panels."))
         script.exit()
+    output = script.get_output()
+    output.print_md(tr(u"Только исходящие цепи выбранных панелей · ID {}",
+                       u"Outgoing circuits of selected panels only · IDs {}").format(
+                           u", ".join(str(i) for i in sorted(set(r["circuit"].source_id for r in results)))))
+    print_checks(output, review["checks"])
     columns, rows, summary = report_table(results)
     allowance = sum(1 for row in results if row.get("clearance"))
     if allowance:
         summary += tr(u" · проверить переходы у шахт {} (допуск {} м)",
                       u" · review {} shaft transitions (allowance {} m)").format(
                           allowance, options["shaft_clearance"])
-    output = script.get_output()
     output.print_md(u"### " + summary)
+    print_problems(output, results)
     output.print_md(tr(u"Длины в метрах. Подводы учтены в трубе. Пределы в плане и по высоте — {} и {} м. "
                        u"Недостающие маршруты не записываются. Shift+клик открывает настройки.",
                        u"Lengths in metres. Leads count as pipe. Horizontal and vertical limits are {} and {} m. "
                        u"Unresolved routes are skipped on write. Shift+click opens settings.").format(
                            options["horizontal"], options["vertical"]))
-    if any("adjusted" in row for row in results):
+    if any("stock_percent" in row for row in results):
+        output.print_md(tr(u"Общий процент применяется один раз к полной длине с подъёмами и спусками. "
+                           u"Shift+клик меняет запас и режим общих участков. Для СКС проверьте режим запаса.",
+                           u"The common percentage applies once to all geometry including vertical drops. "
+                           u"Shift+click to adjust the percentage and shared runs. Check the SCS allowance mode."))
+    if any("factors" in row for row in results):
         output.print_md(tr(u"**СКС**. Итог, разбивка, марки и запись учитывают запас. "
                            u"Колонка «Граф» показывает длину до умножения. Запас отключается через Shift+клик.",
                            u"**SCS**. Totals, breakdowns, notes and writes include extra length. "
@@ -64,7 +75,13 @@ try:
     fields = [options[k] for k in PARAMS.values() if options.get(k)]
     message = summary + u"\n" + tr(u"Поля записи ({}) — {}", u"Output fields ({}) — {}").format(
         options["units"], u", ".join(fields) or tr(u"не заданы", u"not set"))
-    choice = CommandSwitchWindow.show([preview, mark, write, both], message=message)
+    route = tr(u"Маршрут на плане", u"Show route on plan")
+    gap = tr(u"К разрыву", u"Go to gap")
+    detour = tr(u"Проверить обход", u"Inspect detour")
+    modes = {route: "route", gap: "gap", detour: "detour"}
+    choice = CommandSwitchWindow.show([preview, route, gap, detour, mark, write, both], message=message)
+    if choice in modes:
+        show_preview(revit.uidoc, forms, results, review["points"], modes[choice])
     if choice in (mark, write, both):
         tx = DB.Transaction(doc, tr(u"Служебный расчёт цепей", u"Service circuit calculation"))
         tx.Start()
