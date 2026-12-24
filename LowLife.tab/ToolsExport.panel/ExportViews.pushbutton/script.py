@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Выберите виды или листы для экспорта в DWG и PDF по настройкам Revit."""
+"""Экспорт текущего или выбранных видов и листов. Shift+клик — настройки."""
 __title__ = u"Экспорт\nвидов и листов"
 
-from pyrevit import revit
+from pyrevit import EXEC_PARAMS, revit
 
 from lowlife.view_export import run
 
-run(revit.doc)
+run(revit.doc, config_mode=bool(EXEC_PARAMS.config_mode))
