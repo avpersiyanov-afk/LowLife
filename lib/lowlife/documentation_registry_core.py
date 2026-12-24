@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Accepted registry snapshot. Conditions come from column J, topics from S."""
 
-from collections import OrderedDict
 import re
 
+from lowlife import text_search
 from lowlife.documentation_check_core import CheckOption, contains, excluded
 from lowlife.i18n import N_, tr
 from lowlife.link_datums_core import loose_name
@@ -159,13 +159,8 @@ def group_name(key):
 
 
 def grouped(items):
-    """Reuse the same item objects in All and in each topic to preserve checkboxes."""
-    groups = OrderedDict()
-    all_items = list(items)
-    groups[tr(u"Все проверки", u"All checks")] = all_items
-    for item in all_items:
-        groups.setdefault(group_name(item.key), []).append(item)
-    return groups
+    return text_search.grouped(items, tr(u"Все проверки", u"All checks"),
+                               lambda item: group_name(item.key))
 
 
 def needs_sheets(keys):

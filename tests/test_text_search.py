@@ -4,6 +4,12 @@
 from lowlife import text_search
 
 
+def test_grouped_keeps_a_group_named_like_the_full_list():
+    groups = text_search.grouped(["Все", "А"], "Все", lambda item: item)
+    assert groups["[Все]"] == ["Все", "А"]
+    assert groups["Все"] == ["Все"]
+
+
 def test_matches_part_of_name_case_and_yo():
     assert text_search.matches(u"Счётчик импульсов", u"ЧЕТЧ")
     assert text_search.matches(u"Счётчик импульсов", u"имп счет")  # слова в любом порядке

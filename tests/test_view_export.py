@@ -56,6 +56,8 @@ def export_ui(monkeypatch, revit_api, tmp_path):
     collector = api.DB.FilteredElementCollector = Mock()
     collector.return_value.OfClass.return_value = items
     switch, picker, forms, open_path = Mock(), Mock(), Mock(), Mock()
+    forms.TemplateListItem.side_effect = lambda option, **kw: SimpleNamespace(
+        name=option.name, item=option, state=False)
     picker.show.return_value = None
     monkeypatch.setattr("lowlife.i18n.current", lambda: "ru")
     monkeypatch.setattr("lowlife.view_export.open_path", open_path)
@@ -91,7 +93,14 @@ def test_export_mode_precedes_and_filters_picker(export_ui, mode, expected):
         picker.show.assert_not_called()
     else:
         picker.show.assert_called_once()
-        assert [item.name for item in picker.show.call_args.args[0]] == expected
+        items = picker.show.call_args.args[0]
+        if mode == "Листы":
+            assert list(items) == ["Все листы", "К1"]
+            assert picker.show.call_args.kwargs["group_selector_title"] == "Комплект"
+            items = items["Все листы"]
+        else:
+            assert "group_selector_title" not in picker.show.call_args.kwargs
+        assert [item.name for item in items] == expected
         assert picker.show.call_args.kwargs["multiselect"]
         assert "show_filter" not in picker.show.call_args.kwargs
 
@@ -103,7 +112,8 @@ def test_export_mode_precedes_and_filters_picker(export_ui, mode, expected):
 ])
 def test_open_folder_once_after_successful_exports(monkeypatch, export_ui, outcomes, should_open):
     export_ui.switch.show.return_value = "Листы"
-    export_ui.picker.show.side_effect = lambda items, **kwargs: items
+    export_ui.picker.show.side_effect = lambda groups, **kwargs: [
+        row.item for row in groups["Все листы"]]
     export = Mock(side_effect=outcomes)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
 
@@ -142,7 +152,7 @@ def test_format_in_list_overrides_default_only_for_this_run(
         assert [b.Content for b in buttons if b.IsChecked] == ["DWG"]
         for button in buttons:
             button.IsChecked = button.Content == caption
-        return items[:1]
+        return [items["К1"][0].item] if mode == "Листы" else items[:1]
 
     ui.picker.show.side_effect = pick
     export = Mock()
@@ -160,8 +170,9 @@ def test_format_in_list_overrides_default_only_for_this_run(
 def test_first_list_export_passes_format_to_setup_only_once(monkeypatch, export_ui):
     ui = export_ui
     assert settings._STORE.write({})
+    monkeypatch.setattr(settings, "kit_parameter", lambda config: "Комплект")
     ui.switch.show.return_value = "Листы"
-    ui.picker.show.side_effect = lambda items, **kwargs: items[:1]
+    ui.picker.show.side_effect = lambda groups, **kwargs: [groups["К1"][0].item]
     editor = Mock()
     editor.return_value.ShowDialog.return_value = False
     monkeypatch.setattr(settings, "_settings_window", editor)
@@ -169,6 +180,42 @@ def test_first_list_export_passes_format_to_setup_only_once(monkeypatch, export_
     assert ui.picker.show.call_args.kwargs["footer_control"] is None
     assert editor.call_args.kwargs["selected_formats"] == ["DWG"]
     assert not ui.batch.exists()
+
+
+def test_sheet_filter_hidden_without_configured_parameter(export_ui):
+    ui = export_ui
+    assert settings._STORE.write(dict(ui.config, sheet_kit_param=""))
+    ui.switch.show.return_value = "Листы"
+    run(ui.doc)
+    assert "group_selector_title" not in ui.picker.show.call_args.kwargs
+    assert isinstance(ui.picker.show.call_args.args[0], list)
+
+
+def test_sheet_filter_checks_only_the_chosen_kit_and_shares_selection(monkeypatch, export_ui):
+    ui = export_ui
+    ui.switch.show.return_value = "Листы"
+    sheet = ui.db.ViewSheet
+    ui.collector.return_value.OfClass.return_value = [
+        sheet(SheetNumber="10", Name="Схема", kit="К2"),
+        sheet(SheetNumber="2", Name="План", kit=" К2 "),
+        sheet(SheetNumber="3", Name="Разрез", kit="К10"),
+        sheet(SheetNumber="4", Name="Обложка", kit=None),
+        sheet(SheetNumber="5", Name="Скрытый", kit="К3", CanBePrinted=False)]
+
+    def pick(groups, **kwargs):
+        assert kwargs["sort_groups"] == "unsorted"
+        assert list(groups) == ["Все листы", "К2", "К10", "Без комплекта"]
+        assert [r.name for r in groups["Без комплекта"]] == ["4 - Обложка"]
+        for row in groups["К2"]:
+            row.state = True
+        return [row.item for row in groups["Все листы"] if row.state]
+
+    ui.picker.show.side_effect = pick
+    export = Mock()
+    monkeypatch.setattr("lowlife.view_export._export_view", export)
+    run(ui.doc)
+    assert [call.args[3] for call in export.call_args_list] == ["2_План", "10_Схема"]
+    assert [p.name for p in ui.batch.parent.iterdir()] == ["К2"]
 
 
 def test_shift_only_opens_settings(monkeypatch, export_ui):
@@ -234,7 +281,8 @@ def test_split_by_kit_and_keep_names_independent(monkeypatch, export_ui, mode):
     ui.collector.return_value.OfClass.return_value = [
         cls(SheetNumber="1", Name="План", kit=kit)
         for kit in [" К1 ", "К2/А", "", None, "К1"]]
-    ui.picker.show.side_effect = lambda items, **kwargs: items
+    ui.picker.show.side_effect = lambda items, **kwargs: (
+        [row.item for row in items["Все листы"]] if mode == "Листы" else items)
     export = Mock()
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)

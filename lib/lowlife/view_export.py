@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from datetime import datetime
 
-from lowlife import view_export_settings as settings
+from lowlife import text_search, view_export_settings as settings
 from lowlife.file_names import open_path
 from lowlife.i18n import tr
 from lowlife.link_datums_core import natural_key
@@ -22,6 +22,11 @@ class _Option(object):
         self.name = name
         self.value = value
         self.file_name = file_name or name
+
+    def kit(self, parameter):
+        from lowlife.params import get_string_param
+        value = get_string_param(self.value, parameter) if parameter else None
+        return (value or u"").strip() or tr(u"Без комплекта", u"No set")
 
 
 def _view_option(view, db):
@@ -149,10 +154,22 @@ def run(doc, config_mode=False):
         picker_title = (tr(u"Листы для экспорта", u"Sheets to export")
                         if sheets else tr(u"Виды для экспорта", u"Views to export"))
         formats = settings.FormatChoice(DB, config["formats"] if config else None)
+        picker_options = {}
+        if sheets:
+            kit_param = settings.kit_parameter(config or {})
+            if kit_param:
+                no_kit = tr(u"Без комплекта", u"No set")
+                views = text_search.grouped(
+                    [forms.TemplateListItem(view, name_attr="name") for view in views],
+                    tr(u"Все листы", u"All sheets"),
+                    lambda row: row.item.kit(kit_param),
+                    sort_key=lambda label: (label == no_kit, natural_key(label)))
+                picker_options = dict(group_selector_title=tr(u"Комплект"), sort_groups="unsorted")
         selected = SelectFromList.show(
             views, title=picker_title,
             button_name=tr(u"Экспортировать", u"Export"), name_attr="name",
             multiselect=True, checked_only=True, footer_control=formats.control,
+            **picker_options
         )
         if not selected:
             return
@@ -180,15 +197,13 @@ def run(doc, config_mode=False):
         invalid_chars = set(unicode(char) for char in Path.GetInvalidFileNameChars())
         failures = []
         completed = 0
-        from lowlife.params import get_string_param
         kit_param = settings.kit_parameter(config)
         no_kit = tr(u"Без комплекта", u"No set")
         day = os.path.join(config["folder"], datetime.now().strftime("%y%m%d"))
         groups = {}
         planned = []
         for option in selected:
-            kit = get_string_param(option.value, kit_param) if kit_param else None
-            kit_name = _file_stem(kit or u"", invalid_chars, no_kit)
+            kit_name = _file_stem(option.kit(kit_param), invalid_chars, no_kit)
             folder = os.path.join(day, kit_name)
             key = os.path.normcase(folder)
             if key not in groups:

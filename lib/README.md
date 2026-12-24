@@ -241,6 +241,9 @@ root=None)` раскладывает их по папкам-ячейкам `LowL
 регулярные выражения pyRevit — как были), `CommandSwitchWindow`, `select_views(...)` (как
 `forms.select_views`, без `use_selection`). Новые вызовы — `select_list.SelectFromList.show(...)`,
 не `forms.SelectFromList.show(...)`.
+`text_search.grouped(items, all_label, group_key, sort_key=None)` собирает общий
+список и группы из одних и тех же объектов. Для сохранения отметок при смене
+групп передавайте готовые `forms.TemplateListItem` и `sort_groups="unsorted"`.
 `CommandSwitchWindow.show(..., show_filter=False)` скрывает фильтр в окне выбора
 действия для экспорта. По умолчанию фильтр виден.
 
@@ -4165,6 +4168,9 @@ LowLife. Снежинки рисует WPF (до 8 кадров/с), разме�
 - `file_names.open_path(path)` открывает файл или папку в приложении по умолчанию.
   Команда «Экспорт видов и листов» (`view_export.run`) выгружает текущий вид,
   лист или выбранный список в папки ГГММДД → комплект → DWG и PDF.
+  В списке листов фильтр «Комплект» использует тот же параметр, что и папки.
+  Check All отмечает видимые строки с учётом поиска. «Все листы» показывает
+  отметки по всем комплектам.
   `view_export_settings.kit_parameter` берёт имя параметра из настроек экспорта
   или «Проверки документации» (`sheet_kit_param`). При пустом значении файлами
   заполняется папка «Без комплекта». `_create_export_folder` готовит подпапки
