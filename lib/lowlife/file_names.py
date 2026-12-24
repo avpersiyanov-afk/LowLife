@@ -1,5 +1,16 @@
 # -*- coding: utf-8 -*-
+import os
+
 INVALID_FILENAME_CHARS = u'\\/:*?"<>|'
+
+
+def open_path(path):
+    """Открыть файл или папку программой по умолчанию."""
+    if os.name == "nt":
+        os.startfile(path)  # noqa — есть только на Windows
+    else:
+        import subprocess
+        subprocess.Popen([u"xdg-open", path])
 
 
 def valid_name(name):
