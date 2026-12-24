@@ -13,6 +13,8 @@
 поиска (сводка заметок, помещения для дверей СКУД).
 """
 
+from collections import OrderedDict
+
 # Одни и те же клавиши в раскладках QWERTY и ЙЦУКЕН.
 EN_KEYS = u"`qwertyuiop[]asdfghjkl;'zxcvbnm,./"
 RU_KEYS = u"ёйцукенгшщзхъфывапролджэячсмитьбю."
@@ -21,6 +23,21 @@ RU_TO_EN = dict(zip(RU_KEYS, EN_KEYS))
 
 # Символы, после которых в имени начинается новое слово.
 WORD_STARTS = u" _-.([«\"/"
+
+
+def grouped(items, all_label, group_key, sort_key=None):
+    """Keep the same checkboxes in the full list and its filtered groups."""
+    all_items = list(items)
+    buckets = OrderedDict()
+    for item in all_items:
+        buckets.setdefault(group_key(item), []).append(item)
+    while all_label in buckets:
+        all_label = u"[{}]".format(all_label)
+    groups = OrderedDict([(all_label, all_items)])
+    labels = sorted(buckets, key=sort_key) if sort_key else buckets
+    for label in labels:
+        groups[label] = buckets[label]
+    return groups
 
 
 def normalize(text):
