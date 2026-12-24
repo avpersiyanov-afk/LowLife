@@ -72,7 +72,7 @@ def test_export_mode_precedes_and_filters_picker(export_ui, mode, expected):
     export_ui.switch.show.return_value = mode
     picker = export_ui.picker
 
-    run(object())
+    run(export_ui.doc)
 
     assert export_ui.switch.show.call_args.args[0] == ["Виды", "Листы", "Экспорт текущего"]
     export_ui.open_path.assert_not_called()
@@ -108,6 +108,54 @@ def test_open_folder_once_after_successful_exports(monkeypatch, export_ui, outco
         export_ui.open_path.assert_called_once_with(str(export_ui.day))
     else:
         export_ui.open_path.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["Виды", "Листы"])
+@pytest.mark.parametrize("caption,expected", [
+    ("PDF", ["PDF"]), ("DWG", ["DWG"]), ("Оба", ["DWG", "PDF"]),
+])
+def test_format_in_list_overrides_default_only_for_this_run(
+        monkeypatch, export_ui, mode, caption, expected):
+    ui = export_ui
+    ui.db.PDFExportOptions = Mock()
+    ui.switch.show.return_value = mode
+    monkeypatch.setitem(sys.modules, "System.Windows", Mock())
+    controls = Mock()
+    controls.RadioButton.side_effect = SimpleNamespace
+    monkeypatch.setitem(sys.modules, "System.Windows.Controls", controls)
+
+    def pick(items, **kwargs):
+        assert kwargs["footer_control"] is controls.WrapPanel.return_value
+        buttons = [call.args[0] for call in kwargs["footer_control"].Children.Add.call_args_list[1:]]
+        assert [b.Content for b in buttons] == ["PDF", "DWG", "Оба"]
+        assert [b.Content for b in buttons if b.IsChecked] == ["DWG"]
+        for button in buttons:
+            button.IsChecked = button.Content == caption
+        return items[:1]
+
+    ui.picker.show.side_effect = pick
+    export = Mock()
+    monkeypatch.setattr("lowlife.view_export._export_view", export)
+    run(ui.doc)
+    ui.picker.show.assert_called_once()
+    assert [call.args[4] for call in export.call_args_list] == expected
+    assert sorted(p.name for p in ui.day.iterdir()) == sorted(expected)
+    assert settings.load(ui.doc, ui.db) == ui.config
+    ui.forms.alert.assert_not_called()
+
+
+def test_first_list_export_passes_format_to_setup_only_once(monkeypatch, export_ui):
+    ui = export_ui
+    ui.doc.PathName = "new.rvt"
+    ui.switch.show.return_value = "Листы"
+    ui.picker.show.side_effect = lambda items, **kwargs: items[:1]
+    editor = Mock()
+    editor.return_value.ShowDialog.return_value = False
+    monkeypatch.setattr(settings, "_settings_window", editor)
+    run(ui.doc)
+    assert ui.picker.show.call_args.kwargs["footer_control"] is None
+    assert editor.call_args.kwargs["selected_formats"] == ["DWG"]
+    assert not ui.day.exists()
 
 
 def test_shift_only_opens_settings(monkeypatch, export_ui):

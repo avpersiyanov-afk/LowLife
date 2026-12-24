@@ -32,9 +32,13 @@ def _translated(kwargs):
 class SelectFromList(forms.SelectFromList):
     def __init__(self, *args, **kwargs):
         settings = kwargs.pop("settings_window", False)
+        footer = kwargs.pop("footer_control", None)
         self._min_search_chars = kwargs.pop("min_search_chars", 0)
         super(SelectFromList, self).__init__(*args, **kwargs)
         from lowlife import ui_theme
+        if footer is not None:
+            buttons = self.select_b.Parent.Children
+            buttons.Insert(buttons.IndexOf(self.select_b), footer)
         if settings:
             from System.Windows.Controls import StackPanel, Button
             body = self.Content

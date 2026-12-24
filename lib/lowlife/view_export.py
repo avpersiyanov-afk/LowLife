@@ -107,6 +107,8 @@ def run(doc, config_mode=False):
         modes, message=tr(u"Что экспортировать?", u"What would you like to export?"))
     if mode not in modes:
         return
+    config = settings.load(doc, DB)
+    selected_formats = None
     if mode == current:
         active = _view_option(doc.ActiveView, DB)
         if not active:
@@ -124,24 +126,26 @@ def run(doc, config_mode=False):
             return
         picker_title = (tr(u"Листы для экспорта", u"Sheets to export")
                         if sheets else tr(u"Виды для экспорта", u"Views to export"))
+        formats = settings.FormatChoice(DB, config["formats"] if config else None)
         selected = SelectFromList.show(
             views, title=picker_title,
             button_name=tr(u"Экспортировать", u"Export"), name_attr="name",
-            multiselect=True, checked_only=True,
+            multiselect=True, checked_only=True, footer_control=formats.control,
         )
         if not selected:
             return
+        selected_formats = formats.selected()
 
-    config = settings.load(doc, DB)
     if not config:
-        config = settings.configure(doc, DB, forms, title, first_run=True)
+        config = settings.configure(doc, DB, forms, title, first_run=True,
+                                    selected_formats=selected_formats)
     if not config:
         return
 
     options = []
     try:
         folder = os.path.join(config["folder"], date.today().strftime("%y%m%d"))
-        for format_name in config["formats"]:
+        for format_name in selected_formats or config["formats"]:
             name = config["setups"].get(format_name)
             export_options = settings.export_options(doc, DB, format_name, name)
             target = os.path.join(folder, format_name)

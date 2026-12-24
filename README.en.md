@@ -212,7 +212,7 @@ More — [docs/en/tools-panel.md](docs/en/tools-panel.md).
 <details>
 <summary><b>Export</b></summary>
 
-- **Export views and sheets** — choose “Export current” for the active view or sheet, or “Views” or “Sheets” to select several. Set the folder on first use in each model. **Shift+click** to change the folder, choose DWG and PDF setups, disable either format or turn off opening the folder after export. Files go into `YYMMDD\DWG` and `YYMMDD\PDF` by default. When names conflict, both new files get the same suffix, such as `Plan (2)`.
+- **Export views and sheets** — select views or sheets and choose **PDF**, **DWG** or **Both** above the Export button. Set the folder on first use in each model. Your first choice becomes the default for future lists and “Export current”. Later changes in the list apply to one export. **Shift+click** to change the default format, folder, Revit setups and whether to open the folder after export. Files go into `YYMMDD\DWG` and `YYMMDD\PDF`. When names conflict, both new files get the same suffix, such as `Plan (2)`.
 - **Rename export** — replaces «0000» with «000» in the names of exported files (DWG/PDF); can run automatically after an export in ModPlus. [Instructions →](docs/en/rename-export-files.md)
 - **Rename by list** — renames files by a table of matches between two subfolders with paired files (for example DWG and PDF). [Instructions →](docs/en/rename-by-list.md)
 - **Catch command id** — a diagnostic button: finds the id of a pressed ribbon button through `ComponentManager.ItemExecuted`.

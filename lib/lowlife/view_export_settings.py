@@ -24,6 +24,40 @@ def _formats(db):
     return ["DWG", "PDF"] if hasattr(db, "PDFExportOptions") else ["DWG"]
 
 
+class FormatChoice(object):
+    """One mutually exclusive choice shared by the picker and model defaults."""
+    def __init__(self, db, default=None):
+        self.control = None
+        self.buttons = []
+        self.available = _formats(db)
+        if len(self.available) == 1:
+            return
+
+        from System.Windows import Thickness, VerticalAlignment, FontWeights
+        from System.Windows.Controls import WrapPanel, TextBlock, RadioButton
+        self.control = WrapPanel()
+        self.control.Margin = Thickness(0, 10, 0, 0)
+        label = TextBlock()
+        label.Text = tr(u"Формат", u"Format")
+        label.FontWeight = FontWeights.SemiBold
+        label.VerticalAlignment = VerticalAlignment.Center
+        self.control.Children.Add(label)
+        for caption, formats in [(u"PDF", ["PDF"]), (u"DWG", ["DWG"]),
+                                 (tr(u"Оба", u"Both"), self.available)]:
+            button = RadioButton()
+            button.Content = caption
+            button.Margin = Thickness(18, 5, 0, 5)
+            button.IsChecked = formats == (default or self.available)
+            self.control.Children.Add(button)
+            self.buttons.append((button, formats))
+
+    def selected(self):
+        for button, formats in self.buttons:
+            if button.IsChecked:
+                return formats
+        return self.available
+
+
 def load(doc, db):
     saved = _STORE.read().get(document_key(doc.Title, doc.PathName))
     if not isinstance(saved, dict) or not isinstance(saved.get("formats"), list):
@@ -59,7 +93,7 @@ def export_options(doc, db, fmt, name):
     return setup.GetOptions()
 
 
-def _settings_window(doc, db, forms, title, first_run, saved):
+def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=None):
     from System.Windows import Window, SizeToContent, WindowStartupLocation, Thickness
     from System.Windows.Controls import (Button, CheckBox, ComboBox, Dock, DockPanel,
                                          StackPanel, TextBox)
@@ -92,21 +126,25 @@ def _settings_window(doc, db, forms, title, first_run, saved):
             path.Text = folder
 
     browse.Click += pick
+    defaults = None
+    if selected_formats is None:
+        defaults = FormatChoice(db, saved.get("formats"))
+        if defaults.control is not None:
+            ui_theme.settings_field(body, tr(u"По умолчанию", u"Default"), defaults.control, tr(
+                u"Для экспорта текущего вида или листа. В списке можно выбрать другой формат.",
+                u"Used for the active view or sheet. You can change the format in the list."))
     choices = {}
     for fmt in _formats(db):
         names = sorted(_setups(doc, db, fmt), key=natural_key)
         combo = ComboBox()
-        combo.Items.Add(tr(u"Не экспортировать", u"Do not export"))
         combo.Items.Add(tr(u"Стандартные настройки Revit", u"Revit defaults"))
         for name in names:
             combo.Items.Add(name)
         current = saved.get("setups", {}).get(fmt)
-        if fmt not in saved.get("formats", _formats(db)):
-            combo.SelectedIndex = 0
-        elif current and current not in names:
+        if current and current not in names:
             combo.SelectedIndex = -1
         else:
-            combo.SelectedIndex = names.index(current) + 2 if current else 1
+            combo.SelectedIndex = names.index(current) + 1 if current else 0
         label = tr(u"Конфигурация {}", u"{} setup").format(fmt)
         hint = (tr(u"Конфигурация «{}» недоступна. Выберите другую.",
                    u"Setup “{}” is unavailable. Choose another.").format(current)
@@ -132,13 +170,8 @@ def _settings_window(doc, db, forms, title, first_run, saved):
                 forms.alert(tr(u"Выберите конфигурацию {}.", u"Choose a {} setup.").format(fmt),
                             title=title)
                 return
-            if combo.SelectedIndex > 0:
-                setups[fmt] = unicode(combo.SelectedItem) if combo.SelectedIndex > 1 else u""
-        if not setups:
-            forms.alert(tr(u"Выберите хотя бы один формат.", u"Select at least one format."),
-                        title=title)
-            return
-        values = dict(folder=folder, formats=[fmt for fmt in _formats(db) if fmt in setups],
+            setups[fmt] = unicode(combo.SelectedItem) if combo.SelectedIndex > 0 else u""
+        values = dict(folder=folder, formats=defaults.selected() if defaults else selected_formats,
                       setups=setups, open_folder=bool(open_folder.IsChecked))
         if _STORE.update({document_key(doc.Title, doc.PathName): values}):
             win.DialogResult = True
@@ -159,8 +192,9 @@ def _settings_window(doc, db, forms, title, first_run, saved):
     return ui_theme.apply(win)
 
 
-def configure(doc, db, forms, title, first_run=False):
-    win = _settings_window(doc, db, forms, title, first_run, load(doc, db) or {})
+def configure(doc, db, forms, title, first_run=False, selected_formats=None):
+    win = _settings_window(doc, db, forms, title, first_run, load(doc, db) or {},
+                           selected_formats=selected_formats)
     if win.ShowDialog():
         return load(doc, db)
     return None
