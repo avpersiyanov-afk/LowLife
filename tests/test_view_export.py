@@ -78,6 +78,7 @@ def test_export_mode_precedes_and_filters_picker(export_ui, mode, expected):
     run(export_ui.doc)
 
     assert export_ui.switch.show.call_args.args[0] == ["Виды", "Листы", "Экспорт текущего"]
+    assert export_ui.switch.show.call_args.kwargs["show_filter"] is False
     export_ui.open_path.assert_not_called()
     if mode is None:
         export_ui.collector.assert_not_called()
@@ -86,6 +87,7 @@ def test_export_mode_precedes_and_filters_picker(export_ui, mode, expected):
         picker.show.assert_called_once()
         assert [item.name for item in picker.show.call_args.args[0]] == expected
         assert picker.show.call_args.kwargs["multiselect"]
+        assert "show_filter" not in picker.show.call_args.kwargs
 
 
 @pytest.mark.parametrize("outcomes, should_open", [

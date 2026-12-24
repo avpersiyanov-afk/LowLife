@@ -241,6 +241,8 @@ root=None)` раскладывает их по папкам-ячейкам `LowL
 регулярные выражения pyRevit — как были), `CommandSwitchWindow`, `select_views(...)` (как
 `forms.select_views`, без `use_selection`). Новые вызовы — `select_list.SelectFromList.show(...)`,
 не `forms.SelectFromList.show(...)`.
+`CommandSwitchWindow.show(..., show_filter=False)` скрывает фильтр в окне выбора
+действия для экспорта. По умолчанию фильтр виден.
 
 ## ribbon_focus.py / ribbon_search.py
 `ribbon_focus.activate_tab()` показывает и активирует вкладку LowLife через Autodesk.Windows,
