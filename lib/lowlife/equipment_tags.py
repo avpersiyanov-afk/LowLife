@@ -750,7 +750,7 @@ def _obstacle_rects(doc, view, frame, own_ids, others, scaled):
 # ОСНОВНОЙ ПРОХОД
 # ------------------------------------------------------------
 
-def run(doc, view, entries, settings, annotation=None, engineering_context=None):
+def run(doc, view, entries, settings, annotation=None, engineering_context=None, extra_obstacles=None):
     """
     Ставит и раскладывает марки на view. entries — [(элемент, марка или
     None, ElementId типа марки или None)]: марка None — создать новую (тип
@@ -759,6 +759,7 @@ def run(doc, view, entries, settings, annotation=None, engineering_context=None)
     поэтому ключ раскладки — id марки. Вызывать внутри транзакции.
     Возвращает словарь статистики. annotation — необязательный адаптер
     текстовых примечаний (create/prepare/head/place); без него — IndependentTag.
+    extra_obstacles — дополнительные прямоугольники в координатах ViewFrame.
     """
     stats = {"created": 0, "moved": 0, "no_bbox": 0, "failed": 0,
              "overlaps": 0, "crossings": 0, "upper_floor": 0, "no_symbol": 0,
@@ -793,12 +794,17 @@ def run(doc, view, entries, settings, annotation=None, engineering_context=None)
             others.extend(el for el in visible_equipment(doc, view, link)
                           if equipment_key(el) not in own_ids
                           and id_int(el.Category.Id) in category_ids)
-    scaled = probe_annotation_rects(doc, view, frame, elements + others)
+    strict = getattr(annotation, 'strict_layout', False)
+    scaled = probe_annotation_rects(doc, view, frame, others if strict else elements + others)
 
     # 1. УГО элементов: {id: (габарит, точка выноски, марка к семейству)}
     symbols = {}
     for el in elements:
-        rect, has_symbol = symbol_info(el, view, frame, scaled)
+        if strict:
+            # Reserve the entire box, even when it also contains symbolic lines.
+            rect, has_symbol = frame.rect(el.get_BoundingBox(view)), True
+        else:
+            rect, has_symbol = symbol_info(el, view, frame, scaled)
         if rect is None:
             stats["no_bbox"] += 1
         elif has_symbol:
@@ -884,9 +890,11 @@ def run(doc, view, entries, settings, annotation=None, engineering_context=None)
     # 3. раскладка
     own_ids.update(info.keys())
     obstacles = _obstacle_rects(doc, view, frame, own_ids, others, scaled)
+    if extra_obstacles:
+        obstacles.extend(extra_obstacles)
 
     placements = tag_layout.layout(items, obstacles, offset=offset, gap=gap,
-                                   shelf=shelf, cluster_dist=cluster_dist)
+                                   shelf=shelf, cluster_dist=cluster_dist, strict=strict)
     stats["overlaps"], stats["crossings"] = tag_layout.count_conflicts(placements, items)
 
     # 4. запись

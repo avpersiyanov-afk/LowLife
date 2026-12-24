@@ -281,6 +281,8 @@ VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edg
 
 ## Coordination plans on placement
 
+Coordination plans use wireframe with heavier colored box outlines. The scale is 1∶50 or larger for positions and 1∶25 or larger with review notes. Labels avoid other labels, box projections and proposed green footprints. Coincident projections have individual leaders. Check their elevations in section.
+
 Each VIS plan shows all loaded architectural and structural link instances
 together. Separate AR, KR, АР and КР tokens in model titles identify these
 links. The plan includes walls, floors, architectural and structural columns,

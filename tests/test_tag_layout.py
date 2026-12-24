@@ -2,8 +2,27 @@
 """Тесты для lowlife.tag_layout — раскладка марок оборудования без
 пересечений (кнопка «Марки оборудования», Tools.panel/TagEquipment)."""
 
+import pytest
+
 from lowlife.tag_layout import (TagItem, layout, count_conflicts, rect_overlap_area, exit_point,
                                 extrapolate_rect, shift_above)
+
+
+@pytest.mark.parametrize("cluster_dist", [0, 2])
+def test_box_positions_and_multiline_notes_clear_all_heads_boxes_and_leaders(cluster_dist):
+    from lowlife.tag_layout import segment_hits_rect
+    items = [_box(i, (i % 6) * 2, (i // 6) * 2, 1.6, 12, 2) for i in range(24)]
+    items += [_box(24 + i, (i % 6) * 2, (i // 6) * 2, 1.6, 18, 5) for i in range(10)]
+    obstacles = [(-6, -1, -2, 9), (12, -1, 16, 9)]
+    ps = layout(items, obstacles, offset=.6, gap=.25, shelf=.75, cluster_dist=cluster_dist, strict=True)
+    assert [p.key for p in ps] == list(range(34))
+    for p in ps:
+        for r in obstacles + [it.elem_rect for it in items]:
+            assert not rect_overlap_area(p.tag_rect, r)
+        for other in ps:
+            if other is not p:
+                assert not rect_overlap_area(p.tag_rect, other.tag_rect)
+                assert not any(segment_hits_rect(a, b, p.tag_rect) for a, b in other.leader_segments())
 
 
 def test_shift_above_uses_edges_and_centers_even_with_offset_tag_origin():

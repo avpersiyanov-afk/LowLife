@@ -263,7 +263,7 @@ def test_coordination_plans_show_both_disciplines_for_either_recipient():
              link(15, 'Parking-ОВ'), link(16, None), link(17, 'Custom host')]
     cats, faded = [], []
     scope = dict(ElementId=Id, View=Plan, List=Lists, ElementMulticategoryFilter=lambda ids: ids,
-                 DisplayStyle=NS(ShadingWithEdges=1), RevitLinkInstance=object,
+                 DisplayStyle=NS(ShadingWithEdges=1, Wireframe=2), RevitLinkInstance=object,
                  transparent_structures=lambda doc,v,ls,*args: faded.append({l.Id for l in ls}),
                  BuiltInCategory=NS(OST_Walls=2,OST_Floors=3,OST_RvtLinks=4,OST_Roofs=5,
                                     OST_StructuralColumns=6,OST_StructuralFraming=7,OST_TextNotes=8,OST_Columns=9),
@@ -278,6 +278,7 @@ def test_coordination_plans_show_both_disciplines_for_either_recipient():
         v=Plan()
         v.hidden={10,11,12,13,14,17}
         configure(None,v,[box(1,'Draft')],structures=True,cache=cache,source_ids=selected)
+        assert v.DisplayStyle == 2
         expected={10,11,12,13,14} | set(map(int,selected))
         assert faded[-1]==expected
         assert v.hidden==set(range(10,18))-expected

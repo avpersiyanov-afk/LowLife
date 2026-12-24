@@ -36,7 +36,8 @@ def transparent_structures(doc, view, links=None, categories=None):
 def configure(doc, view, elements, structures=False, cache=None, source_ids=None):
     """Only supplied boxes in 3D; structures plus supplied openings on plans."""
     view.ViewTemplateId=ElementId.InvalidElementId
-    view.DisplayStyle=DisplayStyle.ShadingWithEdges
+    view.DisplayStyle=(DisplayStyle.Wireframe if structures and source_ids is not None
+                       else DisplayStyle.ShadingWithEdges)
     keep=_keep_with_nested(doc,set(boxes._id_int(e.Id) for e in elements))
     allowed=set(boxes._id_int(e.Category.Id) for e in elements if e.Category is not None)
     structural=structural_categories() if structures else set()

@@ -90,6 +90,8 @@ not expand the placement or clash detection scope.
 
 ## Running again
 
+Coordination plans use wireframe with heavier colored box outlines. The scale is 1∶50 or larger for position labels and 1∶25 or larger when review notes are present. Labels avoid boxes and proposed green footprints. Boxes with identical projections retain separate labels.
+
 The tool updates its own box for the same route, host and link instance, preserving identity. It checks the position, orientation, level and dimensions. Levels come from the host or, for walls, a support below the crossing in the same source. Failed changes roll back per crossing.
 
 Unlinked legacy boxes, copies and VIS boxes at the crossing are reported and left untouched. If routes are replaced or removed or a crossing disappears, review obsolete boxes manually. The tool does not delete them.
