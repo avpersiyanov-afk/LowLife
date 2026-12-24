@@ -399,15 +399,21 @@ def join(doc, curves, point):
     ports = [ports[pair[0]], ports[pair[1]]] + [p for i, p in enumerate(ports) if i not in pair]
     if len(ports) == 2:
         parallel = abs(_connector_axis_dot(ports[0], ports[1])) > 0.9999
-        if parallel:
+        # Fitting-free trays have no elbow family, even at a change of slope.
+        direct = all(isinstance(el, CableTray) and not doc.GetElement(el.GetTypeId()).IsWithFitting
+                     for el in curves)
+        if parallel or direct:
             if ports[0].Origin.DistanceTo(ports[1].Origin) < 1e-5 and matching_sections(*ports):
                 ports[0].ConnectTo(ports[1])
+                if direct and not ports[0].IsConnectedTo(ports[1]):
+                    raise ValueError(tr(u'Лотки не соединились.', u'The cable trays did not connect.'))
                 doc.Regenerate()
                 for ref in ports[0].AllRefs:
                     if in_categories(ref.Owner, FITTING_CATS):
                         return ref.Owner
                 return None
-            return doc.Create.NewTransitionFitting(ports[0], ports[1])
+            if parallel:
+                return doc.Create.NewTransitionFitting(ports[0], ports[1])
         return doc.Create.NewElbowFitting(ports[0], ports[1])
     if len(ports) == 3:
         return doc.Create.NewTeeFitting(*ports)

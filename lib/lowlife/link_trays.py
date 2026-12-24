@@ -140,10 +140,11 @@ def collect_trays(doc, view, link):
     u"""(лотки связи, видимые на виде; True, если использован запасной способ)."""
     try:
         col = FilteredElementCollector(doc, view.Id, link.Id)
+        # Revit can defer validating the linked view until enumeration.
+        trays = list(col.OfCategory(BuiltInCategory.OST_CableTray)
+                     .WhereElementIsNotElementType())
     except Exception:
         return _fallback_collect(doc, view, link), True
-    trays = list(col.OfCategory(BuiltInCategory.OST_CableTray)
-                 .WhereElementIsNotElementType())
     return trays, False
 
 

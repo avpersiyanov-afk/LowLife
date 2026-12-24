@@ -19,6 +19,10 @@ def print_report(output, package, total, processed, parameter_names, sections):
     # Input sections arrive with reserve first; show the base quantities first.
     for title, index in zip(titles, (1, 0)):
         parameter_name, data = parameter_names[index], sections[index]
+        if not parameter_name:
+            output.print_md(tr(u"Отдельный параметр длин без запаса не задан. Показаны длины с учётом коэффициентов LL.",
+                               u"No separate base length parameter. The reported lengths include LL factors."))
+            continue
         output.print_md(u"## " + title)
         output.print_md(tr(u"**Параметр:** {}", u"**Parameter:** {}").format(parameter_name))
         output.print_table(table_data=[

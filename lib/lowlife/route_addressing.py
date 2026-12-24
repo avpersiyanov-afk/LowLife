@@ -23,7 +23,7 @@ from lowlife.i18n import tr
 
 from lowlife.geometry import get_point, get_document_levels
 from lowlife.params import get_string_param, set_string_param, set_param_any
-from lowlife.scs import classify_element, get_workset_name, detect_cable_type
+from lowlife.scs import classify_element, system_scope_name, detect_cable_type
 from lowlife.scs_addressing import (
     pt2, dist2, add_neighbor, get_floor_code_for_level, classify_point,
     find_nearest_real_node, find_best_real_node_for_offset,
@@ -94,7 +94,7 @@ def collect_lines_and_points(doc, view, config):
         ) == "panel"
 
         if is_panel and workset_filter_key:
-            ws = get_workset_name(el)
+            ws = system_scope_name(el)
             if not ws or workset_filter_key.lower() not in ws.lower():
                 is_panel = False
 

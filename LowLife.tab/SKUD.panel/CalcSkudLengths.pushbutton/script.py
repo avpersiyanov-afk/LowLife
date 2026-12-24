@@ -24,7 +24,7 @@ forms = Forms()
 from lowlife.geometry import get_point
 from lowlife.circuit_builtins import circuit_panel_name
 from lowlife.params import get_string_param, set_param_any
-from lowlife.scs import clear_stray_address_params, is_excluded_device, get_workset_name
+from lowlife.scs import clear_stray_address_params, is_excluded_device, system_scope_name
 from lowlife.scs_circuits import (
     norm, clean_text_value, split_multi_value, build_graph, bfs_component,
     find_closest_pair_between_sets, astar_path,
@@ -44,7 +44,7 @@ def _open_settings():
     edited = get_settings_interactive(doc, keys=[
         "controller_workset_keyword", "controller_type_keyword",
         "route_type_id", "riser_type_id",
-        "near_controller_threshold_m", "hypotenuse_coef", "horiz_tray_coef",
+        "near_controller_threshold_m", "hypotenuse_coef", "horiz_box_coef", "box_length_param", "route_label_box_format", "horiz_tray_coef",
         "horiz_pipe_coef", "vertical_coef", "install_tray_key", "install_pipe_key",
         "install_pipe_open_key", "wire_length_param", "tray_length_param",
         "pipe_length_param", "route_method_param", "circuit_route_param",
@@ -106,6 +106,9 @@ RISER_TYPE_ID = ElementId(int(settings["riser_type_id"]))
 
 NEAR_THRESHOLD_FT = float(settings["near_controller_threshold_m"]) * M_TO_FT
 HYPOTENUSE_COEF = float(settings["hypotenuse_coef"])
+HORIZ_BOX_COEF = float(settings.get("horiz_box_coef") or "1.00")
+BOX_LENGTH_PARAM = settings.get("box_length_param")
+ROUTE_LABEL_BOX = settings.get("route_label_box_format", u"Короб {} м")
 HORIZ_TRAY_COEF = float(settings["horiz_tray_coef"])
 HORIZ_PIPE_COEF = float(settings["horiz_pipe_coef"])
 VERTICAL_COEF = float(settings["vertical_coef"])
@@ -166,7 +169,7 @@ for e in all_generic:
     # Без этой проверки узел СКС с тем же адресом (F1.3 и там, и там)
     # попал бы в граф СКУД, и путь пошёл бы через чужую трассу.
     if NODE_WORKSET_FILTER_KEY:
-        node_workset = get_workset_name(e)
+        node_workset = system_scope_name(e)
         if not node_workset or NODE_WORKSET_FILTER_KEY.lower() not in node_workset.lower():
             foreign_workset_nodes += 1
             continue
@@ -354,8 +357,8 @@ with revit.Transaction("Calc SKUD Lengths And Marking"):
 
                 graph_count += 1
 
-                horiz_total_m, horiz_tray_m, horiz_pipe_m, horiz_pipe_open_m = calc_lengths(
-                    segments, path, INSTALL_TRAY_KEY, INSTALL_PIPE_KEY, INSTALL_PIPE_OPEN_KEY
+                horiz_total_m, horiz_tray_m, horiz_pipe_m, horiz_pipe_open_m, horiz_box_m = calc_lengths(
+                    segments, path, INSTALL_TRAY_KEY, INSTALL_PIPE_KEY, INSTALL_PIPE_OPEN_KEY, u"Короб"
                 )
 
                 start_seg_pt = segments[controller_start]["pt"]
@@ -366,17 +369,22 @@ with revit.Transaction("Calc SKUD Lengths And Marking"):
 
                 final_tray_m = horiz_tray_m * HORIZ_TRAY_COEF
                 final_pipe_m = (horiz_pipe_m + horiz_pipe_open_m) * HORIZ_PIPE_COEF + vertical_m * VERTICAL_COEF
-                final_total_m = final_tray_m + final_pipe_m
+                final_box_m = horiz_box_m * HORIZ_BOX_COEF
+                final_total_m = final_box_m + final_tray_m + final_pipe_m
 
-                T, tray_m, pi = balance_round_parts(final_total_m, [final_tray_m, final_pipe_m])
+                T, tray_m, pi, box_m = balance_round_parts(final_total_m, [final_tray_m, final_pipe_m, final_box_m])
 
                 set_param_any(c, WIRE_LENGTH_PARAM, T)
                 set_param_any(c, TRAY_LENGTH_PARAM, tray_m)
+                if BOX_LENGTH_PARAM:
+                    set_param_any(c, BOX_LENGTH_PARAM, box_m)
                 set_param_any(c, PIPE_LENGTH_PARAM, pi)
 
                 route_parts = []
                 if pi > 0 and ROUTE_LABEL_PIPE:
                     route_parts.append(ROUTE_LABEL_PIPE.format(pi))
+                if box_m > 0 and ROUTE_LABEL_BOX:
+                    route_parts.append(ROUTE_LABEL_BOX.format(box_m))
                 if tray_m > 0 and ROUTE_LABEL_TRAY:
                     route_parts.append(ROUTE_LABEL_TRAY.format(tray_m))
 

@@ -326,13 +326,15 @@ def _schedules_by_name(doc):
     return found
 
 
-def _get_or_create_schedule(doc, category):
+def _get_or_create_schedule(doc, category, name=None, preserve=False):
     """Спецификация категории с именем schedule_name: существующая (очищенная)
     той же категории или новая (при занятом имени — с номером)."""
-    base = core.schedule_name(SCHEDULE_PREFIX, category.Name)
+    base = name or core.schedule_name(SCHEDULE_PREFIX, category.Name)
     existing = _schedules_by_name(doc)
 
     schedule = existing.get(base)
+    if preserve and schedule is not None:
+        return schedule
     if schedule is not None and schedule.Definition.CategoryId == category.Id:
         d = schedule.Definition
         d.ClearSortGroupFields()

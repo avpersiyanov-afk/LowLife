@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Кнопка «Параметры в ФОП» (Tools.panel/FopParameters): создание определений
+Кнопка «Адаптация для LL» (Tools.panel/FopParameters): создание определений
 общих параметров в файле ФОП и их привязка к категориям проекта.
 
 Что делать — строки fop_catalog.Row (имя, тип данных, экземпляр/тип,
@@ -24,7 +24,7 @@ from lowlife.i18n import N_, tr
 import os
 
 from Autodesk.Revit.DB import (
-    BuiltInCategory, ExternalDefinitionCreationOptions, TypeBinding, Transaction
+    BuiltInCategory, ExternalDefinitionCreationOptions, TypeBinding, Transaction, TransactionStatus, SharedParameterElement
 )
 
 from lowlife import fop_catalog
@@ -131,6 +131,8 @@ def _spec(data_type):
             return SpecTypeId.Length
         if data_type == fop_catalog.NUMBER:
             return SpecTypeId.Number
+        if data_type == fop_catalog.YESNO:
+            return SpecTypeId.Boolean.YesNo
         return SpecTypeId.String.Text
     except Exception:
         return None
@@ -143,6 +145,8 @@ def _parameter_type(data_type):
         return ParameterType.Length
     if data_type == fop_catalog.NUMBER:
         return ParameterType.Number
+    if data_type == fop_catalog.YESNO:
+        return ParameterType.YesNo
     return ParameterType.Text
 
 
@@ -188,8 +192,8 @@ def create_definition(sp_file, group_name, name, data_type, description=u""):
 
 
 def data_type_of(definition):
-    """fop_catalog.TEXT/LENGTH/NUMBER — тип определения; None — другой или не узнать."""
-    for data_type in (fop_catalog.TEXT, fop_catalog.LENGTH, fop_catalog.NUMBER):
+    """fop_catalog.TEXT/LENGTH/NUMBER/YESNO — тип определения; None — другой или не узнать."""
+    for data_type in (fop_catalog.TEXT, fop_catalog.LENGTH, fop_catalog.NUMBER, fop_catalog.YESNO):
         if type_matches(definition, data_type):
             return data_type
     return None
@@ -339,6 +343,7 @@ class Report(object):
         self.already = []       # всё уже было привязано
         self.skipped = []       # нет ни в ФОП, ни в проекте, запись в ФОП выключена
         self.skipped_keys = set()
+        self.successful_keys = set()
         self.warnings = []
         self.errors = []
 
@@ -351,6 +356,48 @@ def add_and_bind(doc, app, sp_file, group_name, rows, write_fop=False):
     (Report.skipped). sp_file может быть None (ФОП не подключён). Возвращает
     Report.
     """
+    report, todo = resolve_rows(doc, sp_file, group_name, rows, write_fop)
+    if not todo:
+        return report
+
+    t = Transaction(doc, u"LowLife: параметры из ФОП")
+    t.Start()
+    try:
+        for row, label, definition in todo:
+            if not row.categories:
+                # «Запись помещения», «Заполнение этажа» — элементы любых
+                # категорий, которые выбирает сам пользователь.
+                report.successful_keys.add(row.key)
+                report.warnings.append(
+                    tr(u"{}: категории не заданы — привяжите параметр к нужным "
+                    u"категориям вручную (Управление → Параметры проекта)").format(label))
+                continue
+            result = bind(doc, app, definition, row.categories, row.spec.kind)
+            if result["error"]:
+                report.errors.append(u"{}: {}".format(label, result["error"]))
+            elif result["added"]:
+                report.bound.append(u"{} → {}".format(label, u", ".join(result["added"])))
+            elif len(result["skipped"]) < len(row.categories):
+                report.already.append(label)
+            if not result["error"] and len(result["skipped"]) < len(row.categories):
+                report.successful_keys.add(row.key)
+            if result["skipped"]:
+                report.warnings.append(tr(u"{}: пропущены категории {}").format(
+                    label, u", ".join(result["skipped"])))
+        if t.Commit() != TransactionStatus.Committed:
+            report.successful_keys.clear()
+            report.bound = []
+            report.errors.append(tr(u"Revit отменил изменения.", u"Revit rolled back the changes."))
+    except Exception:
+        if t.HasStarted() and not t.HasEnded():
+            t.RollBack()
+        raise
+
+    return report
+
+
+def resolve_rows(doc, sp_file, group_name, rows, write_fop=False, for_family=False):
+    """Resolve definitions once for project and RFA modes. No project edits."""
     report = Report()
     todo = []
 
@@ -361,11 +408,34 @@ def add_and_bind(doc, app, sp_file, group_name, rows, write_fop=False):
         label = u"{} — «{}»".format(row.Label, name)
 
         group, definition = find_definition(sp_file, name)
+        project_def, binding = find_binding(doc, name)
+        if project_def is not None:
+            if type_matches(project_def, row.spec.data_type) is False:
+                report.errors.append(tr(u"{} — другой тип данных в проекте.", u"{} — incompatible project data type.").format(label))
+                continue
+            if isinstance(binding, TypeBinding) != (row.spec.kind == fop_catalog.TYPE):
+                report.errors.append(tr(u"{} — в проекте другая привязка типа или экземпляра.",
+                                        u"{} — project type or instance binding differs.").format(label))
+                continue
+            if definition is not None:
+                project_param = doc.GetElement(project_def.Id)
+                if for_family and not isinstance(project_param, SharedParameterElement):
+                    report.errors.append(tr(u"{} — в проекте уже есть локальный параметр с этим именем.",
+                                            u"{} — a local project parameter already uses this name.").format(label))
+                    continue
+                if isinstance(project_param, SharedParameterElement) and project_param.GuidValue != definition.GUID:
+                    report.errors.append(tr(u"{} — GUID в проекте и ФОП различаются.",
+                                            u"{} — project and shared file GUIDs differ.").format(label))
+                    continue
+            if for_family and definition is None:
+                report.errors.append(tr(u"{} — для переноса в RFA выберите исходный ФОП проекта.",
+                                        u"{} — select the original project shared file for this RFA.").format(label))
+                continue
         if definition is None:
             # Уже есть в проекте (общий из другого ФОП или параметр проекта) —
             # не плодим в ФОП второе определение с тем же именем, только
             # дополняем привязку.
-            definition, _binding = find_binding(doc, name)
+            definition = project_def
             if definition is not None:
                 row.Name = name = definition.Name
                 label = u"{} — «{}»".format(row.Label, name)
@@ -378,11 +448,11 @@ def add_and_bind(doc, app, sp_file, group_name, rows, write_fop=False):
                 # настройки кнопок пойдёт имя как в ФОП.
                 row.Name = name = definition.Name
                 label = u"{} — «{}»".format(row.Label, name)
-            report.reused.append(tr(u"{} (группа «{}»)").format(label, group))
             if type_matches(definition, row.spec.data_type) is False:
-                report.warnings.append(
-                    tr(u"{}: в ФОП тип данных не «{}» — параметр привязан как есть, "
-                    u"проверьте, подходит ли он").format(label, row.DataType))
+                report.errors.append(tr(u"{} — в ФОП требуется тип «{}».",
+                                        u"{} — required shared file type is '{}'.").format(label, row.DataType))
+                continue
+            report.reused.append(tr(u"{} (группа «{}»)").format(label, group))
         elif not write_fop or sp_file is None:
             report.skipped.append(label)
             report.skipped_keys.add(row.key)
@@ -400,35 +470,4 @@ def add_and_bind(doc, app, sp_file, group_name, rows, write_fop=False):
             report.created.append(label)
 
         todo.append((row, label, definition))
-
-    if not todo:
-        return report
-
-    t = Transaction(doc, u"LowLife: параметры из ФОП")
-    t.Start()
-    try:
-        for row, label, definition in todo:
-            if not row.categories:
-                # «Запись помещения», «Заполнение этажа» — элементы любых
-                # категорий, которые выбирает сам пользователь.
-                report.warnings.append(
-                    tr(u"{}: категории не заданы — привяжите параметр к нужным "
-                    u"категориям вручную (Управление → Параметры проекта)").format(label))
-                continue
-            result = bind(doc, app, definition, row.categories, row.spec.kind)
-            if result["error"]:
-                report.errors.append(u"{}: {}".format(label, result["error"]))
-            elif result["added"]:
-                report.bound.append(u"{} → {}".format(label, u", ".join(result["added"])))
-            else:
-                report.already.append(label)
-            if result["skipped"]:
-                report.warnings.append(tr(u"{}: пропущены категории {}").format(
-                    label, u", ".join(result["skipped"])))
-        t.Commit()
-    except Exception:
-        if t.HasStarted() and not t.HasEnded():
-            t.RollBack()
-        raise
-
-    return report
+    return report, todo

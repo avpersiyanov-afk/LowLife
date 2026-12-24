@@ -19,7 +19,7 @@ from Autodesk.Revit.DB import (
 
 from lowlife.geometry import get_point
 from lowlife.params import get_string_param, get_type_string_param, set_param_any
-from lowlife.scs import is_excluded_device, get_workset_name
+from lowlife.scs import is_excluded_device, system_scope_name
 from lowlife.scs_circuits import clean_text_value, balance_round_parts
 from lowlife.sot_levels import get_level_display_name
 from lowlife.fire_alarm import (
@@ -119,7 +119,7 @@ def device_category_id(el):
 def in_workset(el, workset_filter_key):
     if not workset_filter_key:
         return True
-    ws = get_workset_name(el)
+    ws = system_scope_name(el)
     return bool(ws) and workset_filter_key.lower() in ws.lower()
 
 

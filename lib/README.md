@@ -1349,7 +1349,7 @@ VerticalTextAlignment.Middle` (тем же приёмом, что и `Horizontal
 | `ensure_binding` | `ensure_binding(doc, app, sp_file, name, categories, binding_kind)` | Добавляет параметру `name` привязку ко всем `categories`, которых ему не хватает; `dict` с `added_categories`/`already_ok`/`missing_definition`/`error` |
 
 ## fop_catalog.py / fop_setup.py / fop_parameters_ui.py
-Кнопка «Параметры в ФОП» (`Tools.panel/FopParameters`): создать в файле общих
+Кнопка «Адаптация для LL» → «Параметры проекта и ФОП» (`Tools.panel/FopParameters`): создать в файле общих
 параметров (ФОП) параметры, нужные кнопкам LowLife, и привязать их к категориям.
 
 - `fop_catalog.py` — без Revit API, покрыт `tests/test_fop_catalog.py`. `CATALOG` —
@@ -4272,3 +4272,47 @@ engineering_checks.eligible и current_requirement отбирают утверж
 - `family_catalog.build_matches` сопоставляет по пути метки и точному имени. `apply_loads` и `apply_updates` работают с семействами и метками Revit.
 - `family_library.snapshot`, `preview`, `compare` читают индекс, встроенное изображение и отличия RFA/TXT.
 - `family_manager.run` открывает общее окно, `execute` обрабатывает очередь с отдельной группой транзакций на семейство.
+
+## family_adapt.py / family_adapt_core.py / family_adapt_edit.py
+
+[Инструкция «Адаптация для LL»](../docs/family-adaptation.md). Вход — `family_adapt.run(doc, uidoc)`.
+`report` проверяет загруженное семейство, `repair` добавляет недостающие порты на свободные грани.
+`missing_ports`, `parameter_state`, `template_candidates` работают без Revit.
+`build_line` создаёт и проверяет растяжимую модельную или деталировочную линию в RFT.
+`change_system`, `add_parameters`, `share_nested`, `transform_geometry` изменяют документ семейства.
+`trial_circuits` проверяет соединители в отдельном временном проекте. `apply_family` обновляет
+семейство с проверкой экземпляров и обнаруженных цепей, `save_copy` сохраняет новый RFA.
+`electrical_circuits.electrical_connectors` даёт доступ к свободным портам при неоднозначной вставке цепи.
+`companion_placement.collect_elements_by_type_ids` принимает view=None для всего проекта.
+
+### Семейство трасс
+
+`family_adapt_edit.route_copy` сохраняет копию `lib/lowlife/assets/LL_Route.rfa` без RFT или загружает её через `load_route`.
+`route_source` и `rename_route_types` применяют одни настройки для обоих вариантов.
+`route_lines.run_route_line_button` предлагает загрузку при отсутствии требуемого линейного типа.
+`family_adapt_core.route_filename` объединяет фильтры панели и СКС. Основные типы заданы
+в `route_lines_settings.ROLES`. Пересборка ресурса разработчиком в чистую папку assets
+с установленными английскими метрическими шаблонами Revit 2024 выполняется командой
+`pyrevit run tools/build_route_family.py --revit=2024`. Генератор создаёт одну вложенную
+аннотацию, привязывает видимость её линий и проверяет положение на двух длинах.
+В `scs_circuits.calc_lengths` передайте `install_box_key`, чтобы получить пятое значение
+с длиной в коробе. Без этого аргумента сохранён прежний формат из четырёх чисел.
+
+
+### Общая команда подготовки проекта и RFA
+
+Сохранён идентификатор `Tools.panel/FopParameters`. Shift+клик вызывает `fop_parameters_ui.run_project`.
+Для RFA `fop_catalog.build_rows(..., category=...)` ограничивает системы и категории до подстановки имён.
+`fop_setup.resolve_rows` проверяет определения файла и проекта. Для проекта запись настроек
+ограничена `Report.successful_keys`. В режиме семейства `family_adapt_edit.add_catalog_parameters`
+передаёт параметры типа и экземпляра в общую транзакцию `add_parameters`. Проверка для Revit 2024
+выполняется командой `pyrevit run tools/check_ll_adaptation.py --revit=2024` во временных документах.
+
+### Встроенная библиотека LL
+
+- `starter_catalog.py` описывает модели, комплекты, типы цепей и настройки для пустого проекта. `starter_library.install(doc, groups, setup=True)` загружает недостающие файлы через `family_catalog.apply_loads` и `family_adapt_edit.load_route`. Загрузка с параметрами использует `fop_catalog` и `fop_setup.add_and_bind`.
+- `json_entity.py` хранит версионированный JSON в Extensible Storage с разными схемами для УГО и библиотеки. В ProjectInformation записываются роли и UniqueId типов. `settings_core.SavedSettings.get` подставляет значения только для отсутствующих локальных ключей. `scs.system_scope_name` различает типы оборудования в одиночной модели и использует обычные рабочие наборы в совместной.
+- `tools/build_starter.py` создаёт недостающие RFA из английских метрических шаблонов Revit 2024. Сохраняйте имеющийся `assets/starter/LL.txt` с постоянными GUID. `pyrevit run tools/check_starter.py --revit=2024` проверяет временный проект. Критерий успеха — строка `Starter checks passed` в журнале. [Руководство](../docs/family-adaptation.md).
+- `starter_library.prepare(doc)` запускает установку всех комплектов в одной группе транзакций. `starter_setup.provision` добавляет ресурсы, специфичные для проекта. Использует `room_explication_key.create`, `wire_catalog.apply_entries`, `loi_check._get_or_create_schedule`, `cable_tray.find_cable_tray_types` и `dwg_transfer.create_drafting_view`. Отдельный модуль связывает ресурсы с профилем проекта и отвечает за повторный запуск. `params.set_schematic_address` дополняет `set_param_any` синхронизацией штатной марки встроенного УГО, если марку не правили вручную.
+- `tools/check_starter_full.py`, `tools/check_starter_workflows.py` и `tools/check_starter_more.py` проверяют подготовку и рабочие сценарии в изолированных документах Revit 2024. `tools/check_starter_interfaces.py` содержит сценарии для `check_starter_more.py`. Функция `starter_library.parameter_file` выбирает ФОП для команд СКС и СКУД. `starter_catalog.rack_layout` создаёт профиль условного фасада по портам базовых розеток. [Охват](../docs/starter-checks.md).
+- `starter_library.create_project(app, folder=None)` создаёт метрический RVT при запуске без открытого документа. `starter_setup.symbol_lists` привязывает реестр 36 встроенных обозначений к девяти группам только при пустом реестре. `ugo_revit.catalog/build/save` и `ugo_core.validate` обслуживают и обычную легенду, и чертёжный вид для группы с признаком `drafting`. Без исходной легенды Revit в новом проекте LL использует `dwg_transfer.create_drafting_view`.

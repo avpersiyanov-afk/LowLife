@@ -47,7 +47,7 @@ Document, а не часть текущей транзакции).
 
 from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import (
-    Element, ElementId, FilteredElementCollector, Options, Solid, GeometryInstance,
+    BuiltInCategory, LabelUtils, Element, ElementId, FilteredElementCollector, Options, Solid, GeometryInstance,
     LocationPoint, LocationCurve, Line, XYZ, SolidCurveIntersectionOptions,
     CategoryType, ViewDetailLevel, RevitLinkInstance, SolidUtils, BoundingBoxXYZ
 )
@@ -64,7 +64,7 @@ BBOX_TOL_FT = 0.01
 # и та же во всех проектах (в отличие от имён клонируемых параметров, это
 # не соглашение конкретного ФОП), поэтому она фиксирована, а не читается
 # из настроек.
-FORM_CATEGORY_NAME = u"Формы"
+FORM_CATEGORY_NAME = LabelUtils.GetLabelFor(BuiltInCategory.OST_Mass)
 
 # Ключ HOST_LOCATION_KEY в списке «где искать формы» (settings.search_locations)
 # означает «искать в текущем файле-хосте» — остальные элементы списка это

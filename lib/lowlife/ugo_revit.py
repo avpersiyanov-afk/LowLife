@@ -5,50 +5,28 @@ try:
 except NameError:
     unicode = str
 
-import json
-from System import Guid, String
+from System import Guid
 from System.Collections.Generic import List
 from Autodesk.Revit.DB import (BuiltInCategory, ElementId, FamilyPlacementType,
     FilteredElementCollector, TextNote, TextNoteType, TextNoteOptions,
     HorizontalTextAlignment, VerticalTextAlignment, View, ViewType, ElementTransformUtils,
     ViewDuplicateOption, XYZ)
-from Autodesk.Revit.DB.ExtensibleStorage import (DataStorage, Schema, SchemaBuilder,
-    Entity, AccessLevel)
+from Autodesk.Revit.DB.ExtensibleStorage import DataStorage
 from lowlife.scs_settings import list_symbols_by_categories, TypeOption
 from lowlife.room_explication_core import unique_name
 from lowlife.i18n import tr
-from lowlife.cloud_io import dumps_ascii
+from lowlife import json_entity
 from lowlife import ugo_core as core
 
 SCHEMA_ID = Guid('5ac27f63-89df-4e3e-94cd-989f8ea596b6')
 
 
-def _schema():
-    value = Schema.Lookup(SCHEMA_ID)
-    if value is None:
-        builder = SchemaBuilder(SCHEMA_ID)
-        builder.SetSchemaName('LowLifeUgoV1')
-        builder.SetReadAccessLevel(AccessLevel.Public)
-        builder.SetWriteAccessLevel(AccessLevel.Public)
-        builder.AddSimpleField('Json', String)
-        value = builder.Finish()
-    return value
-
-
 def _read(element):
-    entity = element.GetEntity(_schema())
-    if not entity.IsValid():
-        return None
-    data = json.loads(entity.Get[String](_schema().GetField('Json')))
-    if data.get('version') != 1:
-        raise ValueError(tr(u'Неизвестная версия данных УГО.', u'Unknown UGO data version.'))
-    return data
+    return json_entity.read(element, json_entity.schema(SCHEMA_ID, 'LowLifeUgoV1'))
 
 
 def _write(element, data):
-    entity = Entity(_schema())
-    entity.Set[String](_schema().GetField('Json'), unicode(dumps_ascii(dict(data, version=1))))
-    element.SetEntity(entity)
+    json_entity.write(element, json_entity.schema(SCHEMA_ID, 'LowLifeUgoV1'), data)
 
 
 def load(doc):
@@ -113,11 +91,18 @@ def build(doc, data, group, rows):
     view = doc.GetElement(group['view_uid']) if group.get('view_uid') else None
     if view is not None:
         mark = _read(view)
-        if (view.ViewType != ViewType.Legend or not mark or
+        expected = ViewType.DraftingView if group.get('drafting') else ViewType.Legend
+        if (view.ViewType != expected or not mark or
                 mark.get('group_id') != group['id'] or mark.get('role') != 'legend'):
             raise ValueError(tr(u'Легенда списка не принадлежит кнопке УГО.', u'The list legend is not owned by UGO.'))
         view.Name = unique_name(core.legend_name(group), [v.Name for v in
             FilteredElementCollector(doc).OfClass(View) if v.Id != view.Id])
+    elif group.get('drafting'):
+        # The metric project created without an RTE has no source legend to duplicate.
+        from lowlife.dwg_transfer import create_drafting_view
+        view = create_drafting_view(doc, core.legend_name(group), int(data['scale']))
+        group['view_uid'] = view.UniqueId
+        _write(view, dict(role='legend', group_id=group['id']))
     else:
         template = doc.GetElement(data.get('template_uid', '')) if data.get('template_uid') else None
         option = ViewDuplicateOption.WithDetailing

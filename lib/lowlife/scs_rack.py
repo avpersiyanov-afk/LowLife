@@ -571,16 +571,27 @@ def run(uidoc, forms, configure=False):
     from lowlife.select_list import SelectFromList
     doc = uidoc.Document
     cfg = STORE.read(strict=not configure)
-    if not cfg or configure or cfg.get('version') != 2:
+    if not cfg and not configure:
+        from lowlife import starter_library, starter_catalog
+        if starter_library.profile(doc).get('complete'):
+            cfg = starter_catalog.rack_layout()
+        else:
+            manage_profiles(forms, cfg, doc)
+            return
+    elif configure or cfg.get('version') != 2:
         manage_profiles(forms, cfg, doc)
         return
-    check_config(cfg)
+    else:
+        check_config(cfg)
     profiles = {p['name']: p for p in cfg['profiles']}
     names = [p['name'] for p in cfg['profiles']]
     title = tr(u"Шаблон компоновки шкафа", u"Rack layout template")
     sample = tr(u"По образцу из модели…", u"Use a rack elevation in this project…")
-    names.insert(0, sample)
-    key = SelectFromList.show(names, width=650, title=title)
+    if cfg.get('version') == 2:
+        names.insert(0, sample)
+        key = SelectFromList.show(names, width=650, title=title)
+    else:
+        key = names[0]
     if not key:
         return
     if key == sample:

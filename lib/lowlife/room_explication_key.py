@@ -283,10 +283,14 @@ def _set_row_heights(schedule, header_mm, row_mm):
 
 
 
-def create(doc, name):
+def create(doc, name, category=BuiltInCategory.OST_Rooms, key_parameter=None):
     """Новая ключевая спецификация помещений (вызывать в транзакции)."""
-    schedule = ViewSchedule.CreateKeySchedule(doc, ElementId(BuiltInCategory.OST_Rooms))
+    schedule = ViewSchedule.CreateKeySchedule(doc, ElementId(category))
     schedule.Name = name
+    if key_parameter:
+        schedule.KeyScheduleParameterName = key_parameter
+        doc.Regenerate()
+        return schedule
     try:
         schedule.Definition.KeyScheduleParameterName = core.key_param_name(name)
     except Exception:

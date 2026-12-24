@@ -62,7 +62,7 @@ def trial(monkeypatch):
              Line=Obj, ElementId=int)
     for key, module in {
         "Autodesk.Revit": Obj(DB=db),
-        "Autodesk.Revit.DB.Electrical": Obj(CableTray=object, CableTrayType=object),
+        "Autodesk.Revit.DB.Electrical": Obj(CableTray=type("CableTray", (), {}), CableTrayType=object),
         "Autodesk.Revit.UI.Selection": Obj(ObjectType=object),
         "Autodesk.Revit.Exceptions": Obj(OperationCanceledException=KeyboardInterrupt,
                                         CorruptModelException=SystemError,
@@ -330,6 +330,25 @@ def test_missing_or_unreadable_geometry_cannot_pass(geometry, part):
         {"segment": tray, "bend": bend, "neighbor": neighbor}[part].get_Geometry = lambda opts: []
     with pytest.raises((ValueError, RuntimeError)):
         api["_check_route"]([tray, bend], sources)
+
+
+def test_fitting_free_port_overlap_is_bounded_by_projected_section(geometry):
+    api, host, _, _ = geometry
+    tray = api['CableTray']
+    axis = Obj(DotProduct=lambda value: value)
+    a = Obj(Owner=tray(), Shape="rect", Width=.5, Height=.1,
+            CoordinateSystem=Obj(Inverse=0, BasisZ=axis))
+    b = Obj(Owner=tray(), Shape="rect", Width=.5, Height=.1,
+            CoordinateSystem=Obj(BasisZ=-.8, BasisX=0., BasisY=.6))
+    api["fire_boxes"].matching_sections = lambda p, q: True
+    point = Obj(X=.2, Y=.04, Z=.03)
+    api['DB'].SolidUtils.CreateTransformed = lambda hit, inverse: Obj(
+        GetBoundingBox=lambda: [point], Dispose=lambda: None)
+    inside = api['_inside_port']
+    assert inside(None, a, .001, b)
+    assert not inside(None, a, .001)
+    point.Z = .04
+    assert not inside(None, a, .001, b)
 
 
 def test_only_the_complete_intersection_at_a_physical_joint_is_allowed(geometry):
