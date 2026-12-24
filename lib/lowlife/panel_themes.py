@@ -74,7 +74,7 @@ replaced: ExportAddressesToExcel and DeleteViewCircuits were missing from
 THEMES, which pinned SCS.panel and Tools.panel visible under every theme).
 """
 
-from lowlife.ribbon_focus import TAB_NAME, _cancel_pending
+from lowlife.ribbon_focus import TAB_NAME, _cancel_pending, subscribe_restore
 
 # «Моя панель»: на вкладке остаются только свои панели пользователя («Мои панели», lowlife.favorites)
 # и панель LowLife с этим списком; прячутся и панели вне THEMES (см. _other_panels).
@@ -474,6 +474,8 @@ def apply_theme(selected_theme):
     tab = next((tab for tab in get_current_ui().get_pyrevit_tabs() if tab.name == TAB_NAME), None)
     if tab is None:
         return
+    if not getattr(tab, "visible", True):
+        tab.visible = True
     panels = {panel.name: panel for panel in tab}
 
     visibility = {}
@@ -754,7 +756,7 @@ def restore_on_idle(app):
 
     saved = load_selected()
     state = {"uiapp": app, "cancelled": False, "busy": False,
-             "waiting": False, "release": guard_window_reload()}
+             "waiting": False, "retries": 2, "release": guard_window_reload()}
 
     def cancel(waiting_only=False):
         if state["cancelled"] or (waiting_only and not state["waiting"]):
@@ -780,7 +782,7 @@ def restore_on_idle(app):
                 if active_window() is not None:
                     return
                 from lowlife import command_pane
-                if command_pane.waiting_for_host():
+                if command_pane.waiting_for_host(sender):
                     keep_waiting = True
                     return
                 # Recheck persisted preferences even if another process wrote them.
@@ -793,13 +795,21 @@ def restore_on_idle(app):
                     restore_theme(sender, theme)
                     return
                 from lowlife import command_pane
-                if enabled and command_pane.waiting_for_host():
+                if enabled and command_pane.waiting_for_host(sender):
                     state["waiting"] = True
+                    # The provider survives Reload even if its native host is gone.
+                    window = active_window()
+                    if window is not None:
+                        window.active = False
                     restore_theme(sender, theme)
                     keep_waiting = True
                     return
             if not state["cancelled"]:
-                command_pane.switch(sender, enabled, remember=False, theme=theme)
+                restored = command_pane.switch(sender, enabled, remember=False, theme=theme)
+                if enabled and restored is False and state["retries"]:
+                    # The native host can exist one idle before Show takes effect.
+                    state["retries"] -= 1
+                    state["waiting"] = keep_waiting = True
         except Exception:
             pass
         finally:
@@ -810,7 +820,7 @@ def restore_on_idle(app):
     state["idle"] = on_idle
     try:
         set_data(_RESTORE_KEY, cancel)
-        app.Idling += on_idle
+        subscribe_restore(app, on_idle, state, cancel)
     except Exception:
         cancel()
         raise

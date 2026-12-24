@@ -264,4 +264,5 @@ def restore_on_idle(app):
         except Exception:
             pass
 
-    app.Idling += on_idle
+    from lowlife.ribbon_focus import subscribe_restore
+    subscribe_restore(app, on_idle, state)

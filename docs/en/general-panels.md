@@ -10,6 +10,8 @@ The first panel of the tab, visible under any theme: two small stacks with the Â
 
 In **About**, choose **On the ribbon** (default) or **In a separate window** and close the settings. LowLife remembers your choice. Dock the window next to the Project Browser or leave it floating. The LowLife controls stay on the ribbon. Click **Search** to reopen the window.
 
+On the Revit home screen, commands stay on the ribbon. When you open a model or update LowLife, commands stay on the ribbon until the window opens and its command list loads. If the window cannot open, LowLife keeps your display preference for the next launch.
+
 The header below LowLife shows the active model name and updates when you switch models. If several instances of Revit are running, each LowLife window shows the model active in its own instance.
 
 Expand a group and click a command or type to search. Enter runs the first match and Esc clears the search. Check **Only the selected ribbon theme** to filter the list. To restore the ribbon, choose **On the ribbon** in **About**.
