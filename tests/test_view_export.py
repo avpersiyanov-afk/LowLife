@@ -48,7 +48,7 @@ def export_ui(monkeypatch, revit_api, tmp_path):
     clock.now.return_value = datetime(2026, 1, 5, 9, 7, 3)
     monkeypatch.setattr("lowlife.view_export.datetime", clock)
     config = dict(folder=str(folder), formats=["DWG"], setups={}, open_folder=True)
-    assert settings._STORE.update({doc.Title: config})
+    assert settings._STORE.write(config)
     collector = api.DB.FilteredElementCollector = Mock()
     collector.return_value.OfClass.return_value = items
     switch, picker, forms, open_path = Mock(), Mock(), Mock(), Mock()
@@ -145,13 +145,13 @@ def test_format_in_list_overrides_default_only_for_this_run(
     ui.picker.show.assert_called_once()
     assert [call.args[4] for call in export.call_args_list] == expected
     assert sorted(p.name for p in ui.batch.iterdir()) == sorted(expected)
-    assert settings.load(ui.doc, ui.db) == ui.config
+    assert settings.load(ui.db) == ui.config
     ui.forms.alert.assert_not_called()
 
 
 def test_first_list_export_passes_format_to_setup_only_once(monkeypatch, export_ui):
     ui = export_ui
-    ui.doc.PathName = "new.rvt"
+    assert settings._STORE.write({})
     ui.switch.show.return_value = "Листы"
     ui.picker.show.side_effect = lambda items, **kwargs: items[:1]
     editor = Mock()
@@ -173,31 +173,32 @@ def test_shift_only_opens_settings(monkeypatch, export_ui):
     assert not export_ui.batch.exists()
 
 
-def test_cancel_first_run_in_another_model(monkeypatch, export_ui):
+def test_cancel_first_run_does_not_save_settings(monkeypatch, export_ui):
     ui = export_ui
-    ui.doc.PathName = "another.rvt"
+    assert settings._STORE.write({})
     ui.switch.show.return_value = "Экспорт текущего"
     edit = Mock(return_value=None)
     monkeypatch.setattr(settings, "configure", edit)
     run(ui.doc)
     assert edit.call_args.kwargs["first_run"]
+    assert not settings._STORE.read()
     ui.picker.show.assert_not_called()
     assert not ui.batch.exists()
 
 
-def test_first_run_saves_once_and_creates_separate_batches(monkeypatch, export_ui):
+def test_first_run_saves_once_for_all_models_and_creates_separate_batches(monkeypatch, export_ui):
     ui = export_ui
-    ui.doc.PathName = "second.rvt"
+    assert settings._STORE.write({})
     ui.switch.show.return_value = "Экспорт текущего"
     win = Mock()
-    win.ShowDialog.side_effect = lambda: settings._STORE.update({ui.doc.PathName: ui.config})
+    win.ShowDialog.side_effect = lambda: settings._STORE.write(ui.config)
     editor = Mock(return_value=win)
     monkeypatch.setattr(settings, "_settings_window", editor)
     export = Mock()
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
     ui.clock.now.return_value = datetime(2026, 1, 5, 14, 33, 59)
-    run(ui.doc)
+    run(SimpleNamespace(Title="Другая модель", PathName="second.rvt", ActiveView=ui.doc.ActiveView))
     editor.assert_called_once()
     assert editor.call_args.args[-2:] == (True, {})
     assert export.call_count == 2
@@ -208,7 +209,46 @@ def test_first_run_saves_once_and_creates_separate_batches(monkeypatch, export_u
         assert (batch / "DWG").is_dir()
         assert not (batch / "PDF").exists()
     ui.forms.alert.assert_not_called()
-    assert set(settings._STORE.read()) == {ui.doc.Title, ui.doc.PathName}
+    assert settings._STORE.read() == ui.config
+
+
+def test_legacy_single_model_settings_apply_to_another_model(monkeypatch, export_ui):
+    ui = export_ui
+    assert settings._STORE.write({"old.rvt": ui.config})
+    ui.switch.show.return_value = "Экспорт текущего"
+    export = Mock()
+    monkeypatch.setattr("lowlife.view_export._export_view", export)
+    run(ui.doc)
+    export.assert_called_once()
+    ui.open_path.assert_called_once_with(str(ui.batch))
+
+
+def test_legacy_configs_match_saved_names_across_models(export_ui):
+    ui = export_ui
+    old = {"one.rvt": dict(ui.config, setups={"DWG": "Слои"}),
+           "two.rvt": dict(ui.config, setups={"DWG": "Layers"})}
+    assert settings._STORE.write(old)
+    shared = settings.load(ui.db)
+    assert settings._STORE.read() == old
+    assert settings._STORE.write(shared)
+    ui.db.BaseExportOptions = Mock()
+    names = ui.db.BaseExportOptions.GetPredefinedSetupNames
+    for label in ["Слои", "Layers"]:
+        names.return_value = [label, "Other"]
+        settings.export_options(ui.doc, ui.db, "DWG", settings.load(ui.db)["setups"]["DWG"])
+        ui.db.DWGExportOptions.GetPredefinedOptions.assert_called_with(ui.doc, label)
+    for ambiguous in [["Other"], ["Слои", "Layers"]]:
+        names.return_value = ambiguous
+        with pytest.raises(ValueError):
+            settings.export_options(ui.doc, ui.db, "DWG", shared["setups"]["DWG"])
+
+
+def test_conflicting_legacy_folders_require_one_shared_choice(export_ui):
+    ui = export_ui
+    old = {"one.rvt": ui.config, "two.rvt": dict(ui.config, folder=str(ui.batch))}
+    assert settings._STORE.write(old)
+    assert settings.load(ui.db) is None
+    assert settings._STORE.read() == old
 
 
 @pytest.mark.parametrize("view", [None, SimpleNamespace(IsTemplate=True),
@@ -239,7 +279,7 @@ def test_current_uses_named_setups_in_new_folder_for_same_second(export_ui, shee
         SimpleNamespace(Name="Печать", GetOptions=lambda: pdf)]
     ui.config.update(formats=["DWG", "PDF"], setups={"DWG": "Слои", "PDF": "Печать"},
                      open_folder=False)
-    assert settings._STORE.update({ui.doc.Title: ui.config})
+    assert settings._STORE.write(ui.config)
     old = ui.batch / "PDF" / (stem + ".pdf")
     old.parent.mkdir(parents=True)
     old.write_bytes(b"old")
@@ -280,7 +320,7 @@ def test_missing_setup_does_not_silently_change_export(export_ui):
     ui.db.BaseExportOptions = Mock()
     ui.db.BaseExportOptions.GetPredefinedSetupNames.return_value = []
     ui.config["setups"]["DWG"] = "Удалена"
-    assert settings._STORE.update({ui.doc.Title: ui.config})
+    assert settings._STORE.write(ui.config)
     run(ui.doc)
     assert "Удалена" in ui.forms.alert.call_args.args[0]
     ui.db.DWGExportOptions.assert_not_called()
