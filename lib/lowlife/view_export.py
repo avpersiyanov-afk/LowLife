@@ -81,8 +81,7 @@ def _export_view(doc, view, folder, stem, format_name, options):
 
     ids = List[DB.ElementId]()
     ids.Add(view.Id)
-    # Revit can create DWG references beside the main drawing. Stage the whole
-    # export so an existing destination can be detected before publishing any file.
+    # Validate the complete output before publishing any file.
     work = tempfile.mkdtemp(prefix=u".ll-", dir=folder)
     published = []
     try:
@@ -90,11 +89,29 @@ def _export_view(doc, view, folder, stem, format_name, options):
             options.FileName = stem
             success = doc.Export(work, ids, options)
         else:
+            # Only change the in-memory export options, never the saved setup.
+            options.MergedViews = True
             success = doc.Export(work, stem, ids, options)
         entries = os.listdir(work)
         extension = u"." + format_name.lower()
-        if not success or not any(name.lower().endswith(extension) and
-                                  os.path.isfile(os.path.join(work, name)) for name in entries):
+        if format_name == "DWG" and success:
+            expected = (stem + extension).lower()
+            # Revit may emit a plot configuration. It is not a drawing dependency.
+            entries = [name for name in entries if not (
+                name.lower() == (stem + u".pcp").lower() and
+                os.path.isfile(os.path.join(work, name)))]
+            extra = [name for name in entries if name.lower() != expected]
+            if extra:
+                raise IOError(tr(
+                    u"Не удалось получить единый DWG. Revit создал дополнительные файлы: {}",
+                    u"Cannot export a standalone DWG. Revit produced extra files: {}"
+                ).format(u", ".join(sorted(extra))))
+            success = (len(entries) == 1 and os.path.isfile(os.path.join(work, entries[0]))
+                       and os.path.getsize(os.path.join(work, entries[0])) > 0)
+        elif success:
+            success = any(name.lower().endswith(extension) and
+                          os.path.isfile(os.path.join(work, name)) for name in entries)
+        if not success:
             raise IOError(tr(u"Revit не создал файл.", u"Revit did not create an output file."))
         for name in entries:
             if os.path.lexists(os.path.join(folder, name)):

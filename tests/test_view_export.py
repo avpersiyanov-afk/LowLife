@@ -452,10 +452,105 @@ def test_exports_pdf_using_view_name_and_selected_options(tmp_path, revit_api):
     assert [path.name for path in tmp_path.iterdir()] == ["План.pdf"]
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_dwg_batch_embeds_links_without_changing_saved_setup(export_ui, named):
+    ui = export_ui
+    ui.switch.show.return_value = "Листы"
+    ui.collector.return_value.OfClass.return_value = [
+        ui.db.ViewSheet(Id=i, SheetNumber=str(i), Name="План") for i in [1, 2]]
+    ui.picker.show.side_effect = lambda rows, **kw: [r.item for r in rows["К1"]]
+    root = ui.batch / "DWG"
+    root.mkdir(parents=True)
+    old = root / "linked.dwg"
+    old.write_bytes(b"existing")
+    if named:
+        ui.db.BaseExportOptions = Mock()
+        ui.db.BaseExportOptions.GetPredefinedSetupNames.return_value = ["Слои"]
+        ui.config["setups"]["DWG"] = "Слои"
+        assert settings._STORE.write(ui.config)
+        opts = ui.db.DWGExportOptions.GetPredefinedOptions.return_value
+    else:
+        opts = ui.db.DWGExportOptions.return_value
+    opts.MergedViews = False
+    opts.LayerMapping = "custom"
+
+    def export(folder, stem, ids, options):
+        assert options is opts and options.MergedViews is True
+        assert options.LayerMapping == "custom"
+        assert ids == [int(stem.split("_")[0])]
+        (Path(folder) / (stem + ".DWG")).write_bytes(b"merged")
+        (Path(folder) / (stem + ".pcp")).write_bytes(b"plot settings")
+        return True
+
+    ui.doc.Export = export
+    run(ui.doc)
+    ui.forms.alert.assert_not_called()
+    ui.output.print_table.assert_not_called()
+    ui.open_path.assert_called_once_with(str(ui.batch))
+    assert old.read_bytes() == b"existing"
+    assert {p.name for p in root.iterdir()} == {"linked.dwg", "1_План.DWG", "2_План.DWG"}
+    assert settings.load(ui.db) == ui.config
+    opts.Dispose.assert_called_once()
+
+
+def test_failed_host_does_not_block_next_view_or_publish_its_reference(export_ui):
+    ui = export_ui
+    ui.switch.show.return_value = "Виды"
+    ui.collector.return_value.OfClass.return_value = [
+        ui.db.View(Id=i, Name="Вид {}".format(i)) for i in [1, 2]]
+    ui.picker.show.side_effect = lambda rows, **kw: rows
+
+    def export(folder, stem, ids, options):
+        if ids == [1]:
+            (Path(folder) / "link.dwg").write_bytes(b"ref")
+        else:
+            (Path(folder) / (stem + ".dwg")).write_bytes(b"main")
+        return True
+
+    ui.doc.Export = export
+    run(ui.doc)
+    root = ui.batch / "DWG"
+    assert [p.name for p in root.iterdir()] == ["Вид 2.dwg"]
+    assert (root / "Вид 2.dwg").read_bytes() == b"main"
+    failures = ui.output.print_table.call_args.kwargs["table_data"]
+    assert [row[:2] for row in failures] == [["Вид 1", "DWG"]]
+    ui.open_path.assert_called_once_with(str(ui.batch))
+
+
+@pytest.mark.parametrize("problem", [
+    "reference_only", "empty", "exception", "extra_dwg", "image", "folder", "rename"])
+def test_failed_or_dependent_dwg_is_not_published(tmp_path, revit_api, monkeypatch, problem):
+    def export(folder, stem, ids, options):
+        work = Path(folder)
+        if problem != "reference_only":
+            data = b"" if problem == "empty" else b"main"
+            (work / (stem + ".dwg")).write_bytes(data)
+        if problem in ("reference_only", "extra_dwg"):
+            (work / "linked.dwg").write_bytes(b"ref")
+        if problem == "image":
+            (work / "logo.png").write_bytes(b"image")
+        if problem == "folder":
+            (work / "images").mkdir()
+        if problem == "exception":
+            raise IOError("export")
+        return True
+
+    if problem == "rename":
+        rename = Mock(side_effect=OSError("locked"))
+        monkeypatch.setattr("lowlife.view_export.os.rename", rename)
+    with pytest.raises(OSError):
+        _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=7),
+                     str(tmp_path), "Разрез", "DWG", SimpleNamespace())
+    assert list(tmp_path.iterdir()) == []
+    if problem == "rename":
+        rename.assert_called_once()
+        assert Path(rename.call_args.args[1]) == tmp_path / "Разрез.dwg"
+
+
 def test_dwg_reference_collision_prevents_publication(tmp_path, revit_api):
     existing = tmp_path / "linked.dwg"
     existing.write_bytes(b"existing")
-    options = object()
+    options = SimpleNamespace(MergedViews=False)
 
     def export(folder, stem, ids, received_options):
         assert ids == [7]
@@ -472,6 +567,22 @@ def test_dwg_reference_collision_prevents_publication(tmp_path, revit_api):
     assert existing.read_bytes() == b"existing"
 
 
+@pytest.mark.parametrize("fmt", ["DWG", "PDF"])
+def test_single_file_collision_keeps_existing_main(tmp_path, revit_api, fmt):
+    existing = tmp_path / ("План." + fmt.lower())
+    existing.write_bytes(b"existing")
+
+    def export(folder, *args):
+        (Path(folder) / existing.name).write_bytes(b"new")
+        return True
+
+    with pytest.raises(OSError):
+        _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=7),
+                     str(tmp_path), "План", fmt, SimpleNamespace())
+    assert list(tmp_path.iterdir()) == [existing]
+    assert existing.read_bytes() == b"existing"
+
+
 def test_revit_failure_does_not_publish_partial_file(tmp_path, revit_api):
     def export(folder, stem, ids, received_options):
         (Path(folder) / (stem + ".dwg")).write_bytes(b"partial")
@@ -479,7 +590,7 @@ def test_revit_failure_does_not_publish_partial_file(tmp_path, revit_api):
 
     with pytest.raises(OSError):
         _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=7),
-                     str(tmp_path), "План", "DWG", object())
+                     str(tmp_path), "План", "DWG", SimpleNamespace())
     assert list(tmp_path.iterdir()) == []
 
 
