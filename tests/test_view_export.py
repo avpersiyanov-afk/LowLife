@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 import sys
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from lowlife import view_export_settings as settings
 from lowlife.view_export import _export_view, _file_stem, run
 
 
@@ -24,7 +26,7 @@ def revit_api(monkeypatch):
 
 
 @pytest.fixture
-def export_ui(monkeypatch, revit_api):
+def export_ui(monkeypatch, revit_api, tmp_path):
     class View(SimpleNamespace):
         IsTemplate = False
         CanBePrinted = True
@@ -38,6 +40,13 @@ def export_ui(monkeypatch, revit_api):
     api = sys.modules["pyrevit"]
     api.script = Mock()
     api.DB.View, api.DB.ViewSheet = View, Sheet
+    api.DB.DWGExportOptions = Mock()
+    doc = SimpleNamespace(Title="Модель", PathName="", ActiveView=items[0])
+    monkeypatch.setattr(settings._STORE, "path", lambda: str(tmp_path / "settings.json"))
+    folder = tmp_path / "Выгрузка"
+    monkeypatch.setattr("lowlife.view_export.date", Mock(today=lambda: date(2026, 1, 5)))
+    config = dict(folder=str(folder), formats=["DWG"], setups={}, open_folder=True)
+    assert settings._STORE.update({doc.Title: config})
     collector = api.DB.FilteredElementCollector = Mock()
     collector.return_value.OfClass.return_value = items
     switch, picker, forms, open_path = Mock(), Mock(), Mock(), Mock()
@@ -50,7 +59,8 @@ def export_ui(monkeypatch, revit_api):
     monkeypatch.setitem(sys.modules, "lowlife.select_list", SimpleNamespace(
         CommandSwitchWindow=switch, SelectFromList=picker))
     return SimpleNamespace(switch=switch, picker=picker, forms=forms, open_path=open_path,
-                           collector=collector)
+                           collector=collector, db=api.DB, doc=doc, config=config,
+                           day=folder / "260105", output=api.script.get_output.return_value)
 
 
 @pytest.mark.parametrize("mode, expected", [
@@ -64,7 +74,7 @@ def test_export_mode_precedes_and_filters_picker(export_ui, mode, expected):
 
     run(object())
 
-    assert export_ui.switch.show.call_args.args[0] == ["Виды", "Листы"]
+    assert export_ui.switch.show.call_args.args[0] == ["Виды", "Листы", "Экспорт текущего"]
     export_ui.open_path.assert_not_called()
     if mode is None:
         export_ui.collector.assert_not_called()
@@ -83,18 +93,137 @@ def test_export_mode_precedes_and_filters_picker(export_ui, mode, expected):
 def test_open_folder_once_after_successful_exports(monkeypatch, export_ui, outcomes, should_open):
     export_ui.switch.show.return_value = "Листы"
     export_ui.picker.show.side_effect = lambda items, **kwargs: items
-    export_ui.forms.pick_folder.return_value = "Выгрузка"
-    monkeypatch.setattr("lowlife.view_export._choose_setup", Mock(return_value=Mock()))
     export = Mock(side_effect=outcomes)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
 
-    run(object())
+    run(export_ui.doc)
 
     assert export.call_count == 2
+    export_ui.picker.show.assert_called_once()
+    export_ui.forms.pick_folder.assert_not_called()
+    export_ui.forms.alert.assert_not_called()
+    assert export_ui.output.print_table.called == any(outcomes)
+    assert all(call.args[2] == str(export_ui.day / "DWG") for call in export.call_args_list)
     if should_open:
-        export_ui.open_path.assert_called_once_with("Выгрузка")
+        export_ui.open_path.assert_called_once_with(str(export_ui.day))
     else:
         export_ui.open_path.assert_not_called()
+
+
+def test_shift_only_opens_settings(monkeypatch, export_ui):
+    edit = Mock()
+    monkeypatch.setattr(settings, "configure", edit)
+    run(export_ui.doc, config_mode=True)
+    edit.assert_called_once()
+    export_ui.switch.show.assert_not_called()
+    export_ui.picker.show.assert_not_called()
+    assert not export_ui.day.exists()
+
+
+def test_cancel_first_run_in_another_model(monkeypatch, export_ui):
+    ui = export_ui
+    ui.doc.PathName = "another.rvt"
+    ui.switch.show.return_value = "Экспорт текущего"
+    edit = Mock(return_value=None)
+    monkeypatch.setattr(settings, "configure", edit)
+    run(ui.doc)
+    assert edit.call_args.kwargs["first_run"]
+    ui.picker.show.assert_not_called()
+    assert not ui.day.exists()
+
+
+def test_first_run_saves_once_and_reuses_folder(monkeypatch, export_ui):
+    ui = export_ui
+    ui.doc.PathName = "second.rvt"
+    ui.switch.show.return_value = "Экспорт текущего"
+    win = Mock()
+    win.ShowDialog.side_effect = lambda: settings._STORE.update({ui.doc.PathName: ui.config})
+    editor = Mock(return_value=win)
+    monkeypatch.setattr(settings, "_settings_window", editor)
+    export = Mock()
+    monkeypatch.setattr("lowlife.view_export._export_view", export)
+    run(ui.doc)
+    run(ui.doc)
+    editor.assert_called_once()
+    assert editor.call_args.args[-2:] == (True, {})
+    assert export.call_count == 2
+    assert (ui.day / "DWG").is_dir()
+    assert not (ui.day / "PDF").exists()
+    ui.forms.alert.assert_not_called()
+    assert set(settings._STORE.read()) == {ui.doc.Title, ui.doc.PathName}
+
+
+@pytest.mark.parametrize("view", [None, SimpleNamespace(IsTemplate=True),
+                                  SimpleNamespace(IsTemplate=False, CanBePrinted=False)])
+def test_no_export_for_unprintable_current(export_ui, view):
+    ui = export_ui
+    ui.doc.ActiveView = view
+    ui.switch.show.return_value = "Экспорт текущего"
+    run(ui.doc)
+    ui.forms.alert.assert_called_once()
+    ui.picker.show.assert_not_called()
+    assert not ui.day.exists()
+
+
+@pytest.mark.parametrize("sheet,stem", [(True, "01 - План"), (False, "План")])
+def test_current_uses_named_setups_and_matching_free_names(export_ui, sheet, stem):
+    ui = export_ui
+    ui.switch.show.return_value = "Экспорт текущего"
+    cls = ui.db.ViewSheet if sheet else ui.db.View
+    ui.doc.ActiveView = cls(Id=20, SheetNumber="01", Name="План")
+    ui.db.BaseExportOptions = Mock()
+    ui.db.BaseExportOptions.GetPredefinedSetupNames.return_value = ["Слои"]
+    dwg = ui.db.DWGExportOptions.GetPredefinedOptions.return_value
+    ui.db.PDFExportOptions = Mock()
+    ui.db.ExportPDFSettings = object
+    pdf = Mock()
+    ui.collector.return_value.OfClass.return_value = [
+        SimpleNamespace(Name="Печать", GetOptions=lambda: pdf)]
+    ui.config.update(formats=["DWG", "PDF"], setups={"DWG": "Слои", "PDF": "Печать"},
+                     open_folder=False)
+    assert settings._STORE.update({ui.doc.Title: ui.config})
+    old = ui.day / "PDF" / (stem + ".pdf")
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+
+    def export(folder, *args):
+        if len(args) == 3:
+            name, ids, opts = args
+            assert opts is dwg
+            filename = name + ".dwg"
+        else:
+            ids, opts = args
+            assert opts is pdf and opts.Combine is True
+            filename = opts.FileName + ".pdf"
+        assert ids == [20]
+        (Path(folder) / filename).write_bytes(b"new")
+        return True
+
+    ui.doc.Export = export
+    run(ui.doc)
+    assert old.read_bytes() == b"old"
+    for fmt in ["DWG", "PDF"]:
+        assert (ui.day / fmt / (stem + " (2)." + fmt.lower())).read_bytes() == b"new"
+    ui.db.DWGExportOptions.GetPredefinedOptions.assert_called_once_with(ui.doc, "Слои")
+    pdf.SetExportInBackground.assert_called_once_with(False)
+    pdf.Dispose.assert_called_once()
+    dwg.Dispose.assert_called_once()
+    ui.picker.show.assert_not_called()
+    ui.forms.alert.assert_not_called()
+    ui.open_path.assert_not_called()
+
+
+def test_missing_setup_does_not_silently_change_export(export_ui):
+    ui = export_ui
+    ui.switch.show.return_value = "Экспорт текущего"
+    ui.db.BaseExportOptions = Mock()
+    ui.db.BaseExportOptions.GetPredefinedSetupNames.return_value = []
+    ui.config["setups"]["DWG"] = "Удалена"
+    assert settings._STORE.update({ui.doc.Title: ui.config})
+    run(ui.doc)
+    assert "Удалена" in ui.forms.alert.call_args.args[0]
+    ui.db.DWGExportOptions.assert_not_called()
+    assert not ui.day.exists()
 
 
 def test_exports_pdf_using_view_name_and_selected_options(tmp_path, revit_api):

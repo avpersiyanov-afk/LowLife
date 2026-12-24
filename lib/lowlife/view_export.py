@@ -8,7 +8,9 @@ except NameError:
 import os
 import shutil
 import tempfile
+from datetime import date
 
+from lowlife import view_export_settings as settings
 from lowlife.file_names import open_path
 from lowlife.i18n import tr
 from lowlife.link_datums_core import natural_key
@@ -20,39 +22,20 @@ class _Option(object):
         self.value = value
 
 
-def _view_options(doc, db, sheets):
-    views = []
-    for view in db.FilteredElementCollector(doc).OfClass(db.View):
-        if isinstance(view, db.ViewSheet) != sheets:
-            continue
-        if view.IsTemplate or not view.CanBePrinted:
-            continue
-        name = view.Name
-        if sheets:
-            name = u"{} - {}".format(view.SheetNumber, name)
-        views.append(_Option(name, view))
-    return sorted(views, key=lambda option: natural_key(option.name))
-
-
-def _choose_setup(doc, db, format_name, picker):
-    default = _Option(tr(u"Стандартные настройки Revit", u"Revit defaults"), None)
-    if format_name == "DWG":
-        setups = [_Option(name, name) for name in db.BaseExportOptions.GetPredefinedSetupNames(doc)]
-        default_factory = db.DWGExportOptions
-        load = lambda name: db.DWGExportOptions.GetPredefinedOptions(doc, name)
-    else:
-        setups = [_Option(setting.Name, setting) for setting in
-                  db.FilteredElementCollector(doc).OfClass(db.ExportPDFSettings)]
-        default_factory = db.PDFExportOptions
-        load = lambda setting: setting.GetOptions()
-    chosen = picker.show(
-        [default] + sorted(setups, key=lambda option: natural_key(option.name)),
-        title=tr(u"Настройка экспорта {}", u"{} export setup").format(format_name),
-        name_attr="name",
-    )
-    if chosen is None:
+def _view_option(view, db):
+    if view is None or view.IsTemplate or not view.CanBePrinted:
         return None
-    return default_factory() if chosen.value is None else load(chosen.value)
+    name = view.Name
+    if isinstance(view, db.ViewSheet):
+        name = u"{} - {}".format(view.SheetNumber, name)
+    return _Option(name, view)
+
+
+def _view_options(doc, db, sheets):
+    views = (_view_option(view, db)
+             for view in db.FilteredElementCollector(doc).OfClass(db.View)
+             if isinstance(view, db.ViewSheet) == sheets)
+    return sorted(filter(None, views), key=lambda option: natural_key(option.name))
 
 
 def _file_stem(name, invalid_chars):
@@ -103,7 +86,7 @@ def _export_view(doc, view, folder, stem, format_name, options):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def run(doc):
+def run(doc, config_mode=False):
     from System.IO import Path
     from lowlife.dialogs import Forms
     from pyrevit import DB, script
@@ -114,60 +97,70 @@ def run(doc):
     if doc is None:
         forms.alert(tr(u"Откройте модель Revit.", u"Open a Revit model."), title=title)
         return
+    if config_mode:
+        settings.configure(doc, DB, forms, title)
+        return
     sheet_mode = tr(u"Листы")
-    modes = [tr(u"Виды"), sheet_mode]
+    current = tr(u"Экспорт текущего", u"Export current")
+    modes = [tr(u"Виды"), sheet_mode, current]
     mode = CommandSwitchWindow.show(
         modes, message=tr(u"Что экспортировать?", u"What would you like to export?"))
     if mode not in modes:
         return
-    sheets = mode == sheet_mode
-    views = _view_options(doc, DB, sheets)
-    if not views:
-        message = (tr(u"Нет доступных для экспорта листов.", u"No exportable sheets.")
-                   if sheets else tr(u"Нет доступных для экспорта видов.", u"No exportable views."))
-        forms.alert(message, title=title)
-        return
-    picker_title = (tr(u"Листы для экспорта", u"Sheets to export")
-                    if sheets else tr(u"Виды для экспорта", u"Views to export"))
-    selected = SelectFromList.show(
-        views, title=picker_title,
-        button_name=tr(u"Выбрать", u"Select"), name_attr="name",
-        multiselect=True, checked_only=True,
-    )
-    if not selected:
-        return
+    if mode == current:
+        active = _view_option(doc.ActiveView, DB)
+        if not active:
+            forms.alert(tr(u"Текущий вид или лист недоступен для экспорта.",
+                           u"The active view or sheet cannot be exported."), title=title)
+            return
+        selected = [active]
+    else:
+        sheets = mode == sheet_mode
+        views = _view_options(doc, DB, sheets)
+        if not views:
+            message = (tr(u"Нет доступных для экспорта листов.", u"No exportable sheets.")
+                       if sheets else tr(u"Нет доступных для экспорта видов.", u"No exportable views."))
+            forms.alert(message, title=title)
+            return
+        picker_title = (tr(u"Листы для экспорта", u"Sheets to export")
+                        if sheets else tr(u"Виды для экспорта", u"Views to export"))
+        selected = SelectFromList.show(
+            views, title=picker_title,
+            button_name=tr(u"Экспортировать", u"Export"), name_attr="name",
+            multiselect=True, checked_only=True,
+        )
+        if not selected:
+            return
 
-    formats = ["DWG"]
-    if hasattr(DB, "PDFExportOptions"):
-        formats.append("PDF")
-    selected_formats = SelectFromList.show(
-        formats, title=tr(u"Форматы экспорта", u"Export formats"),
-        button_name=tr(u"Выбрать", u"Select"), multiselect=True, checked_only=True,
-    )
-    if not selected_formats:
+    config = settings.load(doc, DB)
+    if not config:
+        config = settings.configure(doc, DB, forms, title, first_run=True)
+    if not config:
         return
 
     options = []
     try:
-        for format_name in selected_formats:
-            export_options = _choose_setup(doc, DB, format_name, SelectFromList)
-            if export_options is None:
-                return
-            options.append((format_name, export_options))
+        folder = os.path.join(config["folder"], date.today().strftime("%y%m%d"))
+        for format_name in config["formats"]:
+            name = config["setups"].get(format_name)
+            export_options = settings.export_options(doc, DB, format_name, name)
+            target = os.path.join(folder, format_name)
+            options.append((format_name, export_options, target))
             if format_name == "PDF":
                 # One view per call gives one PDF per view with an explicit name.
                 export_options.Combine = True
                 set_background = getattr(export_options, "SetExportInBackground", None)
                 if set_background:
                     set_background(False)
-        folder = forms.pick_folder(title=tr(u"Папка экспорта", u"Export folder"))
-        if not folder:
-            return
-
         invalid_chars = set(unicode(char) for char in Path.GetInvalidFileNameChars())
         failures = []
         completed = 0
         used = set()
+        for format_name, _, target in options:
+            if not os.path.isdir(target):
+                os.makedirs(target)
+            used.update(os.path.splitext(name)[0].lower() for name in os.listdir(target)
+                        if name.lower().endswith("." + format_name.lower()))
         for option in selected:
             stem = _file_stem(option.name, invalid_chars)
             base = stem
@@ -176,9 +169,9 @@ def run(doc):
                 stem = u"{} ({})".format(base, suffix)
                 suffix += 1
             used.add(stem.lower())
-            for format_name, export_options in options:
+            for format_name, export_options, target in options:
                 try:
-                    _export_view(doc, option.value, folder, stem, format_name, export_options)
+                    _export_view(doc, option.value, target, stem, format_name, export_options)
                     completed += 1
                 except Exception as exc:
                     failures.append([option.name, format_name, unicode(exc)])
@@ -189,14 +182,15 @@ def run(doc):
                 columns=[tr(u"Вид или лист", u"View or sheet"), tr(u"Формат", u"Format"),
                          tr(u"Причина", u"Reason")],
             )
-        forms.alert(tr(u"Успешно: {}. Ошибок: {}.\n\n{}",
-                       u"Succeeded: {}. Failed: {}.\n\n{}").format(
-                           completed, len(failures), folder), title=title)
+    except Exception as exc:
+        forms.alert(tr(u"Не удалось выполнить экспорт. Проверьте настройки через Shift+клик.\n{}",
+                       u"Export failed. Shift+click to check the settings.\n{}").format(exc), title=title)
+        return
     finally:
-        for _, export_options in options:
+        for _, export_options, _ in options:
             export_options.Dispose()
 
-    if completed:
+    if completed and config["open_folder"]:
         try:
             open_path(folder)
         except Exception as exc:
