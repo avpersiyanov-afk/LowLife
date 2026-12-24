@@ -9,7 +9,7 @@ try:
 except NameError:
     unicode = str
 
-from lowlife import link_hide_core
+from lowlife import link_hide_core, link_views
 from lowlife.i18n import tr
 
 
@@ -19,8 +19,8 @@ from lowlife.element_ids import id_value
 def safe_name(element):
     if element is None:
         return u""
-    from pyrevit import DB
-    return unicode(DB.Element.Name.GetValue(element) or u"")
+    name = link_views.safe_name(element, fallback_to_id=False)
+    return unicode(name) if name is not None else None
 
 
 def availability(doc, view):
@@ -79,7 +79,8 @@ def read_value(element, settings):
     if field == "type":
         return safe_name(type_element) if type_element is not None else None
     if field == "family":
-        return unicode(type_element.FamilyName) if type_element is not None else None
+        family = getattr(type_element, "FamilyName", None)
+        return unicode(family) if family is not None else None
     name = settings["filter_param_name"].strip()
     scope = settings["scope"]
     param = parameter(element, name) if scope != "type" else None
@@ -115,6 +116,12 @@ def collect_links(doc, view):
         collector.Dispose()
 
 
+def _model_element(element, db):
+    return (element.Category is not None and
+            element.Category.CategoryType == db.CategoryType.Model and
+            not isinstance(element, db.RevitLinkInstance))
+
+
 def collect_candidates(doc, view, links):
     """The 2024+ collector returns elements of this link in this host view.
 
@@ -127,9 +134,7 @@ def collect_candidates(doc, view, links):
         collector = DB.FilteredElementCollector(doc, view.Id, row.link.Id).WhereElementIsNotElementType()
         try:
             for element in collector:
-                if (element.Category is not None and
-                        element.Category.CategoryType == DB.CategoryType.Model and
-                        not isinstance(element, DB.RevitLinkInstance)):
+                if _model_element(element, DB):
                     result.append((row.link, element))
         finally:
             collector.Dispose()
@@ -221,7 +226,32 @@ def run(uiapp, settings_only=False):
         title=tr(u"Выберите экземпляры связей", u"Select link instances"))
     if not links:
         return
-    candidates = collect_candidates(doc, view, links)
+    try:
+        candidates = collect_candidates(doc, view, links)
+    except Exception as exc:
+        # Never substitute a document-wide search when view visibility is unknown.
+        if not forms.alert(tr(
+                u"Revit не смог получить видимые элементы связей. Выбрать элементы на виде вручную? "
+                u"Будут проверены только указанные элементы выбранных связей.",
+                u"Revit could not list visible linked elements. Pick elements in the view manually? "
+                u"Only picked elements from the selected links will be checked."),
+                title=title, expanded=unicode(exc), yes=True, no=True, ok=False):
+            return
+        from Autodesk.Revit.UI.Selection import ObjectType
+        from Autodesk.Revit.Exceptions import OperationCanceledException
+        from lowlife.linked_elements import selected_items
+        from pyrevit import DB
+        try:
+            refs = uidoc.Selection.PickObjects(ObjectType.LinkedElement, tr(
+                u"Укажите элементы выбранных связей и нажмите «Готово».",
+                u"Pick elements in the selected links and click Finish."))
+        except OperationCanceledException:
+            return
+        if not refs:
+            return
+        allowed = set(id_value(row.link.Id) for row in links)
+        candidates = [(item.link, item.element) for item in selected_items(uidoc, linked_references=refs)
+                      if item.is_linked and id_value(item.link.Id) in allowed and _model_element(item.element, DB)]
     categories = sorted(set(category_key(el) for _link, el in candidates), key=lambda key: key[1].lower())
     if not categories:
         forms.alert(tr(u"На текущем виде не найдено элементов выбранных связей.", u"No elements of the selected links were found in the current view."), title=title)

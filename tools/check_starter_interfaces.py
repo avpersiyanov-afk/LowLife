@@ -66,7 +66,7 @@ def drawing(t):
     t.run('DwgToDrafting',[doc.GetElement(ref.Value)],verify=lambda s:s['result'].lines>0)
 
 
-def offline(t):
+def offline(t, answer=None, verify_mail=None, verify_text=None):
     from lowlife import email_ai, email_tasks_settings, email_tasks_excel, spellcheck_ui
     from lowlife import email_tasks_run
     requests = []
@@ -74,6 +74,8 @@ def offline(t):
         name = description = 'LL offline'
         def run(self,request,**kwargs):
             requests.append(request)
+            if answer:
+                return answer(t.key, request)
             return '{"fixes":[],"tasks":[]}'
     t.patch(email_ai,'prepare',lambda *a,**k:Offline())
     settings = email_tasks_settings.load()
@@ -81,10 +83,10 @@ def offline(t):
     t.patch(email_tasks_settings,'load',lambda:settings)
     t.patch(email_tasks_excel,'default_output_path',lambda:os.path.join(t.folder,'tasks.xlsx'))
     t.patch(email_tasks_run,'save_raw_answer',lambda *a:None)
-    t.run('EmailTasks',verify=lambda s:requests and s['result'].emails and not s['result'].batch_errors)
+    t.run('EmailTasks',verify=verify_mail or (lambda s:requests and s['result'].emails and not s['result'].batch_errors))
     requests[:] = []
     t.options['SpellCheck'] = lambda values:values[:1]
-    t.run('SpellCheck',verify=lambda s:requests and s['items'] and not s['batch_errors'])
+    t.run('SpellCheck',verify=verify_text or (lambda s:requests and s['items'] and not s['batch_errors']))
 
 
 def files(t):

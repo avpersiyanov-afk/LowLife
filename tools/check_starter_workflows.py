@@ -101,7 +101,7 @@ def floor(doc,level,offset):
     return slab
 
 
-def architecture(app, path, with_tray=False):
+def architecture(app, path, with_tray=False, shared=False):
     folder = os.path.dirname(os.path.dirname(os.path.normpath(app.FamilyTemplatePath)))
     template = os.path.join(folder, 'Templates','English','DefaultMetric.rte')
     doc = app.NewProjectDocument(template)
@@ -130,7 +130,17 @@ def architecture(app, path, with_tray=False):
                 floor(doc,level,0.)
                 symbol = DB.FilteredElementCollector(doc).OfClass(DB.Electrical.CableTrayType).FirstElement()
                 DB.Electrical.CableTray.Create(doc,symbol.Id,XYZ(2,7,z+3),XYZ(12,7,z+3),level.Id)
-        doc.SaveAs(path)
+        if shared:
+            doc.EnableWorksharing('LL levels', 'LL main')
+            with session.Transaction('Extra workset'):
+                DB.Workset.Create(doc, 'LL spare')
+            options = DB.SaveAsOptions()
+            worksharing = DB.WorksharingSaveAsOptions()
+            worksharing.SaveAsCentral = True
+            options.SetWorksharingOptions(worksharing)
+            doc.SaveAs(path, options)
+        else:
+            doc.SaveAs(path)
     finally:
         doc.Close(False)
 
