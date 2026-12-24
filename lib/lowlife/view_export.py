@@ -9,6 +9,7 @@ import os
 import shutil
 import tempfile
 
+from lowlife.file_names import open_path
 from lowlife.i18n import tr
 from lowlife.link_datums_core import natural_key
 
@@ -19,13 +20,15 @@ class _Option(object):
         self.value = value
 
 
-def _view_options(doc, db):
+def _view_options(doc, db, sheets):
     views = []
     for view in db.FilteredElementCollector(doc).OfClass(db.View):
+        if isinstance(view, db.ViewSheet) != sheets:
+            continue
         if view.IsTemplate or not view.CanBePrinted:
             continue
         name = view.Name
-        if isinstance(view, db.ViewSheet):
+        if sheets:
             name = u"{} - {}".format(view.SheetNumber, name)
         views.append(_Option(name, view))
     return sorted(views, key=lambda option: natural_key(option.name))
@@ -105,18 +108,29 @@ def run(doc):
     from lowlife.dialogs import Forms
     from pyrevit import DB, script
     forms = Forms()
-    from lowlife.select_list import SelectFromList
+    from lowlife.select_list import CommandSwitchWindow, SelectFromList
 
-    title = tr(u"Экспорт видов", u"Export views")
+    title = tr(u"Экспорт видов и листов", u"Export views and sheets")
     if doc is None:
         forms.alert(tr(u"Откройте модель Revit.", u"Open a Revit model."), title=title)
         return
-    views = _view_options(doc, DB)
-    if not views:
-        forms.alert(tr(u"Нет доступных видов и листов.", u"No exportable views or sheets."), title=title)
+    sheet_mode = tr(u"Листы")
+    modes = [tr(u"Виды"), sheet_mode]
+    mode = CommandSwitchWindow.show(
+        modes, message=tr(u"Что экспортировать?", u"What would you like to export?"))
+    if mode not in modes:
         return
+    sheets = mode == sheet_mode
+    views = _view_options(doc, DB, sheets)
+    if not views:
+        message = (tr(u"Нет доступных для экспорта листов.", u"No exportable sheets.")
+                   if sheets else tr(u"Нет доступных для экспорта видов.", u"No exportable views."))
+        forms.alert(message, title=title)
+        return
+    picker_title = (tr(u"Листы для экспорта", u"Sheets to export")
+                    if sheets else tr(u"Виды для экспорта", u"Views to export"))
     selected = SelectFromList.show(
-        views, title=tr(u"Виды и листы для экспорта", u"Views and sheets to export"),
+        views, title=picker_title,
         button_name=tr(u"Выбрать", u"Select"), name_attr="name",
         multiselect=True, checked_only=True,
     )
@@ -181,3 +195,10 @@ def run(doc):
     finally:
         for _, export_options in options:
             export_options.Dispose()
+
+    if completed:
+        try:
+            open_path(folder)
+        except Exception as exc:
+            forms.alert(tr(u"Не удалось открыть папку экспорта «{}».\n{}",
+                           u"Could not open export folder “{}”.\n{}").format(folder, exc), title=title)

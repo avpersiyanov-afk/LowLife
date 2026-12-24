@@ -13,6 +13,7 @@ Revit): колонки и статусы — email_tasks_core, скрытый л
 """
 
 import datetime
+from lowlife.file_names import open_path
 from lowlife.i18n import tr
 import os
 
@@ -170,12 +171,3 @@ def save_tasks(rows, path, open_file=True):
         except Exception as ex:
             warnings.append(tr(u"Файл сохранён, но не открылся: {}").format(ex))
     return warnings
-
-
-def open_path(path):
-    """Открыть файл или папку программой по умолчанию."""
-    if os.name == "nt":
-        os.startfile(path)  # noqa — есть только на Windows
-    else:
-        import subprocess
-        subprocess.Popen([u"xdg-open", path])
