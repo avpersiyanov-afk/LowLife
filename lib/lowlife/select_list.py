@@ -74,6 +74,7 @@ class SelectFromList(forms.SelectFromList):
 
 class CommandSwitchWindow(forms.CommandSwitchWindow):
     def __init__(self, *args, **kwargs):
+        show_filter = kwargs.pop("show_filter", True)
         super(CommandSwitchWindow, self).__init__(*args, **kwargs)
         from lowlife import ui_theme
         # Keep the existing options, keyboard handlers and switch state.
@@ -84,6 +85,10 @@ class CommandSwitchWindow(forms.CommandSwitchWindow):
             self.Content.Margin = Thickness(0)
             self.Content.Effect = None
         self.message_label.ClearValue(Label.ForegroundProperty)
+        if not show_filter:
+            self.hide_element(self.search_tb)
+            if self.button_list.Children.Count:
+                self.button_list.Children[0].Focus()
         for option in self.button_list.Children:
             option.Margin = Thickness(3)
         ui_theme.apply(self, heading=tr(u"Выбор действия", u"Choose an action"))

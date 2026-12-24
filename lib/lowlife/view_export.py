@@ -121,7 +121,8 @@ def run(doc, config_mode=False):
     current = tr(u"Экспорт текущего", u"Export current")
     modes = [tr(u"Виды"), sheet_mode, current]
     mode = CommandSwitchWindow.show(
-        modes, message=tr(u"Что экспортировать?", u"What would you like to export?"))
+        modes, show_filter=False,
+        message=tr(u"Что экспортировать?", u"What would you like to export?"))
     if mode not in modes:
         return
     config = settings.load(doc, DB)
