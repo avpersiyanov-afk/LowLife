@@ -5,6 +5,7 @@ try:
 except NameError:
     unicode = str
 
+from System.Collections.Generic import List
 from Autodesk.Revit.DB import (BuiltInCategory, Color, DetailCurve, ElementId, ElementTypeGroup, XYZ, FillPatternElement, FilteredElementCollector,
     IndependentTag, OverrideGraphicSettings, SubTransaction, TextNote, TransactionStatus,
     ViewFamily, ViewFamilyType, ViewPlan)
@@ -18,6 +19,8 @@ from lowlife.i18n import source_text, tr
 
 class PositionLabels(TextAnnotation):
     """Use a selected Revit tag or automatically match the position."""
+    strict_layout = True
+
     def __init__(self, doc, rows, cache, selected, advice):
         TextAnnotation.__init__(self, {}, doc.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType))
         self.positions = {inst.UniqueId:data['coord_position'] for inst, data in rows}
@@ -74,8 +77,8 @@ class PositionLabels(TextAnnotation):
         return note
 
     def prepare(self, note, element):
-        # Only newly created annotations enter this layout.
-        pass
+        if isinstance(note, TextNote):
+            self.center_leaders(note)
 
     def head(self, note):
         return note.TagHeadPosition if isinstance(note, IndependentTag) else TextAnnotation.head(self, note)
@@ -89,7 +92,7 @@ class PositionLabels(TextAnnotation):
             TextAnnotation.place(self, note, frame, head, depth, placement)
 
 
-def _guidance(doc, plan, level, proposals, labels):
+def _guidance(doc, plan, level, proposals, labels, obstacles):
     """Draw the proposed footprint and direction. Report vertical moves in elevation."""
     from lowlife import detector_access
     frame = tags.ViewFrame(plan)
@@ -123,6 +126,8 @@ def _guidance(doc, plan, level, proposals, labels):
                 if start.DistanceTo(end) > 2.1*doc.Application.ShortCurveTolerance:
                     curves.extend(detector_access._arrow(doc, plan, start, end, None))
                 loop = neighbors.envelope_loop(end, boxes._xyz(box.x_dir), boxes.ft(box.width), boxes.ft(box.depth))
+                obstacles.append(frame.rect_of_points([c.GetEndPoint(0) for c in loop]))
+                obstacles.append(frame.rect_of_points([start, end]))
                 curves.extend(detector_access._curve(doc, plan, c, None) for c in loop)
                 for curve in curves:
                     plan.SetElementOverrides(curve.Id, style)
@@ -140,10 +145,13 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
                    if t.ViewFamily == ViewFamily.FloorPlan)
         plan = ViewPlan.Create(doc, typ.Id, level.Id)
         plan.Name = views.unique_name(doc, source_text(u'LowLife | Координация | {} | {}').format(mode, level.Name))
+    previous_labels = List[ElementId]()
     for uid in saved.get('labels', []):
         label = doc.GetElement(uid)
         if isinstance(label, (TextNote, IndependentTag, DetailCurve)) and label.OwnerViewId == plan.Id:
-            doc.Delete(label.Id)
+            previous_labels.Add(label.Id)
+    if previous_labels.Count:
+        doc.Delete(previous_labels)
     for uid in saved.get('members', []):
         previous = doc.GetElement(uid)
         if previous is not None:
@@ -151,6 +159,8 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
     instances = [inst for inst, data in rows]
     links = set(data['host_link_uid'] for inst, data in rows)
     views.configure(doc, plan, instances, structures=True, cache=cache, source_ids=links)
+    # Keep long review notes local to the penetration on dense working plans.
+    plan.Scale = min(plan.Scale, 25 if proposals else 50)
     bounds = [inst.get_BoundingBox(None) for inst in instances]
     bounds = [b for b in bounds if b is not None]
     bottom = min([b.Min.Z-level.ProjectElevation for b in bounds] + [0.0]) - boxes.ft(100)
@@ -163,13 +173,15 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
         category = ElementId(BuiltInCategory.OST_Lines)
         if plan.CanCategoryBeHidden(category):
             plan.SetCategoryHidden(category, False)
-    advice = _guidance(doc, plan, level, proposals, detail_ids) if proposals else {}
+    obstacles = []
+    advice = _guidance(doc, plan, level, proposals, detail_ids, obstacles) if proposals else {}
     labels = PositionLabels(doc, rows, cache.setdefault('position_types', {}), selected, advice)
     if rows:
         doc.Regenerate()
         entries = [(inst, None, None) for inst in instances]
         entries.extend((inst, None, 'advice') for inst in instances if inst.UniqueId in advice)
-        stats = tags.run(doc, plan, entries, equipment_tags_settings.load_settings(), annotation=labels)
+        stats = tags.run(doc, plan, entries, equipment_tags_settings.load_settings(),
+                         annotation=labels, extra_obstacles=obstacles)
         if stats['moved'] != len(entries):
             raise ValueError(tr(u'Не все боксы удалось промаркировать на плане {}.',
                                 u'Could not label every box on plan {}.').format(plan.Name))
@@ -200,7 +212,8 @@ def refresh(doc, placer, sources, options):
                                             if doc.GetElement(g['owner_uid']) is not None]
     solid = next((p.Id for p in FilteredElementCollector(doc).OfClass(FillPatternElement)
                   if p.GetFillPattern().IsSolidFill), None)
-    styles = {key: views.box_style(rgb, solid) for key, rgb in
+    styles = {key: views.box_style(rgb, solid).SetProjectionLineWeight(5).SetCutLineWeight(5)
+              for key, rgb in
               [('clear',(30,100,240)), ('conflict',(220,35,35)), ('error',(240,140,40))]}
     cache = {}
     route_sources = None

@@ -242,7 +242,7 @@ def test_text_adapter_updates_style_text_and_creates_one_leader(attach, left):
                ChangeTypeId=lambda tid: calls.append(('type', tid)),
                AddLeader=lambda kind: calls.append(kind) or leader)
     scope = dict(settings_module=Obj(text_for=lambda sym, settings: 'New text'),
-                 LeaderAtachement=Obj(MidPoint='mid'),
+                 LeaderAtachement=Obj(Midpoint='mid'),
                  TextNoteLeaderTypes=Obj(TNLT_STRAIGHT_L='left', TNLT_STRAIGHT_R='right'))
     definitions('lib/lowlife/ar_task_annotations.py', ['TextAnnotation'], scope)
     adapter = scope['TextAnnotation']({}, 2)

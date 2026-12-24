@@ -666,8 +666,87 @@ def _score(placements, elem_rects, obstacles, placed, placed_leaders, unit,
     return s
 
 
+def _clear_layout(items, obstacles, offset, gap, shelf, cluster_dist, start_at_edge):
+    """Place box labels in clear columns. If no local column fits, regroup
+    the blocking labels instead of accepting an overlap for a lower score."""
+    from lowlife.slab_marks_core import BoxGrid
+    step = max(min(it.size[1] for it in items) + gap, 1e-6)
+    offset = max(offset, shelf + gap, step * .25)
+    boxes = BoxGrid(step * 6)
+    for it in items:
+        boxes.add(it.elem_rect, rect_inflate(it.elem_rect, gap * .5))
+    for r in obstacles:
+        boxes.add(r, rect_inflate(r, gap * .5))
+    by_key = {it.key: it for it in items}
+    heads = BoxGrid(step * 6)
+    leaders = BoxGrid(step * 6)
+    placed = {}
+
+    def conflicts(group):
+        blocked = set()
+        for p in group:
+            head = rect_inflate(p.tag_rect, gap * .5)
+            if boxes.overlapping(head):
+                return None
+            for other in heads.overlapping(head):
+                if placed.get(other.key) is other:
+                    blocked.add(other.key)
+            for other, a, b in leaders.overlapping(head):
+                if placed.get(other.key) is other and segment_hits_rect(a, b, head):
+                    blocked.add(other.key)
+            for a, b in p.leader_segments():
+                for other in heads.overlapping(_seg_box(a, b)):
+                    if placed.get(other.key) is other and segment_hits_rect(a, b, other.tag_rect):
+                        blocked.add(other.key)
+        return blocked
+
+    def choose(cluster):
+        bounds = rect_union(it.elem_rect for it in cluster)
+        distance = offset
+        best = None
+        # Beyond the outermost obstacle an unoccupied column always exists.
+        while True:
+            variants = []
+            if len(cluster) > 1:
+                variants.append(_layout_two_sides(cluster, distance, gap, shelf, True))
+            for side in ('right', 'left'):
+                variants.append(_layout_side(cluster, side, distance, gap, shelf, bounds))
+                if len(cluster) == 1:
+                    for direction in ('up', 'down'):
+                        variants.append(_layout_stack(cluster, direction, side, distance, gap, shelf))
+            for group in variants:
+                blocked = conflicts(group)
+                if blocked is None:
+                    continue
+                if not blocked:
+                    return group, blocked
+                if best is None or len(blocked) < len(best[1]):
+                    best = (group, blocked)
+            if best is not None and distance >= offset + 4 * step:
+                return best
+            distance += step
+
+    clusters = find_clusters(items, cluster_dist, split=False)
+    for cluster in sorted(clusters, key=lambda g: -len(g)):
+        while True:
+            group, blocked = choose(cluster)
+            if not blocked:
+                break
+            for key in sorted(blocked):
+                del placed[key]
+                cluster.append(by_key[key])
+        for p in group:
+            if start_at_edge:
+                p.end = exit_point(p.end, p.elbow, by_key[p.key].elem_rect)
+            placed[p.key] = p
+            heads.add(p, rect_inflate(p.tag_rect, gap * .5))
+            for a, b in p.leader_segments():
+                leaders.add((p, a, b), _seg_box(a, b))
+    return [placed[it.key] for it in items]
+
+
 def layout(items, obstacles=None, offset=1.0, gap=0.2, shelf=0.5, cluster_dist=1.0,
-           start_at_edge=True):
+           start_at_edge=True, strict=False):
     """
     Раскладывает марки. items — список :class:`TagItem`; obstacles —
     прямоугольники, на которые марки лучше не ставить (прочее
@@ -675,11 +754,15 @@ def layout(items, obstacles=None, offset=1.0, gap=0.2, shelf=0.5, cluster_dist=1
     единицах, что и координаты. start_at_edge — конец выноски не в
     anchor, а там, где первый участок выноски выходит из elem_rect (от
     края УГО, а не из его центра). Возвращает список :class:`Placement`
-    в том же порядке, что items.
+    в том же порядке, что items. При strict=True габариты элементов,
+    подписей и препятствий обязательны для обхода при размещении текста.
     """
     obstacles = list(obstacles or [])
     if not items:
         return []
+
+    if strict:
+        return _clear_layout(items, obstacles, offset, gap, shelf, cluster_dist, start_at_edge)
 
     elem_rects = [(it.key, it.elem_rect) for it in items]
     item_by_key = dict((it.key, it) for it in items)

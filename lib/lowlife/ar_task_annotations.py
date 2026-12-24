@@ -70,8 +70,11 @@ class TextAnnotation(object):
         if note.GetTypeId() != self.type_id:
             note.ChangeTypeId(self.type_id)
         note.Text = settings_module.text_for(element.Symbol, self.settings)
-        note.LeaderLeftAttachment = LeaderAtachement.MidPoint
-        note.LeaderRightAttachment = LeaderAtachement.MidPoint
+        self.center_leaders(note)
+
+    def center_leaders(self, note):
+        note.LeaderLeftAttachment = LeaderAtachement.Midpoint
+        note.LeaderRightAttachment = LeaderAtachement.Midpoint
 
     def head(self, note):
         return note.Coord
