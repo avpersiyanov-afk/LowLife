@@ -37,7 +37,7 @@ def _db():
     return DB
 
 
-def safe_name(element):
+def safe_name(element, fallback_to_id=True):
     try:
         return _db().Element.Name.GetValue(element)
     except Exception:
@@ -45,7 +45,7 @@ def safe_name(element):
         try:
             return element.Name
         except Exception:
-            return unicode(element.Id)
+            return unicode(element.Id) if fallback_to_id else None
 
 
 def template_controls(doc, view, parameter):

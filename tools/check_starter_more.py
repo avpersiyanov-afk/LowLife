@@ -483,7 +483,7 @@ class Runner(Session):
         pass
 
 
-def check(app):
+def check(app, scenarios=None):
     folder = tempfile.mkdtemp(prefix='LL_commands_')
     doc = None
     target = None
@@ -494,6 +494,12 @@ def check(app):
         starter.prepare(doc)
         target.symbols = starter.profile(doc)['symbols']
         target.fixture()
+        if scenarios:
+            for scenario in scenarios:
+                target.exercise(scenario)
+            print(('TOTAL', len(target.done) - 1, target.failures))
+            assert not target.failures and len(set(target.done)) == 33
+            return
         target.exchange()
         target.models()
         target.spatial()
