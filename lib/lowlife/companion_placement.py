@@ -201,9 +201,10 @@ def create_companion_instance(doc, symbol, point, host, level):
 
 
 def collect_elements_by_type_ids(doc, view, type_ids):
-    """Экземпляры на view, чей тип входит в type_ids (набор ElementId)."""
+    """Экземпляры на view (None — весь документ), чей тип входит в type_ids (набор ElementId)."""
     result = []
-    collector = FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType()
+    collector = FilteredElementCollector(doc, view.Id) if view is not None else FilteredElementCollector(doc)
+    collector = collector.WhereElementIsNotElementType()
     for el in collector:
         try:
             if el.GetTypeId() in type_ids:
@@ -215,14 +216,7 @@ def collect_elements_by_type_ids(doc, view, type_ids):
 
 def _existing_companions_by_symbol(doc, symbol_id):
     """Все экземпляры документа выбранного типа — кандидаты на "уже стоит"."""
-    result = []
-    for el in FilteredElementCollector(doc).WhereElementIsNotElementType().ToElements():
-        try:
-            if el.GetTypeId() == symbol_id:
-                result.append(el)
-        except:
-            continue
-    return result
+    return collect_elements_by_type_ids(doc, None, {symbol_id})
 
 
 def _expected_values_for_base(base_element, param_map):

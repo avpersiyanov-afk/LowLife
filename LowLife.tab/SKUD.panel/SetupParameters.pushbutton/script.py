@@ -43,11 +43,8 @@ settings = get_settings_silent()
 # ФАЙЛ ФОП
 # ------------------------------------------------------------
 
-sp_path = None
-try:
-    sp_path = app.SharedParametersFilename
-except:
-    pass
+from lowlife.starter_library import parameter_file
+sp_path, sp_file = parameter_file(doc)
 
 if not sp_path:
     forms.alert(
@@ -55,12 +52,6 @@ if not sp_path:
         u"Управление → Общие параметры → укажите файл, затем запустите кнопку заново."),
         exitscript=True
     )
-
-sp_file = None
-try:
-    sp_file = app.OpenSharedParameterFile()
-except:
-    pass
 
 if sp_file is None:
     forms.alert(tr(u"Не удалось открыть файл ФОП:\n{}").format(sp_path), exitscript=True)

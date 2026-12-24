@@ -9,7 +9,7 @@ def classify_lengths(parts, unknown_as="pipe"):
     for length, install in parts:
         length = float(length); total += length
         value = (install or "").lower()
-        if value == "box":
+        if value in ("box", u"короб", u"в коробе"):
             box += length
         elif "tray" in value or "лот" in value:
             tray += length

@@ -1021,6 +1021,10 @@ def run(doc, routes, symbol, settings, progress=None, workset=None, link=None, d
         if not discipline:
             discipline = opening_tasks_settings.make('VIS', doc).get_settings_silent().get('opening_discipline')
         if not discipline:
+            from lowlife import starter_library
+            if starter_library.profile(doc).get('box_filter'):
+                discipline = u'СС'
+        if not discipline:
             raise ValueError(tr(u'Укажите дисциплину для позиции в настройках (Shift+клик).',
                                 u'Set the position discipline in settings (Shift+click).'))
         settings['opening_discipline'] = discipline

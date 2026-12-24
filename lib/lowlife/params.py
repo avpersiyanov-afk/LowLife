@@ -179,6 +179,24 @@ def get_param_any(el, name):
         return None
 
 
+def set_schematic_address(el, name, value):
+    """The shipped detail tag reads Mark. Preserve a mark edited independently."""
+    from Autodesk.Revit.DB import BuiltInParameter
+    from lowlife.starter_library import profile
+    symbol = getattr(el, 'Symbol', None)
+    if symbol is None or not symbol.FamilyName.startswith(u'LL_УГО_'):
+        return set_param_any(el, name, value)
+    previous = get_string_param(el, name)
+    if not set_param_any(el, name, value):
+        return False
+    mark = el.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)
+    if mark and not mark.IsReadOnly and (not mark.AsString() or mark.AsString() == previous):
+        saved = profile(el.Document)
+        if saved.get('complete') and symbol.UniqueId in saved.get('symbols', {}).values():
+            mark.Set(unicode(value or u''))
+    return True
+
+
 def set_param_any(el, name, value):
     """
     Записывает value в параметр любого типа хранения, подбирая подходящий

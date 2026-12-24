@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Каталог общих параметров, нужных кнопкам LowLife, — для кнопки
-«Параметры в ФОП» (Tools.panel/FopParameters, окно — fop_parameters_ui.py,
+«Адаптация для LL» (Tools.panel/FopParameters, окно — fop_parameters_ui.py,
 работа с ФОП и привязки — fop_setup.py).
 
 Каждая строка каталога — одна роль параметра (ключ настроек кнопок, тот же,
@@ -67,11 +67,13 @@ MANUAL_BINDING = N_(u"— привяжите вручную")
 TEXT = "text"
 LENGTH = "length"
 NUMBER = "number"
+YESNO = "yesno"
 
 DATA_TYPE_TITLES = {
     TEXT: N_(u"Текст"),
     LENGTH: N_(u"Длина"),
     NUMBER: N_(u"Число"),
+    YESNO: N_(u"Да/Нет"),
 }
 
 INSTANCE = "instance"
@@ -109,11 +111,11 @@ CATEGORY_TITLES = {
     SECURITY: N_(u"Охранная сигнализация"),
 }
 
-LV_DEVICES = [COMM, FIXTURES, DATA]          # слаботочные устройства СКС/СКУД
+LV_DEVICES = [COMM, FIXTURES, DATA, SECURITY]          # слаботочные устройства СКС/СКУД
 LV_AND_PANELS = LV_DEVICES + [EQUIPMENT]
 FIRE_AND_PANELS = [FIRE_DEVICES, EQUIPMENT]
 SOT_SOURCES = [SECURITY, EQUIPMENT, DATA]    # как sot_settings.SOURCE_CATEGORIES
-SS1_ELEMENTS = [COMM, DATA, GENERIC]         # кроссы и кабельные подводы СС1
+SS1_ELEMENTS = [COMM, DATA, GENERIC, EQUIPMENT]         # кроссы и кабельные подводы СС1
 
 
 def _fire(categories):
@@ -133,7 +135,7 @@ class ParamSpec(object):
                  [key]. Имя параметра пишется во все ключи.
     label      — что это за параметр (подпись в окне).
     example    — пример имени без префикса (окно добавляет префикс).
-    data_type  — TEXT/LENGTH/NUMBER (тип нового определения в ФОП).
+    data_type  — TEXT/LENGTH/NUMBER/YESNO (тип нового определения в ФОП).
     kind       — INSTANCE/TYPE.
     categories — {id системы: [имена BuiltInCategory]}.
     aliases    — другие частые названия того же параметра (без префикса) —
@@ -189,14 +191,14 @@ CATALOG = [
     # параметр на устройстве и на значке (СОТ/СПС делают так же одним ключом).
     ParamSpec("device_address_param", u"Адрес устройства (и его значка на схеме)", u"Адрес устройства",
               TEXT, INSTANCE,
-              dict([("SERVICE", LV_AND_PANELS), ("SCS", LV_DEVICES), ("SKUD", LV_AND_PANELS + [DETAIL]),
+              dict([("SERVICE", LV_AND_PANELS), ("SCS", LV_AND_PANELS + [DETAIL]), ("SKUD", LV_AND_PANELS + [DETAIL]),
                     ("SOT", SOT_SOURCES + [DETAIL]), ("SS1", SS1_ELEMENTS)]
-                   + list(_fire(FIRE_AND_PANELS).items())),
+                   + list(_fire(FIRE_AND_PANELS + [DETAIL]).items())),
               system_keys={"SKUD": ["device_address_param", "schematic_address_param"]}),
     # «Обозначение» — краткий код модели, всегда параметр типа.
     ParamSpec("designation_param", u"Обозначение (у панели и устройств)", u"Обозначение",
               TEXT, TYPE,
-              dict([("SCS", LV_DEVICES), ("SKUD", LV_DEVICES)] + list(_fire(FIRE_AND_PANELS).items())),
+              dict([("SCS", LV_AND_PANELS), ("SKUD", LV_AND_PANELS)] + list(_fire(FIRE_AND_PANELS).items())),
               aliases=[u"Обозначение типа"]),
     # СКУД: «Маркировка контроллера» и «Марка устройства» — одна роль (копия
     # адреса для плана/спецификации) на контроллере, устройстве и значке схемы.
@@ -233,7 +235,7 @@ CATALOG = [
     ParamSpec("pipe_open_length_param", u"В трубе открыто, м", u"Длина в трубе открыто",
               NUMBER, INSTANCE, {"SERVICE": [CIRCUITS]}),
     ParamSpec("box_length_param", u"В коробе, м", u"Длина в коробе",
-              NUMBER, INSTANCE, {"SERVICE": [CIRCUITS]}),
+              NUMBER, INSTANCE, {"SERVICE": [CIRCUITS], "SCS": [CIRCUITS], "SKUD": [CIRCUITS]}),
     ParamSpec("unknown_length_param", u"Без способа прокладки, м", u"Длина без способа прокладки",
               NUMBER, INSTANCE, {"SERVICE": [CIRCUITS]}),
     ParamSpec("route_method_param", u"Способ прокладки", u"Способ прокладки",
@@ -379,18 +381,20 @@ def saved_name(spec, systems, settings_by_system, shared=None):
     return u""
 
 
-def build_rows(system_ids, settings_by_system=None, shared=None, prefix=DEFAULT_PREFIX):
+def build_rows(system_ids, settings_by_system=None, shared=None, prefix=DEFAULT_PREFIX, category=None):
     """Строки окна для выбранных систем, в порядке CATALOG."""
     settings_by_system = settings_by_system or {}
     rows = []
     for spec in CATALOG:
         systems = spec_systems(spec, system_ids)
+        if category is not None:
+            systems = [s for s in systems if category in spec.categories[s]]
         if not systems:
             continue
         example = example_name(spec, prefix)
         name = saved_name(spec, systems, settings_by_system, shared)
         source = SOURCE_SETTINGS if name else SOURCE_EXAMPLE
-        rows.append(Row(spec, systems, spec_categories(spec, systems), example,
+        rows.append(Row(spec, systems, [category] if category else spec_categories(spec, systems), example,
                         name or example, source))
     return rows
 
@@ -466,7 +470,7 @@ def settings_updates(rows, settings_by_system=None):
 # --- поиск в ФОП ---------------------------------------------------------------------
 
 class FopDef(object):
-    """Определение из файла ФОП: имя, группа, тип данных (TEXT/LENGTH/NUMBER или None — другой)."""
+    """Определение из файла ФОП: имя, группа, тип данных (TEXT/LENGTH/NUMBER/YESNO или None — другой)."""
 
     def __init__(self, name, group, data_type=None):
         self.name = name

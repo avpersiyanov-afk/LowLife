@@ -26,7 +26,7 @@ clr.AddReference('RevitAPI')
 
 from Autodesk.Revit.DB import ElementId, XYZ, Line
 
-from lowlife.params import get_string_param, set_param_any
+from lowlife.params import get_string_param, set_param_any, set_schematic_address
 from lowlife.scs import safe_element_name
 from lowlife.skud_schematic import (
     layout_points_by_level, passage_point_layout_point, device_layout_point,
@@ -130,7 +130,7 @@ def _write_address_and_mark(doc, el, addr, cfg):
     """Адрес → «Адрес…», и он же → «Марка…» (если параметр марки задан)."""
     if not addr:
         return
-    set_param_any(el, cfg["schematic_address_param"], addr)
+    set_schematic_address(el, cfg["schematic_address_param"], addr)
     if cfg["device_marking_param"]:
         set_param_any(el, cfg["device_marking_param"], addr)
 

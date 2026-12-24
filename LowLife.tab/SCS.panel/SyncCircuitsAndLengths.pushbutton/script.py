@@ -42,7 +42,7 @@ def _open_settings():
         "route_type_id", "riser_type_id", "workset_filter_key", "install_tray_key",
         "install_pipe_key", "install_pipe_open_key", "route_label_pipe_format",
         "route_label_tray_format", "route_label_pipe_open_format", "circuit_key_fo",
-        "circuit_key_utp", "circuit_key_power", "horiz_tray_coef", "horiz_pipe_coef",
+        "circuit_key_utp", "circuit_key_power", "horiz_box_coef", "box_length_param", "route_label_box_format", "horiz_tray_coef", "horiz_pipe_coef",
         "vertical_coef", "addr_param_name", "addr_prev_param_name", "cable_param_name",
         "excluded_device_keywords",
         "nearest_segment_param", "device_address_param", "designation_param",
@@ -123,6 +123,9 @@ CIRCUIT_KEY_FO = settings["circuit_key_fo"]
 CIRCUIT_KEY_UTP = settings["circuit_key_utp"]
 CIRCUIT_KEY_POWER = settings["circuit_key_power"]
 
+HORIZ_BOX_COEF = float(settings.get("horiz_box_coef") or "1.00")
+BOX_LENGTH_PARAM = settings.get("box_length_param")
+ROUTE_LABEL_BOX = settings.get("route_label_box_format", u"Короб {} м")
 HORIZ_TRAY_COEF = float(settings["horiz_tray_coef"])
 HORIZ_PIPE_COEF = float(settings["horiz_pipe_coef"])
 VERTICAL_COEF = float(settings["vertical_coef"])
@@ -354,8 +357,8 @@ with revit.Transaction("Sync Circuits And Lengths"):
 
             route_path_text = u" -> ".join(path)
 
-            horiz_total_m, horiz_tray_m, horiz_pipe_m, horiz_pipe_open_m = calc_lengths(
-                segments, path, INSTALL_TRAY_KEY, INSTALL_PIPE_KEY, INSTALL_PIPE_OPEN_KEY
+            horiz_total_m, horiz_tray_m, horiz_pipe_m, horiz_pipe_open_m, horiz_box_m = calc_lengths(
+                segments, path, INSTALL_TRAY_KEY, INSTALL_PIPE_KEY, INSTALL_PIPE_OPEN_KEY, u"Короб"
             )
 
             start_seg_pt = segments[panel_start]["pt"]
@@ -390,13 +393,16 @@ with revit.Transaction("Sync Circuits And Lengths"):
             final_tray_m = horiz_tray_m * HORIZ_TRAY_COEF
             final_pipe_m = ((horiz_pipe_m + endpoint_horiz_m) * HORIZ_PIPE_COEF) + (vertical_m * VERTICAL_COEF)
             final_pipe_open_m = horiz_pipe_open_m * HORIZ_PIPE_COEF
-            final_total_m = final_tray_m + final_pipe_m + final_pipe_open_m
+            final_box_m = horiz_box_m * HORIZ_BOX_COEF
+            final_total_m = final_box_m + final_tray_m + final_pipe_m + final_pipe_open_m
 
-            T, tray_m, pi, po = balance_round_parts(final_total_m, [final_tray_m, final_pipe_m, final_pipe_open_m])
+            T, tray_m, pi, po, box_m = balance_round_parts(final_total_m, [final_tray_m, final_pipe_m, final_pipe_open_m, final_box_m])
             pipe_total_for_param = pi + po
 
             set_param_any(c, WIRE_LENGTH_PARAM, T)
             set_param_any(c, TRAY_LENGTH_PARAM, tray_m)
+            if BOX_LENGTH_PARAM:
+                set_param_any(c, BOX_LENGTH_PARAM, box_m)
             set_param_any(c, PIPE_LENGTH_PARAM, pipe_total_for_param)
 
             route_parts = []
@@ -404,6 +410,8 @@ with revit.Transaction("Sync Circuits And Lengths"):
                 route_parts.append(ROUTE_LABEL_PIPE.format(pi))
             if po > 0 and ROUTE_LABEL_PIPE_OPEN:
                 route_parts.append(ROUTE_LABEL_PIPE_OPEN.format(po))
+            if box_m > 0 and ROUTE_LABEL_BOX:
+                route_parts.append(ROUTE_LABEL_BOX.format(box_m))
             if tray_m > 0 and ROUTE_LABEL_TRAY:
                 route_parts.append(ROUTE_LABEL_TRAY.format(tray_m))
 

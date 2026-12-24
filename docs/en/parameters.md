@@ -8,7 +8,7 @@ This page lists the parameters that have to be created in the project for the Lo
 
 ## How to prepare a project
 
-**The easiest way is the «Shared parameters» button** (the «Tools» panel). It shows the parameters from the table below for the chosen systems, suggests similar parameters already in your shared parameters file right away (for example «Wire length» with the project's prefix), lets you fix the names, binds the parameters to the right project categories and writes the names into the buttons' settings. It adds missing parameters to the shared parameters file only if «Write to shared parameters file» is on (off by default).
+**The easiest way is the «Adapt for LL» → «Project and shared parameters» button** (the «Tools» panel). It shows the parameters from the table below for the chosen systems, suggests similar parameters already in your shared parameters file right away (for example «Wire length» with the project's prefix), lets you fix the names, binds the parameters to the right project categories and writes the names into the buttons' settings. It adds missing parameters to the shared parameters file only if «Write to shared parameters file» is on (off by default).
 
 By hand:
 

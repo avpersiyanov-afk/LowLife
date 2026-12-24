@@ -26,3 +26,7 @@ def test_exact_and_empty():
     assert core.same_level(u"Этаж 1", u"Этаж 1")
     assert not core.same_level(u"", u"Этаж 1")
     assert not core.same_level(None, None)
+
+def test_linked_project_elevations_in_host_coordinates():
+    assert core.same_level(u"Level 1", u"Этаж 1", 0.001, 0)
+    assert not core.same_level(u"Level 1", u"Этаж 1", 10, 0)

@@ -135,7 +135,7 @@ SATELLITE_EXTRA_BOTTOM_MM (см. подробности отступов в ко
 from lowlife.element_ids import id_value
 from Autodesk.Revit.DB import XYZ
 
-from lowlife.params import get_string_param, set_param_any
+from lowlife.params import get_string_param, set_param_any, set_schematic_address
 from lowlife.sot_schematic import (
     draw_segment, draw_horizontal_line, delete_elements, MM_TO_FT, STEP_MM,
     TOP_LINE_MM, BOTTOM_LINE_MM, HEADER_TOP_LINE_MM, LEVEL_SEPARATOR_OFFSET_MM,
@@ -413,7 +413,7 @@ def _place_inline_branch_devices(doc, view, start_x, y, valid_devices, room_para
         if node_instance is not None:
             address_value = get_string_param(device, address_param_name)
             if address_value:
-                set_param_any(node_instance, address_param_name, address_value)
+                set_schematic_address(node_instance, address_param_name, address_value)
 
             room_value = get_string_param(device, room_param_name)
             if room_value:
