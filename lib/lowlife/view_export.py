@@ -125,7 +125,7 @@ def run(doc, config_mode=False):
         message=tr(u"Что экспортировать?", u"What would you like to export?"))
     if mode not in modes:
         return
-    config = settings.load(doc, DB)
+    config = settings.load(DB)
     selected_formats = None
     if mode == current:
         active = _view_option(doc.ActiveView, DB)

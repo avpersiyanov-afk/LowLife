@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Per-model DWG/PDF choices and the Shift+click editor."""
+"""User-wide DWG/PDF choices and the Shift+click editor."""
 try:
     unicode
 except NameError:
@@ -11,7 +11,6 @@ except NameError:
 
 import os
 
-from lowlife.datum_filter_presets import document_key
 from lowlife.i18n import tr
 from lowlife.link_datums_core import natural_key
 from lowlife.settings_core import JsonStore
@@ -58,8 +57,7 @@ class FormatChoice(object):
         return self.available
 
 
-def load(doc, db):
-    saved = _STORE.read().get(document_key(doc.Title, doc.PathName))
+def _validated(saved, db):
     if not isinstance(saved, dict) or not isinstance(saved.get("formats"), list):
         return None
     folder = saved.get("folder")
@@ -67,11 +65,51 @@ def load(doc, db):
     if not formats or not isinstance(folder, basestring) or not os.path.isabs(folder):
         return None
     setups = saved.get("setups", {})
-    if not isinstance(setups, dict) or any(
-            not isinstance(name, basestring) for name in setups.values()):
+    if not isinstance(setups, dict):
         return None
-    return dict(folder=folder, formats=formats, setups=setups,
+    for value in setups.values():
+        if isinstance(value, basestring):
+            continue
+        if not isinstance(value, list) or not value or not all(
+                isinstance(name, basestring) and name for name in value):
+            return None
+    return dict(folder=folder, formats=formats, setups=dict(setups),
                 open_folder=saved.get("open_folder", True))
+
+
+def load(db):
+    saved = _STORE.read()
+    if isinstance(saved.get("formats"), list):
+        return _validated(saved, db)
+
+    # Older files were keyed by document. Leave them intact until the user saves.
+    profiles = [_validated(value, db) for value in saved.values()]
+    profiles = [profile for profile in profiles if profile]
+    if not profiles:
+        return None
+    shared = profiles[0]
+    for key in ("folder", "formats", "open_folder"):
+        if any(profile[key] != shared[key] for profile in profiles[1:]):
+            return None
+    for fmt in _formats(db):
+        names = [profile["setups"].get(fmt, u"") for profile in profiles]
+        if not all(isinstance(name, basestring) for name in names):
+            return None
+        names = set(names)
+        if len(names) > 1:
+            if not all(names):
+                return None
+            shared["setups"][fmt] = sorted(names, key=natural_key)
+    return shared
+
+
+def _setup_name(saved, available):
+    """Only use an old setup name when the current model has exactly one match."""
+    if not saved:
+        return u""
+    candidates = saved if isinstance(saved, list) else [saved]
+    matches = [name for name in candidates if name in available]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _setups(doc, db, fmt):
@@ -84,10 +122,13 @@ def _setups(doc, db, fmt):
 def export_options(doc, db, fmt, name):
     if not name:
         return db.DWGExportOptions() if fmt == "DWG" else db.PDFExportOptions()
-    setup = _setups(doc, db, fmt).get(name)
-    if setup is None:
-        raise ValueError(tr(u"В модели нет конфигурации {} «{}».",
-                            u"The model has no {} setup named “{}”.").format(fmt, name))
+    available = _setups(doc, db, fmt)
+    match = _setup_name(name, available)
+    if match is None:
+        labels = u", ".join(name) if isinstance(name, list) else name
+        raise ValueError(tr(u"Выберите конфигурацию {}. Нет однозначного совпадения для «{}».",
+                            u"Choose a {} setup. No unique match for “{}”.").format(fmt, labels))
+    setup = available[match]
     if fmt == "DWG":
         return db.DWGExportOptions.GetPredefinedOptions(doc, setup)
     return setup.GetOptions()
@@ -140,17 +181,22 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
         combo.Items.Add(tr(u"Стандартные настройки Revit", u"Revit defaults"))
         for name in names:
             combo.Items.Add(name)
-        current = saved.get("setups", {}).get(fmt)
-        if current and current not in names:
+        previous = saved.get("setups", {}).get(fmt)
+        current = _setup_name(previous, names)
+        if current is None:
             combo.SelectedIndex = -1
         else:
             combo.SelectedIndex = names.index(current) + 1 if current else 0
         label = tr(u"Конфигурация {}", u"{} setup").format(fmt)
-        hint = (tr(u"Конфигурация «{}» недоступна. Выберите другую.",
-                   u"Setup “{}” is unavailable. Choose another.").format(current)
-                if combo.SelectedIndex < 0 else None)
+        hint = None
+        if current is None:
+            hint = tr(u"Выберите конфигурацию. В этой модели нет однозначного совпадения.",
+                      u"Choose a setup. There is no unique match in this model.")
+        elif isinstance(previous, list):
+            hint = tr(u"Сохранённые варианты имён: {}", u"Saved setup names: {}").format(
+                u", ".join(previous))
         ui_theme.settings_field(body, label, combo, hint)
-        choices[fmt] = combo
+        choices[fmt] = (combo, current)
 
     open_folder = CheckBox()
     open_folder.Content = tr(u"Открыть папку после экспорта", u"Open folder after export")
@@ -165,15 +211,17 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
                            u"Enter the full path to the export folder."), title=title)
             return
         setups = {}
-        for fmt, combo in choices.items():
+        for fmt, (combo, current) in choices.items():
             if combo.SelectedIndex < 0:
                 forms.alert(tr(u"Выберите конфигурацию {}.", u"Choose a {} setup.").format(fmt),
                             title=title)
                 return
-            setups[fmt] = unicode(combo.SelectedItem) if combo.SelectedIndex > 0 else u""
+            chosen = unicode(combo.SelectedItem) if combo.SelectedIndex > 0 else u""
+            previous = saved.get("setups", {}).get(fmt)
+            setups[fmt] = previous if isinstance(previous, list) and chosen == current else chosen
         values = dict(folder=folder, formats=defaults.selected() if defaults else selected_formats,
                       setups=setups, open_folder=bool(open_folder.IsChecked))
-        if _STORE.update({document_key(doc.Title, doc.PathName): values}):
+        if _STORE.write(values):
             win.DialogResult = True
 
     buttons = StackPanel()
@@ -187,14 +235,14 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
     ok.Click += save
     buttons.Children.Add(ok)
     ui_theme.settings_window(win, title, body, buttons, tr(
-        u"Настройки сохраняются для текущей модели. Изменить их можно через Shift+клик.",
-        u"Settings are saved for this model. Shift+click to edit them."))
+        u"Настройки общие для всех моделей. Конфигурации Revit подбираются по имени.",
+        u"Settings apply to all models. Revit setups are matched by name."))
     return ui_theme.apply(win)
 
 
 def configure(doc, db, forms, title, first_run=False, selected_formats=None):
-    win = _settings_window(doc, db, forms, title, first_run, load(doc, db) or {},
+    win = _settings_window(doc, db, forms, title, first_run, load(db) or {},
                            selected_formats=selected_formats)
     if win.ShowDialog():
-        return load(doc, db)
+        return load(db)
     return None
