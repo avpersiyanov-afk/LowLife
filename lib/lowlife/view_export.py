@@ -5,10 +5,11 @@ try:
 except NameError:
     unicode = str
 
+import errno
 import os
 import shutil
 import tempfile
-from datetime import date
+from datetime import datetime
 
 from lowlife import view_export_settings as settings
 from lowlife.file_names import open_path
@@ -47,6 +48,22 @@ def _file_stem(name, invalid_chars):
             device[:3] in (u"COM", u"LPT") and device[3:] in tuple(u"123456789¹²³")):
         stem = u"_" + stem
     return stem or u"View"
+
+
+def _create_export_folder(root):
+    """Reserve a fresh directory for the whole batch, even within one second."""
+    base = os.path.join(root, datetime.now().strftime("%y%m%d_%H-%M-%S"))
+    folder = base
+    suffix = 2
+    while True:
+        try:
+            os.makedirs(folder)
+            return folder
+        except OSError as exc:
+            if exc.errno != errno.EEXIST or not os.path.lexists(folder):
+                raise
+            folder = u"{} ({})".format(base, suffix)
+            suffix += 1
 
 
 def _export_view(doc, view, folder, stem, format_name, options):
@@ -144,12 +161,10 @@ def run(doc, config_mode=False):
 
     options = []
     try:
-        folder = os.path.join(config["folder"], date.today().strftime("%y%m%d"))
         for format_name in selected_formats or config["formats"]:
             name = config["setups"].get(format_name)
             export_options = settings.export_options(doc, DB, format_name, name)
-            target = os.path.join(folder, format_name)
-            options.append((format_name, export_options, target))
+            options.append((format_name, export_options))
             if format_name == "PDF":
                 # One view per call gives one PDF per view with an explicit name.
                 export_options.Combine = True
@@ -160,11 +175,11 @@ def run(doc, config_mode=False):
         failures = []
         completed = 0
         used = set()
-        for format_name, _, target in options:
-            if not os.path.isdir(target):
-                os.makedirs(target)
-            used.update(os.path.splitext(name)[0].lower() for name in os.listdir(target)
-                        if name.lower().endswith("." + format_name.lower()))
+        folder = _create_export_folder(config["folder"])
+        targets = {}
+        for format_name, _ in options:
+            targets[format_name] = os.path.join(folder, format_name)
+            os.mkdir(targets[format_name])
         for option in selected:
             stem = _file_stem(option.name, invalid_chars)
             base = stem
@@ -173,9 +188,10 @@ def run(doc, config_mode=False):
                 stem = u"{} ({})".format(base, suffix)
                 suffix += 1
             used.add(stem.lower())
-            for format_name, export_options, target in options:
+            for format_name, export_options in options:
                 try:
-                    _export_view(doc, option.value, target, stem, format_name, export_options)
+                    _export_view(doc, option.value, targets[format_name], stem,
+                                 format_name, export_options)
                     completed += 1
                 except Exception as exc:
                     failures.append([option.name, format_name, unicode(exc)])
@@ -191,7 +207,7 @@ def run(doc, config_mode=False):
                        u"Export failed. Shift+click to check the settings.\n{}").format(exc), title=title)
         return
     finally:
-        for _, export_options, _ in options:
+        for _, export_options in options:
             export_options.Dispose()
 
     if completed and config["open_folder"]:

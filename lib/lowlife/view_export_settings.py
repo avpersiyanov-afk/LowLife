@@ -117,8 +117,8 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
     path.Padding = Thickness(7, 5, 7, 5)
     row.Children.Add(path)
     ui_theme.settings_field(body, folder_label, row, tr(
-        u"В этой папке появится папка с датой ГГММДД и подпапками выбранных форматов.",
-        u"A YYMMDD folder will contain a subfolder for each selected format."))
+        u"Для каждой выгрузки создаётся отдельная папка ГГММДД_ЧЧ-ММ-СС с подпапками выбранных форматов.",
+        u"Each export creates a new YYMMDD_HH-MM-SS folder with a subfolder for each selected format."))
 
     def pick(sender, args):
         folder = forms.pick_folder(title=folder_label, init_dir=path.Text.strip())

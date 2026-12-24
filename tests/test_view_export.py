@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import sys
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -44,7 +44,9 @@ def export_ui(monkeypatch, revit_api, tmp_path):
     doc = SimpleNamespace(Title="Модель", PathName="", ActiveView=items[0])
     monkeypatch.setattr(settings._STORE, "path", lambda: str(tmp_path / "settings.json"))
     folder = tmp_path / "Выгрузка"
-    monkeypatch.setattr("lowlife.view_export.date", Mock(today=lambda: date(2026, 1, 5)))
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 1, 5, 9, 7, 3)
+    monkeypatch.setattr("lowlife.view_export.datetime", clock)
     config = dict(folder=str(folder), formats=["DWG"], setups={}, open_folder=True)
     assert settings._STORE.update({doc.Title: config})
     collector = api.DB.FilteredElementCollector = Mock()
@@ -60,7 +62,8 @@ def export_ui(monkeypatch, revit_api, tmp_path):
         CommandSwitchWindow=switch, SelectFromList=picker))
     return SimpleNamespace(switch=switch, picker=picker, forms=forms, open_path=open_path,
                            collector=collector, db=api.DB, doc=doc, config=config,
-                           day=folder / "260105", output=api.script.get_output.return_value)
+                           batch=folder / "260105_09-07-03", clock=clock,
+                           output=api.script.get_output.return_value)
 
 
 @pytest.mark.parametrize("mode, expected", [
@@ -103,9 +106,9 @@ def test_open_folder_once_after_successful_exports(monkeypatch, export_ui, outco
     export_ui.forms.pick_folder.assert_not_called()
     export_ui.forms.alert.assert_not_called()
     assert export_ui.output.print_table.called == any(outcomes)
-    assert all(call.args[2] == str(export_ui.day / "DWG") for call in export.call_args_list)
+    assert all(call.args[2] == str(export_ui.batch / "DWG") for call in export.call_args_list)
     if should_open:
-        export_ui.open_path.assert_called_once_with(str(export_ui.day))
+        export_ui.open_path.assert_called_once_with(str(export_ui.batch))
     else:
         export_ui.open_path.assert_not_called()
 
@@ -139,7 +142,7 @@ def test_format_in_list_overrides_default_only_for_this_run(
     run(ui.doc)
     ui.picker.show.assert_called_once()
     assert [call.args[4] for call in export.call_args_list] == expected
-    assert sorted(p.name for p in ui.day.iterdir()) == sorted(expected)
+    assert sorted(p.name for p in ui.batch.iterdir()) == sorted(expected)
     assert settings.load(ui.doc, ui.db) == ui.config
     ui.forms.alert.assert_not_called()
 
@@ -155,7 +158,7 @@ def test_first_list_export_passes_format_to_setup_only_once(monkeypatch, export_
     run(ui.doc)
     assert ui.picker.show.call_args.kwargs["footer_control"] is None
     assert editor.call_args.kwargs["selected_formats"] == ["DWG"]
-    assert not ui.day.exists()
+    assert not ui.batch.exists()
 
 
 def test_shift_only_opens_settings(monkeypatch, export_ui):
@@ -165,7 +168,7 @@ def test_shift_only_opens_settings(monkeypatch, export_ui):
     edit.assert_called_once()
     export_ui.switch.show.assert_not_called()
     export_ui.picker.show.assert_not_called()
-    assert not export_ui.day.exists()
+    assert not export_ui.batch.exists()
 
 
 def test_cancel_first_run_in_another_model(monkeypatch, export_ui):
@@ -177,10 +180,10 @@ def test_cancel_first_run_in_another_model(monkeypatch, export_ui):
     run(ui.doc)
     assert edit.call_args.kwargs["first_run"]
     ui.picker.show.assert_not_called()
-    assert not ui.day.exists()
+    assert not ui.batch.exists()
 
 
-def test_first_run_saves_once_and_reuses_folder(monkeypatch, export_ui):
+def test_first_run_saves_once_and_creates_separate_batches(monkeypatch, export_ui):
     ui = export_ui
     ui.doc.PathName = "second.rvt"
     ui.switch.show.return_value = "Экспорт текущего"
@@ -191,12 +194,17 @@ def test_first_run_saves_once_and_reuses_folder(monkeypatch, export_ui):
     export = Mock()
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
+    ui.clock.now.return_value = datetime(2026, 1, 5, 14, 33, 59)
     run(ui.doc)
     editor.assert_called_once()
     assert editor.call_args.args[-2:] == (True, {})
     assert export.call_count == 2
-    assert (ui.day / "DWG").is_dir()
-    assert not (ui.day / "PDF").exists()
+    batches = [ui.batch, ui.batch.parent / "260105_14-33-59"]
+    assert [call.args[2] for call in export.call_args_list] == [str(p / "DWG") for p in batches]
+    assert [call.args[0] for call in ui.open_path.call_args_list] == [str(p) for p in batches]
+    for batch in batches:
+        assert (batch / "DWG").is_dir()
+        assert not (batch / "PDF").exists()
     ui.forms.alert.assert_not_called()
     assert set(settings._STORE.read()) == {ui.doc.Title, ui.doc.PathName}
 
@@ -210,11 +218,11 @@ def test_no_export_for_unprintable_current(export_ui, view):
     run(ui.doc)
     ui.forms.alert.assert_called_once()
     ui.picker.show.assert_not_called()
-    assert not ui.day.exists()
+    assert not ui.batch.exists()
 
 
 @pytest.mark.parametrize("sheet,stem", [(True, "01 - План"), (False, "План")])
-def test_current_uses_named_setups_and_matching_free_names(export_ui, sheet, stem):
+def test_current_uses_named_setups_in_new_folder_for_same_second(export_ui, sheet, stem):
     ui = export_ui
     ui.switch.show.return_value = "Экспорт текущего"
     cls = ui.db.ViewSheet if sheet else ui.db.View
@@ -230,7 +238,7 @@ def test_current_uses_named_setups_and_matching_free_names(export_ui, sheet, ste
     ui.config.update(formats=["DWG", "PDF"], setups={"DWG": "Слои", "PDF": "Печать"},
                      open_folder=False)
     assert settings._STORE.update({ui.doc.Title: ui.config})
-    old = ui.day / "PDF" / (stem + ".pdf")
+    old = ui.batch / "PDF" / (stem + ".pdf")
     old.parent.mkdir(parents=True)
     old.write_bytes(b"old")
 
@@ -250,8 +258,11 @@ def test_current_uses_named_setups_and_matching_free_names(export_ui, sheet, ste
     ui.doc.Export = export
     run(ui.doc)
     assert old.read_bytes() == b"old"
+    assert not (ui.batch / "DWG").exists()
+    batch = ui.batch.with_name(ui.batch.name + " (2)")
     for fmt in ["DWG", "PDF"]:
-        assert (ui.day / fmt / (stem + " (2)." + fmt.lower())).read_bytes() == b"new"
+        assert (batch / fmt / (stem + "." + fmt.lower())).read_bytes() == b"new"
+    ui.clock.now.assert_called_once()
     ui.db.DWGExportOptions.GetPredefinedOptions.assert_called_once_with(ui.doc, "Слои")
     pdf.SetExportInBackground.assert_called_once_with(False)
     pdf.Dispose.assert_called_once()
@@ -271,7 +282,21 @@ def test_missing_setup_does_not_silently_change_export(export_ui):
     run(ui.doc)
     assert "Удалена" in ui.forms.alert.call_args.args[0]
     ui.db.DWGExportOptions.assert_not_called()
-    assert not ui.day.exists()
+    assert not ui.batch.exists()
+
+
+def test_invalid_export_root_stops_before_writing_files(monkeypatch, export_ui):
+    ui = export_ui
+    ui.switch.show.return_value = "Экспорт текущего"
+    ui.batch.parent.write_bytes(b"existing file")
+    export = Mock()
+    monkeypatch.setattr("lowlife.view_export._export_view", export)
+    run(ui.doc)
+    export.assert_not_called()
+    ui.open_path.assert_not_called()
+    ui.forms.alert.assert_called_once()
+    ui.db.DWGExportOptions.return_value.Dispose.assert_called_once()
+    assert ui.batch.parent.read_bytes() == b"existing file"
 
 
 def test_exports_pdf_using_view_name_and_selected_options(tmp_path, revit_api):
