@@ -11,7 +11,7 @@ The «Riser diagram» buttons on the **CCTV** (SOT) and **Fire alarm** (SPS) pan
 
 1. **Schematic families** — a symbol for each diagram category («Camera», «Cabinet», «Detector», «Isolator», «Panel»…), category «Detail Items».
 2. **A node tag** — an annotation type (usually «Designation, Address») placed above every symbol.
-3. **Parameters** (easiest to create with the «Shared parameters» button, see [parameters.md](parameters.md)):
+3. **Parameters** (easiest to create with the «Adapt for LL» → «Project and shared parameters» button, see [parameters.md](parameters.md)):
    - «Room» — on devices and on schematic families;
    - «Device address» — on devices (for CCTV — also on schematic families);
    - the service «Diagram layout» — text, category «Views»;

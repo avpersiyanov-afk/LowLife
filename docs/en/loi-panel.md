@@ -29,7 +29,7 @@ Writes a value by the **element's level** into one parameter (for example «Floo
 
 Settings (Shift+click):
 
-- **The «Floor» parameter** — where to write. It can be created and bound to the right categories with the «Shared parameters» button (system «Fill floor»; the categories are chosen by hand, see [parameters.md](parameters.md)).
+- **The «Floor» parameter** — where to write. It can be created and bound to the right categories with the «Adapt for LL» → «Project and shared parameters» button (system «Fill floor»; the categories are chosen by hand, see [parameters.md](parameters.md)).
 - **A «Level / Value» table** — all levels of the document; for each, enter what to write to its elements («1», «Этаж 1», «-1»…). An empty value — elements of that level are skipped.
 
 Elements without a level are skipped. The report says how much was written and where writing failed (the element has no such parameter or it is read-only).

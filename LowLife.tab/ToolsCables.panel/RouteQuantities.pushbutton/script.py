@@ -19,22 +19,29 @@ if EXEC_PARAMS.config_mode:
     script.exit()
 
 settings = settings_ui.get_settings_silent()
-if settings_ui.missing(settings, route_quantities_settings.KEYS):
+from lowlife import starter_library
+defaults = starter_library.project_defaults(revit.doc, "LowLifeRouteQuantities_settings.json")
+required = route_quantities_settings.KEYS
+if defaults and settings.get("route_method_reserve_param") == defaults["route_method_reserve_param"]:
+    required = ["route_method_reserve_param"]
+if settings_ui.missing(settings, required):
     settings = settings_ui.get_settings_interactive()
     if settings is None:
         script.exit()
-settings_ui.require(settings, route_quantities_settings.KEYS)
+settings_ui.require(settings, required)
 systems = list(FilteredElementCollector(revit.doc).OfClass(ElectricalSystem)
                .WhereElementIsNotElementType())
-packages = route_quantities.packages(systems, settings["package_param"])
-if not packages:
-    forms.alert(tr(u"Не найдены значения параметра {}.", u"No values found for parameter {}.")
-                .format(settings["package_param"]), exitscript=True)
-package = select_list.SelectFromList.show(
-    packages, title=tr(u"Выберите комплект для подсчёта", u"Select a package to calculate"),
-    button_name=tr(u"Выполнить подсчёт", u"Calculate"), multiselect=False)
-if not package:
-    script.exit()
+package = tr(u"Все цепи", u"All circuits")
+if settings["package_param"]:
+    packages = route_quantities.packages(systems, settings["package_param"])
+    if not packages:
+        forms.alert(tr(u"Не найдены значения параметра {}.", u"No values found for parameter {}.")
+                    .format(settings["package_param"]), exitscript=True)
+    package = select_list.SelectFromList.show(
+        packages, title=tr(u"Выберите комплект для подсчёта", u"Select a package to calculate"),
+        button_name=tr(u"Выполнить подсчёт", u"Calculate"), multiselect=False)
+    if not package:
+        script.exit()
 processed, sections = route_quantities.summarize(systems, settings, package)
 print_report(script.get_output(), package, len(systems), processed,
              [settings[key] for key in route_quantities_settings.KEYS[1:]], sections)

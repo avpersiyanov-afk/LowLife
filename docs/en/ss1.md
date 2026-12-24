@@ -17,7 +17,7 @@ Before placing, all instances of the chosen cross-connect and entry types on the
 - **Telecom shafts** — instances of one «Generic Model» family whose type or instance has the «СС» checkbox (a Yes/No parameter) ticked; shafts of other systems have other checkboxes ticked.
 - **Cross-connect and entry families** loaded into the project.
 - **An architectural link** with «Прихожая» (hallway), «Коридор»/«Вестибюль» (corridor/lobby) rooms and the doors between them; apartment rooms have a «Lot name», and with several sections — a «Section number».
-- **Parameters on the equipment**: «Room» and «Device address» — easiest to create with the «Shared parameters» button (system «SS1», see [parameters.md](parameters.md)).
+- **Parameters on the equipment**: «Room» and «Device address» — easiest to create with the «Adapt for LL» → «Project and shared parameters» button (system «SS1», see [parameters.md](parameters.md)).
 
 ## Settings (Shift+click)
 

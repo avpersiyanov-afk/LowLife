@@ -14,7 +14,7 @@ def test_connections_wait_for_regeneration(monkeypatch):
         return Obj(X=x,Y=y,Z=z)
     monkeypatch.setitem(sys.modules,'clr',Obj(AddReference=lambda _:None))
     monkeypatch.setitem(sys.modules,'Autodesk.Revit.DB',Obj(ElementId=int,XYZ=point,Line=None))
-    monkeypatch.setitem(sys.modules,'lowlife.params',Obj(get_string_param=None,set_param_any=None))
+    monkeypatch.setitem(sys.modules,'lowlife.params',Obj(get_string_param=None,set_schematic_address=None,set_param_any=None))
     monkeypatch.setitem(sys.modules,'lowlife.scs',Obj(safe_element_name=None))
     path=Path(adapter.__file__).with_name('skud_schematic_sync.py')
     spec=importlib.util.spec_from_file_location('lab_sync',path)
@@ -74,7 +74,8 @@ def test_sps_branch_endpoints_reach_real_rows(monkeypatch, inline):
 
     monkeypatch.setitem(sys.modules, 'Autodesk.Revit.DB', Obj(XYZ=lambda *args: args))
     monkeypatch.setitem(sys.modules, 'lowlife.params', Obj(
-        get_string_param=lambda el, name: 'A' if inline else 'B', set_param_any=lambda *args: None))
+        get_string_param=lambda el, name: 'A' if inline else 'B', set_schematic_address=lambda *args: True,
+        set_param_any=lambda *args: None))
     monkeypatch.setitem(sys.modules, 'lowlife.sot_schematic', Obj(
         draw_segment=draw, draw_horizontal_line=None, delete_elements=lambda *args: None,
         MM_TO_FT=1., STEP_MM=10, TOP_LINE_MM=10, BOTTOM_LINE_MM=-10,

@@ -170,3 +170,13 @@ def test_build_segment_list_text():
 
 def test_build_segment_list_text_no_cables():
     assert sc.build_segment_list_text([], fo_count=0, utp_count=0) == u"Всего кабелей:"
+
+
+def test_mixed_route_trunking_is_counted_once():
+    segments = {i: {"pt": FakeXYZ(i, 0, 0), "install": method}
+                for i, method in enumerate([u"Труба", u"Короб", u"Лоток", u"Труба открыто", u""])}
+    result = sc.calc_lengths(segments, list(range(5)), u"Лоток", u"Труба", u"Труба открыто", u"Короб")
+    assert result == pytest.approx([sc.FT_TO_M * n for n in (4, 1, 1, 1, 1)])
+    from lowlife.service_circuit_lengths import classify_lengths
+    parts = classify_lengths([(5, u"Короб")])
+    assert (parts.box, parts.pipe, parts.unknown) == (5, 0, 0)

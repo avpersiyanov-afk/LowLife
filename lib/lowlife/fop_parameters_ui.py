@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Окно кнопки «Параметры в ФОП» (Tools.panel/FopParameters).
+Окно параметров команды «Адаптация для LL» (Tools.panel/FopParameters).
 
 Показывает параметры, нужные кнопкам выбранных систем (fop_catalog), —
 с примером имени, типом данных, экземпляр/тип и категориями привязки;
@@ -10,7 +10,7 @@
 системы, файл ФОП (подключённый к Revit, другой или новый), группа в ФОП и
 префикс примеров.
 
-show_dialog(app) → dict или None (отмена):
+show_dialog(app, category=None) → dict или None (отмена):
     rows           — все строки (fop_catalog.Row; работать с отмеченными)
     sp_path        — путь к ФОП (подключить, если отличается от текущего)
     create_file    — True, если файл по sp_path нужно сначала создать
@@ -139,7 +139,7 @@ def _file_dialog(fn, **kwargs):
         return fn(**kwargs)
 
 
-def show_dialog(app):
+def show_dialog(app, category=None):
     saved = read_system_settings()
     shared = settings_core.read_shared()
 
@@ -153,7 +153,9 @@ def show_dialog(app):
     }
 
     win = Window()
-    win.Title = tr(TITLE)
+    caption = (tr(u"Параметры семейства · {}", u"Family parameters · {}").format(
+        tr(fop_catalog.CATEGORY_TITLES[category])) if category else tr(TITLE))
+    win.Title = caption
     win.Width = 1180
     win.Height = 760
     win.WindowStartupLocation = WindowStartupLocation.CenterScreen
@@ -165,15 +167,14 @@ def show_dialog(app):
     header.Margin = Thickness(16, 12, 16, 8)
     DockPanel.SetDock(header, Dock.Top)
 
-    title = _label(tr(TITLE), bold=True)
+    title = _label(caption, bold=True)
     title.FontSize = 16
     header.Children.Add(title)
     header.Children.Add(_label(
-        tr(u"Список параметров, нужных кнопкам LowLife выбранных систем. Имена в столбце "
-        u"«Имя параметра» — пример: поменяйте их под соглашение проекта (двойной клик "
-        u"по ячейке). Отмеченные параметры будут созданы в файле ФОП (если их там ещё "
-        u"нет) и привязаны к указанным категориям проекта; уже существующие "
-        u"привязки дополняются, а не заменяются."),
+        (tr(u"Показаны только параметры этой категории. Отметьте нужные поля. Тип и привязка берутся из каталога LL. Изменения семейства нужно сохранить отдельно.",
+            u"Only this category is shown. Select fields to add. The LL catalog specifies data types and bindings. Save family changes separately.")
+         if category else tr(u"Выберите системы и отметьте параметры проекта. Дважды щёлкните имя для правки. LL дополнит существующие привязки. Создание определений в ФОП включается отдельно.",
+                             u"Select systems and project parameters. Double-click a name to edit. LL extends existing bindings. Enable file writes separately.")),
         gray=True, margin=Thickness(0, 4, 0, 0)))
 
     # --- системы ---
@@ -181,6 +182,8 @@ def show_dialog(app):
     systems_panel = WrapPanel()
     system_boxes = {}
     for system_id in fop_catalog.SYSTEM_IDS:
+        if category and not any(category in spec.categories.get(system_id, ()) for spec in fop_catalog.CATALOG):
+            continue
         cb = CheckBox()
         cb.Content = tr(fop_catalog.SYSTEM_TITLES[system_id])
         cb.IsChecked = True
@@ -270,17 +273,21 @@ def show_dialog(app):
     opts.Children.Add(write_fop_box)
     write_box = CheckBox()
     write_box.Content = tr(u"Вписать имена в настройки кнопок выбранных систем")
-    write_box.IsChecked = True
+    write_box.IsChecked = not category
     write_box.Margin = Thickness(0, 4, 0, 0)
-    opts.Children.Add(write_box)
+    if not category:
+        opts.Children.Add(write_box)
     header.Children.Add(opts)
     header.Children.Add(_label(
+        (tr(u"Для RFA нужен исходный ФОП. Запись новых определений действует сразу, даже при отмене правок семейства. Настройки команд и параметры проекта сохраняются без изменений.",
+            u"An RFA requires the original shared file. Definitions written to it persist even if family edits are discarded. Project bindings and command settings stay unchanged.")
+         if category else
         tr(u"Имена, уже введённые в настройках кнопок, подставлены как есть. Если в ФОП "
         u"есть похожий параметр (например «Длина проводника» с префиксом проекта), он "
         u"подставлен вместо примера — столбец «В ФОП». Параметр, который уже есть в ФОП "
         u"(в любой группе), берётся оттуда. Параметры, которых нет ни в ФОП, ни в "
         u"проекте, создаются в ФОП только при включённом «Записывать в ФОП», иначе "
-        u"пропускаются. Префикс меняет только примеры, которые вы не правили."),
+        u"пропускаются. Префикс меняет только примеры, которые вы не правили.")),
         gray=True, margin=Thickness(0, 4, 0, 6)))
 
     # --- таблица ---
@@ -318,13 +325,15 @@ def show_dialog(app):
         return bool(write_fop_box.IsChecked)
 
     def selected_systems():
-        return [s for s in fop_catalog.SYSTEM_IDS if system_boxes[s].IsChecked]
+        return [s for s in fop_catalog.SYSTEM_IDS if s in system_boxes and system_boxes[s].IsChecked]
 
     def rebuild(*_args):
         commit()
         old = dict((r.key, r) for r in state["rows"])
-        rows = fop_catalog.build_rows(selected_systems(), saved, shared, state["prefix"])
+        rows = fop_catalog.build_rows(selected_systems(), saved, shared, state["prefix"], category)
         for r in rows:
+            if category:
+                r.Checked = False
             prev = old.get(r.key)
             if prev is not None:
                 r.Name = prev.Name
@@ -394,7 +403,8 @@ def show_dialog(app):
     right.Orientation = Orientation.Horizontal
     right.HorizontalAlignment = HorizontalAlignment.Right
     cancel_btn = _button(tr(u"Отмена"))
-    ok_btn = _button(tr(u"Добавить в ФОП и привязать"), bold=True)
+    ok_btn = _button(tr(u"Добавить в семейство", u"Add to family") if category else
+                     tr(u"Применить к проекту", u"Apply to project"), bold=True)
     ok_btn.Margin = Thickness(0)
     right.Children.Add(cancel_btn)
     right.Children.Add(ok_btn)
@@ -415,6 +425,9 @@ def show_dialog(app):
         commit()
         rows = state["rows"]
         problems = []
+        if not write_fop() and (state["create_file"] or (category and not state["sp_path"])):
+            problems.append(tr(u"Выберите существующий ФОП или разрешите запись в новый.",
+                               u"Choose an existing shared file or enable writing a new one."))
         if write_fop() and not state["sp_path"]:
             problems.append(tr(u"Не выбран файл ФОП, куда записывать параметры."))
         group = (group_box.Text or u"").strip()
@@ -447,3 +460,76 @@ def show_dialog(app):
     ui_theme.apply(win).ShowDialog()
 
     return state["result"]
+
+
+def selected_file(app, choice):
+    path = choice["sp_path"]
+    write_fop = choice["write_fop"]
+    sp_file = None
+
+    if path and (write_fop or not choice["create_file"]):
+        if choice["create_file"] and not fop_setup.create_file(path):
+            raise ValueError(tr(u"Не удалось создать файл ФОП:\n{}").format(path))
+
+        if path == fop_setup.connected_path(app):
+            _path, sp_file = fop_setup.connected_file(app)
+        else:
+            sp_file = fop_setup.open_file(app, path)
+        if sp_file is None:
+            raise ValueError(tr(u"Не удалось открыть файл ФОП:\n{}").format(path))
+    return sp_file
+
+
+def run_project(doc):
+    from pyrevit import script
+    app = doc.Application
+    choice = show_dialog(app)
+    if not choice:
+        return
+    path = choice["sp_path"]
+    write_fop = choice["write_fop"]
+    sp_file = selected_file(app, choice)
+    rows = [r for r in choice["rows"] if r.Checked]
+    report = fop_setup.add_and_bind(doc, app, sp_file, choice["group"], rows, write_fop)
+    rows = [r for r in rows if r.key in report.successful_keys]
+
+    written = []
+    if choice["write_settings"]:
+        updates = fop_catalog.settings_updates(rows, read_system_settings())
+        written = write_system_settings(updates)
+
+    # --- отчёт ---
+    output = script.get_output()
+    output.print_md(u"## {}".format(tr(TITLE)))
+    output.print_md(tr(u"Файл ФОП: `{}`{}").format(
+        path or tr(u"не выбран"), u"" if write_fop else tr(u" (запись в ФОП выключена)")))
+
+    def section(title, lines):
+        if lines:
+            output.print_md(u"### {} ({})".format(title, len(lines)))
+            for line in lines:
+                output.print_md(u"- {}".format(line))
+
+    section(tr(u"Созданы в ФОП"), report.created)
+    section(tr(u"Уже были в ФОП или проекте"), report.reused)
+    section(tr(u"Добавлены привязки"), report.bound)
+    section(tr(u"Уже привязаны ко всем категориям"), report.already)
+    section(tr(u"Пропущены — нет ни в ФОП, ни в проекте (запись в ФОП выключена)"), report.skipped)
+    section(tr(u"Предупреждения"), report.warnings)
+    section(tr(u"Ошибки"), report.errors)
+    if written:
+        output.print_md(tr(u"Имена вписаны в настройки: {}").format(u", ".join(written)))
+
+    forms.alert(
+        tr(u"Готово.\n\n"
+        u"Создано в ФОП: {}\n"
+        u"Добавлено привязок: {}\n"
+        u"Уже привязаны: {}\n"
+        u"Пропущено (нет в ФОП): {}\n"
+        u"Предупреждения: {}\n"
+        u"Ошибки: {}\n\n"
+        u"Подробности — в окне вывода pyRevit.").format(
+            len(report.created), len(report.bound), len(report.already), len(report.skipped),
+            len(report.warnings), len(report.errors)),
+        title=tr(TITLE),
+    )

@@ -44,13 +44,14 @@ def _doc_key(doc):
 
 
 class RoomRecord(object):
-    __slots__ = ("room", "number", "name", "level_name", "bbox", "is_host", "room_id")
+    __slots__ = ("room", "number", "name", "level_name", "bbox", "is_host", "room_id", "level_z")
 
-    def __init__(self, room, number, name, level_name, bbox, is_host):
+    def __init__(self, room, number, name, level_name, bbox, is_host, level_z=None):
         self.room = room
         self.number = number
         self.name = name
         self.level_name = level_name
+        self.level_z = level_z
         self.bbox = bbox  # (XYZ min, XYZ max) в координатах хоста, либо None
         self.is_host = is_host  # помещение из самой модели, а не из связи
         try:
@@ -141,11 +142,15 @@ def _collect_from(source_doc, transform, is_host):
     for room in rooms:
         if not _room_placed(room):
             continue
+        level_name = _room_level_name(room)
+        z = None
+        if not is_host and level_name:
+            z = transform.OfPoint(XYZ(0, 0, room.Level.ProjectElevation)).Z
         records.append(RoomRecord(
             room=room,
             number=_room_number(room),
             name=_room_name(room),
-            level_name=_room_level_name(room),
+            level_name=level_name, level_z=z,
             bbox=_room_bbox_host(room, transform),
             is_host=is_host,
         ))
@@ -211,8 +216,8 @@ def filter_for_view(records, doc, view):
     (_host_visible_room_ids: уровень/View Range/обрезка/фаза — всё, что
     знает про это сам Revit). Для помещений из связей такой проверки нет
     (элементы связи не входят в FilteredElementCollector(doc, view.Id)),
-    поэтому для них — по совпадению имени уровня с уровнем активного вида
-    (room_finder_core.same_level: код корпуса «ПЧ» = «0» = «00»); грубее, но обычно ровно то, что нужно: «помещения этого этажа».
+    поэтому для них сравниваем отметки в координатах хоста и имена уровней
+    с учётом синонимов корпуса «ПЧ», «0» и «00».
 
     Возвращает (filtered, narrowed). narrowed=False и filtered=records
     (без изменений), если сузить нечем (вид без уровня, например 3D/лист)
@@ -233,7 +238,7 @@ def filter_for_view(records, doc, view):
             if r.room_id in host_ids:
                 filtered.append(r)
             continue
-        if view_level_name is not None and same_level(r.level_name, view_level_name):
+        if view_level_name is not None and same_level(r.level_name, view_level_name, r.level_z, view_level.ProjectElevation):
             filtered.append(r)
 
     if not filtered:
@@ -293,7 +298,7 @@ def level_mismatch_hint(record, view, number_display=None):
 
     if not active_level_name or not record.level_name:
         return None
-    if same_level(record.level_name, active_level_name):
+    if same_level(record.level_name, active_level_name, record.level_z, active_level.ProjectElevation):
         return None
 
     if number_display is None:

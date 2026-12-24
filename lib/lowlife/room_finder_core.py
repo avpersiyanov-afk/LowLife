@@ -31,8 +31,11 @@ def level_key(name):
     return u" ".join(tokens)
 
 
-def same_level(a, b):
-    """True, если имена уровней совпадают с учётом синонимов корпуса."""
+def same_level(a, b, linked_z=None, host_z=None):
+    """Совпадение отметок с точностью 1 мм или имён с учётом синонимов корпуса."""
+    # A linked model may use another language or naming scheme at the same elevation.
+    if linked_z is not None and host_z is not None and abs(linked_z - host_z) <= 1.0 / 304.8:
+        return True
     if not a or not b:
         return False
     return a == b or level_key(a) == level_key(b)

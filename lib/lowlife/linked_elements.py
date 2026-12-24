@@ -116,8 +116,8 @@ def loaded_links(doc):
     return result
 
 
-def selected_items(uidoc):
-    u"""Выбранные элементы модели и (Revit 2023+) элементы связей."""
+def selected_items(uidoc, linked_references=None):
+    u"""Текущее выделение или только явно переданные ссылки из PickObjects."""
     doc = uidoc.Document
     items = []
     seen = set()
@@ -132,10 +132,12 @@ def selected_items(uidoc):
         items.append(Item(el, el_doc, link))
 
     linked_refs = []
-    try:
-        refs = list(uidoc.Selection.GetReferences())
-    except Exception:
-        refs = []
+    refs = linked_references
+    if refs is None:
+        try:
+            refs = list(uidoc.Selection.GetReferences())
+        except Exception:
+            refs = []
     for ref in refs:
         try:
             if ref.LinkedElementId != ElementId.InvalidElementId:
@@ -146,7 +148,7 @@ def selected_items(uidoc):
     # Экземпляр связи, через который выбран её элемент, сам по себе тоже
     # оказывается в GetElementIds — его пропускаем, зумируем к элементу.
     links_via_refs = set(_id_int(r.ElementId) for r in linked_refs)
-    for eid in uidoc.Selection.GetElementIds():
+    for eid in (uidoc.Selection.GetElementIds() if linked_references is None else []):
         if _id_int(eid) in links_via_refs:
             continue
         add(doc.GetElement(eid), doc, None)

@@ -105,7 +105,8 @@ RENUMBER_EXISTING = True
 
 with revit.Transaction("Clear stray SKUD route addresses"):
     stray_cleared = clear_stray_address_params(
-        doc, [ADDR_PARAM, ADDR_PREV_PARAM], set([ROUTE_TYPE_ID, RISER_TYPE_ID])
+        doc, [ADDR_PARAM, ADDR_PREV_PARAM], set([ROUTE_TYPE_ID, RISER_TYPE_ID]),
+        workset_filter_key=settings["workset_filter_key"]
     )
 
 

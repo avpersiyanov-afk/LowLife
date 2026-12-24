@@ -33,6 +33,12 @@ def detect_electrical_system_type(el):
 
 def electrical_system_types(el, free_only=False):
     """Тип каждого электрического коннектора, при необходимости только свободного."""
+    for connector in electrical_connectors(el, free_only):
+        yield connector.ElectricalSystemType
+
+
+def electrical_connectors(el, free_only=False):
+    """Expose the actual port when Revit cannot disambiguate by owner id."""
     mep_model = getattr(el, "MEPModel", None)
     connector_mgr = getattr(mep_model, "ConnectorManager", None) if mep_model else None
 
@@ -61,7 +67,7 @@ def electrical_system_types(el, free_only=False):
             continue
 
         if isinstance(system_type, ElectricalSystemType):
-            yield system_type
+            yield c
 
 
 def count_electrical_connectors(el):
@@ -139,11 +145,26 @@ def resolve_system_type(name):
 
 
 def _try_create(doc, ids, system_type, system_type_name):
+    # Revit may leave an empty system behind after a null result from the
+    # owner overload on a dual outlet. Bind directly to the unused port.
+    device = doc.GetElement(ids[0]) if len(ids) == 1 else None
+    multi = device is not None and sum(1 for t in electrical_system_types(device)
+                                       if t == system_type) > 1
     try:
-        system = ElectricalSystem.Create(doc, ids, system_type)
+        system = None if multi else ElectricalSystem.Create(doc, ids, system_type)
     except Exception as ex:
         return None, tr(u"не удалось создать цепь типа «{}»: {}").format(system_type_name, ex)
 
+    if system is None and device is not None:
+        for port in electrical_connectors(device, free_only=True):
+            if port.ElectricalSystemType != system_type:
+                continue
+            try:
+                system = ElectricalSystem.Create(port, system_type)
+            except Exception:
+                continue
+            if system is not None:
+                break
     if system is None:
         return None, tr(u"Revit не создал цепь")
 

@@ -217,7 +217,8 @@ def _create_segments(doc, tray, points):
             doc, tray_type, None, fire_boxes.reference_level_id(tray),
             DB.XYZ(*first), DB.XYZ(*second),
             width, height)
-        fire_boxes.assign_workset(segment, getattr(tray, "WorksetId", None))
+        if doc.IsWorkshared:
+            fire_boxes.assign_workset(segment, tray.WorksetId)
         result.append(segment)
     doc.Regenerate()
     return result
@@ -228,14 +229,23 @@ def _connected_ends(port):
             and ref.ConnectorType == DB.ConnectorType.End and port.IsConnectedTo(ref)]
 
 
-def _inside_port(hit, port, tolerance):
+def _inside_port(hit, port, tolerance, mate=None):
     """Bound the entire intersection in port coordinates, including rotated bends."""
     if port.Shape != DB.ConnectorProfileType.Rectangular:
         return False
     width, height = fire_boxes.connector_dimensions(port)
+    depth = tolerance
+    if mate is not None and isinstance(port.Owner, CableTray) and isinstance(mate.Owner, CableTray):
+        # A fitting-free bend has two square ends. Only their projected overlap
+        # at the common connector is valid, never a remote crossing.
+        axis = port.CoordinateSystem.BasisZ
+        frame = mate.CoordinateSystem
+        if axis.DotProduct(frame.BasisZ) <= 1e-8 and fire_boxes.matching_sections(port, mate):
+            depth += (abs(axis.DotProduct(frame.BasisX)) * mate.Width +
+                      abs(axis.DotProduct(frame.BasisY)) * mate.Height) / 2.0
     local = DB.SolidUtils.CreateTransformed(hit, port.CoordinateSystem.Inverse)
     try:
-        return all(abs(p.Z) <= tolerance and abs(p.X) <= width / 2.0 + tolerance
+        return all(abs(p.Z) <= depth and abs(p.X) <= width / 2.0 + tolerance
                    and abs(p.Y) <= height / 2.0 + tolerance
                    for p in tray_boxes._box_points(local.GetBoundingBox()))
     finally:
@@ -251,7 +261,7 @@ def _local_contact(element, other, hit):
             if (ref.Owner.Id == other.Id and ref.Owner.Document.Equals(other.Document)
                     and ref.IsConnected and ref.IsConnectedTo(port)
                     and port.Origin.DistanceTo(ref.Origin) <= tolerance
-                    and _inside_port(hit, port, tolerance) and _inside_port(hit, ref, tolerance)):
+                    and _inside_port(hit, port, tolerance, ref) and _inside_port(hit, ref, tolerance, port)):
                 return True
     return False
 
@@ -294,7 +304,13 @@ def _replace_route(doc, tray, points, sources):
     for first, second, point in zip(created, created[1:], points[1:-1]):
         fitting = fire_boxes.join(doc, [first, second], DB.XYZ(*point))
         doc.Regenerate()
-        members = fire_boxes.fitting_members(fitting) if fitting is not None else {}
+        if fitting is None:
+            # Fitting-free trays meet at directly connected ends.
+            a, b = [fire_boxes.nearest_connector(el, DB.XYZ(*point)) for el in (first, second)]
+            if not a.IsConnectedTo(b):
+                raise ValueError(tr(u"Лотки не соединились.", u"The cable trays did not connect."))
+            continue
+        members = fire_boxes.fitting_members(fitting)
         connected = fire_boxes.connected_curves(fitting, members)
         if not all(_id_int(el.Id) in connected for el in (first, second)):
             raise ValueError(tr(u"\u041d\u0435 \u0432\u0441\u0435 \u043e\u0442\u0432\u043e\u0434\u044b \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0435\u043d\u044b.", u"Some bends are disconnected."))

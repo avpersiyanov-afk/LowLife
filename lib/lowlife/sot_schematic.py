@@ -32,7 +32,7 @@ from Autodesk.Revit.DB import (
     ElementTransformUtils, IndependentTag, TagOrientation, Reference
 )
 
-from lowlife.params import get_string_param, set_param_any
+from lowlife.params import get_string_param, set_param_any, set_schematic_address
 
 MM_TO_FT = 1.0 / 304.8
 
@@ -665,7 +665,7 @@ def _place_room_group(doc, view, x_pos, room_key, valid_devices, room_param_name
             _t0 = time.time()
             address_value = get_string_param(device, address_param_name)
             if address_value:
-                set_param_any(node_instance, address_param_name, address_value)
+                set_schematic_address(node_instance, address_param_name, address_value)
 
             room_value = get_string_param(device, room_param_name)
             if room_value:
@@ -1039,7 +1039,7 @@ def sync_rooms_in_level(doc, view, level_label, current_level_y, level_dy, room_
 
                 address_value = get_string_param(device, address_param_name)
                 if instance is not None and address_value:
-                    set_param_any(instance, address_param_name, address_value)
+                    set_schematic_address(instance, address_param_name, address_value)
 
                 room_value = get_string_param(device, room_param_name)
                 if instance is not None and room_value:

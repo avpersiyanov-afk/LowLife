@@ -8,7 +8,7 @@
 """
 
 from lowlife.element_ids import id_value
-from lowlife.scs import get_workset_name, safe_element_name
+from lowlife.scs import system_scope_name, safe_element_name
 
 
 CONTROLLER_WORKSET_KEYWORD = u""
@@ -17,7 +17,7 @@ CONTROLLER_TYPE_KEYWORD = u""
 
 def is_controller(el, workset_keyword, type_keyword):
     """Контроллер — рабочий набор содержит workset_keyword И имя типа содержит type_keyword."""
-    ws = get_workset_name(el)
+    ws = system_scope_name(el)
     if not ws or workset_keyword.lower() not in ws.lower():
         return False
 

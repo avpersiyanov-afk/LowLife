@@ -143,13 +143,19 @@ def create_route_line_segments(doc, view, segments, clear_previous=True):
         except:
             pass
 
+    from lowlife.dwg_transfer import placement_same_view
+    plane = placement_same_view(view)
     created_ids = []
 
     for p1, p2 in segments:
         if p1 is None or p2 is None:
             continue
         try:
-            line = Line.CreateBound(p1, p2)
+            # Devices and route nodes can be at different mounting heights.
+            a, b = plane.point(p1), plane.point(p2)
+            if a.DistanceTo(b) < doc.Application.ShortCurveTolerance:
+                continue
+            line = Line.CreateBound(a, b)
         except:
             continue
         try:

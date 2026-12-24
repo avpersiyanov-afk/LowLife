@@ -18,6 +18,19 @@ def test_empty_unknown_repeated_and_rounding():
     assert rq.calculate([])["groups_count"] == 0
 
 
+def test_starter_labels_and_all_circuits_without_base_lengths():
+    systems = [Circuit(route=u"Труба 1,5 м; Лоток 2 м; Труба откр. 5 м; Короб 3 м"),
+               Circuit(route=u"Tray 2.5 m; Conduit 1 m; Exposed conduit 4 m; Trunking 7 m"),
+               Circuit(route=u"Труба 42 мм; Лоток 10 м2")]
+    count, sections = rq.summarize(systems, dict(package_param="", route_method_param="",
+                                                 route_method_reserve_param="route"), "all")
+    assert count == 3
+    assert sections[0]["parsed_items"] == 8
+    assert sections[0]["unmatched"] == 1
+    assert sections[0]["result"][:2] == [(u"Труба", 1.5), (u"Лоток", 2)]
+    assert sections[1]["result"] == []
+
+
 class Parameter(object):
     def __init__(self, value):
         self.value = value

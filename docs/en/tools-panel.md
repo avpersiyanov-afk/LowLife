@@ -2,7 +2,7 @@
 
 # The Tools panel — general tools
 
-Buttons not tied to a discipline. This page describes the ones without their own guide; «Views by level», «Equipment tags», «Spell check» and «Shared parameters» have separate pages (links in the [README](../../README.en.md#panels-and-buttons)).
+Buttons not tied to a discipline. This page describes the ones without their own guide; «Views by level», «Equipment tags», «Spell check» and «Adapt for LL» → «Project and shared parameters» have separate pages (links in the [README](../../README.en.md#panels-and-buttons)).
 
 All model changes the buttons make are undone with **Ctrl+Z**.
 

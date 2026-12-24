@@ -160,12 +160,6 @@ def run_create_cable_tray_button(doc, uidoc, tray_type_filter, workset_filter=DE
     script (exitscript) if the type or workset can't be resolved to exactly
     one match.
     """
-    if not doc.IsWorkshared:
-        forms.alert(
-            tr(u"В проекте не включена совместная работа — рабочие наборы недоступны."),
-            exitscript=True
-        )
-
     tray_types = find_cable_tray_types(doc, tray_type_filter)
     if not tray_types:
         forms.alert(
@@ -183,35 +177,29 @@ def run_create_cable_tray_button(doc, uidoc, tray_type_filter, workset_filter=DE
         )
     tray_type = tray_types[0]
 
-    worksets = find_worksets(doc, workset_filter)
-    if not worksets:
-        forms.alert(
-            tr(u"Не найден рабочий набор, содержащий «{}» в имени.\n\n"
-            u"Создайте такой рабочий набор или поменяйте текст в настройках "
-            u"кнопки (Shift+клик).").format(workset_filter),
-            exitscript=True
-        )
-    if len(worksets) > 1:
-        forms.alert(
-            tr(u"Найдено несколько рабочих наборов с «{}» в имени ({} шт.) — "
-            u"уточните имена рабочих наборов в проекте или текст в настройках "
-            u"кнопки (Shift+клик).").format(workset_filter, len(worksets)),
-            exitscript=True
-        )
-    workset = worksets[0]
+    if doc.IsWorkshared:
+        worksets = find_worksets(doc, workset_filter)
+        if not worksets:
+            forms.alert(
+                tr(u"Не найден рабочий набор, содержащий «{}» в имени.\n\n"
+                u"Создайте такой рабочий набор или поменяйте текст в настройках "
+                u"кнопки (Shift+клик).").format(workset_filter),
+                exitscript=True
+            )
+        if len(worksets) > 1:
+            forms.alert(
+                tr(u"Найдено несколько рабочих наборов с «{}» в имени ({} шт.) — "
+                u"уточните имена рабочих наборов в проекте или текст в настройках "
+                u"кнопки (Shift+клик).").format(workset_filter, len(worksets)),
+                exitscript=True
+            )
+        workset = worksets[0]
 
-    set_active_workset(doc, workset)
+        set_active_workset(doc, workset)
 
     if not hasattr(uidoc, "PostRequestForElementTypePlacement"):
-        forms.alert(
-            tr(u"Эта версия Revit не поддерживает запуск инструмента вставки типа "
-            u"из API (UIDocument.PostRequestForElementTypePlacement).\n\n"
-            u"Активный рабочий набор уже переключён на «{}» — запустите "
-            u"инструмент «Лоток» вручную и выберите тип «{}».").format(
-                workset.Name, _safe_type_name(tray_type)
-            ),
-            exitscript=True
-        )
+        forms.alert(tr(u"Выберите тип лотка «{}» вручную.", u"Select tray type '{}' manually.").format(
+            _safe_type_name(tray_type)), exitscript=True)
 
     uidoc.PostRequestForElementTypePlacement(tray_type)
 
