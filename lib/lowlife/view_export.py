@@ -18,9 +18,10 @@ from lowlife.link_datums_core import natural_key
 
 
 class _Option(object):
-    def __init__(self, name, value):
+    def __init__(self, name, value, file_name=None):
         self.name = name
         self.value = value
+        self.file_name = file_name or name
 
 
 def _view_option(view, db):
@@ -28,7 +29,9 @@ def _view_option(view, db):
         return None
     name = view.Name
     if isinstance(view, db.ViewSheet):
-        name = u"{} - {}".format(view.SheetNumber, name)
+        number = view.SheetNumber
+        return _Option(u"{} - {}".format(number, name), view,
+                       u"{}_{}".format(number.strip(), name.strip()))
     return _Option(name, view)
 
 
@@ -39,7 +42,7 @@ def _view_options(doc, db, sheets):
     return sorted(filter(None, views), key=lambda option: natural_key(option.name))
 
 
-def _file_stem(name, invalid_chars):
+def _file_stem(name, invalid_chars, fallback=u"View"):
     stem = u"".join(u"_" if char in invalid_chars else char for char in name)
     stem = stem[:150].strip().rstrip(u". ")
     # Windows treats device names as reserved even with an extension.
@@ -47,23 +50,24 @@ def _file_stem(name, invalid_chars):
     if device in (u"CON", u"PRN", u"AUX", u"NUL") or (
             device[:3] in (u"COM", u"LPT") and device[3:] in tuple(u"123456789¹²³")):
         stem = u"_" + stem
-    return stem or u"View"
+    return stem or fallback
 
 
-def _create_export_folder(root):
-    """Reserve a fresh directory for the whole batch, even within one second."""
-    base = os.path.join(root, datetime.now().strftime("%y%m%d_%H-%M-%S"))
-    folder = base
-    suffix = 2
-    while True:
+def _create_export_folder(folder, formats):
+    """Prepare a set's format folders and reserve existing names across formats."""
+    targets = {}
+    used = set()
+    for fmt in formats:
+        target = os.path.join(folder, fmt)
         try:
-            os.makedirs(folder)
-            return folder
+            os.makedirs(target)
         except OSError as exc:
-            if exc.errno != errno.EEXIST or not os.path.lexists(folder):
+            if exc.errno != errno.EEXIST or not os.path.isdir(target):
                 raise
-            folder = u"{} ({})".format(base, suffix)
-            suffix += 1
+        targets[fmt] = target
+        used.update(os.path.splitext(name)[0].lower() for name in os.listdir(target)
+                    if name.lower().endswith("." + fmt.lower()))
+    return targets, used
 
 
 def _export_view(doc, view, folder, stem, format_name, options):
@@ -162,7 +166,8 @@ def run(doc, config_mode=False):
 
     options = []
     try:
-        for format_name in selected_formats or config["formats"]:
+        formats = selected_formats or config["formats"]
+        for format_name in formats:
             name = config["setups"].get(format_name)
             export_options = settings.export_options(doc, DB, format_name, name)
             options.append((format_name, export_options))
@@ -175,14 +180,23 @@ def run(doc, config_mode=False):
         invalid_chars = set(unicode(char) for char in Path.GetInvalidFileNameChars())
         failures = []
         completed = 0
-        used = set()
-        folder = _create_export_folder(config["folder"])
-        targets = {}
-        for format_name, _ in options:
-            targets[format_name] = os.path.join(folder, format_name)
-            os.mkdir(targets[format_name])
+        from lowlife.params import get_string_param
+        kit_param = settings.kit_parameter(config)
+        no_kit = tr(u"Без комплекта", u"No set")
+        day = os.path.join(config["folder"], datetime.now().strftime("%y%m%d"))
+        groups = {}
+        planned = []
         for option in selected:
-            stem = _file_stem(option.name, invalid_chars)
+            kit = get_string_param(option.value, kit_param) if kit_param else None
+            kit_name = _file_stem(kit or u"", invalid_chars, no_kit)
+            folder = os.path.join(day, kit_name)
+            key = os.path.normcase(folder)
+            if key not in groups:
+                groups[key] = _create_export_folder(folder, formats)
+            planned.append((option, key))
+        for option, key in planned:
+            targets, used = groups[key]
+            stem = _file_stem(option.file_name, invalid_chars)
             base = stem
             suffix = 2
             while stem.lower() in used:
@@ -212,6 +226,8 @@ def run(doc, config_mode=False):
             export_options.Dispose()
 
     if completed and config["open_folder"]:
+        if len(groups) > 1:
+            folder = day
         try:
             open_path(folder)
         except Exception as exc:

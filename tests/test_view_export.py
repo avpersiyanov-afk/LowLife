@@ -27,9 +27,12 @@ def revit_api(monkeypatch):
 
 @pytest.fixture
 def export_ui(monkeypatch, revit_api, tmp_path):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+
     class View(SimpleNamespace):
         IsTemplate = False
         CanBePrinted = True
+        kit = "К1"
 
     class Sheet(View):
         pass
@@ -47,7 +50,8 @@ def export_ui(monkeypatch, revit_api, tmp_path):
     clock = Mock()
     clock.now.return_value = datetime(2026, 1, 5, 9, 7, 3)
     monkeypatch.setattr("lowlife.view_export.datetime", clock)
-    config = dict(folder=str(folder), formats=["DWG"], setups={}, open_folder=True)
+    config = dict(folder=str(folder), formats=["DWG"], setups={}, open_folder=True,
+                  sheet_kit_param="Комплект")
     assert settings._STORE.write(config)
     collector = api.DB.FilteredElementCollector = Mock()
     collector.return_value.OfClass.return_value = items
@@ -55,14 +59,16 @@ def export_ui(monkeypatch, revit_api, tmp_path):
     picker.show.return_value = None
     monkeypatch.setattr("lowlife.i18n.current", lambda: "ru")
     monkeypatch.setattr("lowlife.view_export.open_path", open_path)
+    monkeypatch.setitem(sys.modules, "lowlife.params", SimpleNamespace(
+        get_string_param=lambda el, name: el.kit if name == "Комплект" else None))
     monkeypatch.setitem(sys.modules, "System.IO", SimpleNamespace(
-        Path=SimpleNamespace(GetInvalidFileNameChars=lambda: [])))
+        Path=SimpleNamespace(GetInvalidFileNameChars=lambda: '/\\:*?"<>|')))
     monkeypatch.setitem(sys.modules, "lowlife.dialogs", SimpleNamespace(Forms=lambda: forms))
     monkeypatch.setitem(sys.modules, "lowlife.select_list", SimpleNamespace(
         CommandSwitchWindow=switch, SelectFromList=picker))
     return SimpleNamespace(switch=switch, picker=picker, forms=forms, open_path=open_path,
                            collector=collector, db=api.DB, doc=doc, config=config,
-                           batch=folder / "260105_09-07-03", clock=clock,
+                           batch=folder / "260105" / "К1", clock=clock,
                            output=api.script.get_output.return_value)
 
 
@@ -144,6 +150,8 @@ def test_format_in_list_overrides_default_only_for_this_run(
     run(ui.doc)
     ui.picker.show.assert_called_once()
     assert [call.args[4] for call in export.call_args_list] == expected
+    stem = "2_Схема" if mode == "Листы" else "План 2"
+    assert all(call.args[3] == stem for call in export.call_args_list)
     assert sorted(p.name for p in ui.batch.iterdir()) == sorted(expected)
     assert settings.load(ui.db) == ui.config
     ui.forms.alert.assert_not_called()
@@ -186,7 +194,13 @@ def test_cancel_first_run_does_not_save_settings(monkeypatch, export_ui):
     assert not ui.batch.exists()
 
 
-def test_first_run_saves_once_for_all_models_and_creates_separate_batches(monkeypatch, export_ui):
+@pytest.mark.parametrize("second_run, folder_name", [
+    (datetime(2026, 1, 5, 9, 7, 59), "260105"),
+    (datetime(2026, 1, 5, 18, 8, 0), "260105"),
+    (datetime(2026, 1, 6, 0, 0, 0), "260106"),
+])
+def test_first_run_saves_once_for_all_models_and_groups_by_day(
+        monkeypatch, export_ui, second_run, folder_name):
     ui = export_ui
     assert settings._STORE.write({})
     ui.switch.show.return_value = "Экспорт текущего"
@@ -197,12 +211,12 @@ def test_first_run_saves_once_for_all_models_and_creates_separate_batches(monkey
     export = Mock()
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
-    ui.clock.now.return_value = datetime(2026, 1, 5, 14, 33, 59)
+    ui.clock.now.return_value = second_run
     run(SimpleNamespace(Title="Другая модель", PathName="second.rvt", ActiveView=ui.doc.ActiveView))
     editor.assert_called_once()
     assert editor.call_args.args[-2:] == (True, {})
     assert export.call_count == 2
-    batches = [ui.batch, ui.batch.parent / "260105_14-33-59"]
+    batches = [ui.batch, ui.batch.parent.parent / folder_name / "К1"]
     assert [call.args[2] for call in export.call_args_list] == [str(p / "DWG") for p in batches]
     assert [call.args[0] for call in ui.open_path.call_args_list] == [str(p) for p in batches]
     for batch in batches:
@@ -210,6 +224,27 @@ def test_first_run_saves_once_for_all_models_and_creates_separate_batches(monkey
         assert not (batch / "PDF").exists()
     ui.forms.alert.assert_not_called()
     assert settings._STORE.read() == ui.config
+
+
+@pytest.mark.parametrize("mode", ["Листы", "Виды"])
+def test_split_by_kit_and_keep_names_independent(monkeypatch, export_ui, mode):
+    ui = export_ui
+    ui.switch.show.return_value = mode
+    cls = ui.db.ViewSheet if mode == "Листы" else ui.db.View
+    ui.collector.return_value.OfClass.return_value = [
+        cls(SheetNumber="1", Name="План", kit=kit)
+        for kit in [" К1 ", "К2/А", "", None, "К1"]]
+    ui.picker.show.side_effect = lambda items, **kwargs: items
+    export = Mock()
+    monkeypatch.setattr("lowlife.view_export._export_view", export)
+    run(ui.doc)
+    day = ui.batch.parent
+    stem = "1_План" if mode == "Листы" else "План"
+    assert [(Path(c.args[2]).relative_to(day).parts, c.args[3]) for c in export.call_args_list] == [
+        (("К1", "DWG"), stem), (("К2_А", "DWG"), stem),
+        (("Без комплекта", "DWG"), stem), (("Без комплекта", "DWG"), stem + " (2)"),
+        (("К1", "DWG"), stem + " (2)")]
+    ui.open_path.assert_called_once_with(str(day))
 
 
 def test_legacy_single_model_settings_apply_to_another_model(monkeypatch, export_ui):
@@ -221,6 +256,20 @@ def test_legacy_single_model_settings_apply_to_another_model(monkeypatch, export
     run(ui.doc)
     export.assert_called_once()
     ui.open_path.assert_called_once_with(str(ui.batch))
+
+
+def test_legacy_export_uses_documentation_kit_until_explicitly_configured(monkeypatch, export_ui):
+    ui = export_ui
+    old = dict(ui.config)
+    old.pop("sheet_kit_param")
+    assert settings._STORE.write({"old.rvt": old})
+    store = Mock()
+    store.read.return_value = {"sheet_kit_param": "Комплект"}
+    monkeypatch.setitem(sys.modules, "lowlife.documentation_check_settings",
+                        SimpleNamespace(SETTINGS=SimpleNamespace(store=store)))
+    assert settings.kit_parameter(settings.load(ui.db)) == "Комплект"
+    assert settings.kit_parameter(dict(old, sheet_kit_param="Раздел")) == "Раздел"
+    assert settings.kit_parameter(dict(old, sheet_kit_param="")) == ""
 
 
 def test_legacy_configs_match_saved_names_across_models(export_ui):
@@ -263,12 +312,12 @@ def test_no_export_for_unprintable_current(export_ui, view):
     assert not ui.batch.exists()
 
 
-@pytest.mark.parametrize("sheet,stem", [(True, "01 - План"), (False, "План")])
-def test_current_uses_named_setups_in_new_folder_for_same_second(export_ui, sheet, stem):
+@pytest.mark.parametrize("sheet,stem", [(True, "01_План - этаж 1"), (False, "План - этаж 1")])
+def test_current_uses_named_setups_and_matching_free_names_in_kit(export_ui, sheet, stem):
     ui = export_ui
     ui.switch.show.return_value = "Экспорт текущего"
     cls = ui.db.ViewSheet if sheet else ui.db.View
-    ui.doc.ActiveView = cls(Id=20, SheetNumber="01", Name="План")
+    ui.doc.ActiveView = cls(Id=20, SheetNumber="01", Name="План - этаж 1")
     ui.db.BaseExportOptions = Mock()
     ui.db.BaseExportOptions.GetPredefinedSetupNames.return_value = ["Слои"]
     dwg = ui.db.DWGExportOptions.GetPredefinedOptions.return_value
@@ -300,10 +349,8 @@ def test_current_uses_named_setups_in_new_folder_for_same_second(export_ui, shee
     ui.doc.Export = export
     run(ui.doc)
     assert old.read_bytes() == b"old"
-    assert not (ui.batch / "DWG").exists()
-    batch = ui.batch.with_name(ui.batch.name + " (2)")
     for fmt in ["DWG", "PDF"]:
-        assert (batch / fmt / (stem + "." + fmt.lower())).read_bytes() == b"new"
+        assert (ui.batch / fmt / (stem + " (2)." + fmt.lower())).read_bytes() == b"new"
     ui.clock.now.assert_called_once()
     ui.db.DWGExportOptions.GetPredefinedOptions.assert_called_once_with(ui.doc, "Слои")
     pdf.SetExportInBackground.assert_called_once_with(False)
@@ -330,7 +377,8 @@ def test_missing_setup_does_not_silently_change_export(export_ui):
 def test_invalid_export_root_stops_before_writing_files(monkeypatch, export_ui):
     ui = export_ui
     ui.switch.show.return_value = "Экспорт текущего"
-    ui.batch.parent.write_bytes(b"existing file")
+    root = Path(ui.config["folder"])
+    root.write_bytes(b"existing file")
     export = Mock()
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
@@ -338,7 +386,7 @@ def test_invalid_export_root_stops_before_writing_files(monkeypatch, export_ui):
     ui.open_path.assert_not_called()
     ui.forms.alert.assert_called_once()
     ui.db.DWGExportOptions.return_value.Dispose.assert_called_once()
-    assert ui.batch.parent.read_bytes() == b"existing file"
+    assert root.read_bytes() == b"existing file"
 
 
 def test_exports_pdf_using_view_name_and_selected_options(tmp_path, revit_api):

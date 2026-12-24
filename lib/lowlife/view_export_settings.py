@@ -16,7 +16,16 @@ from lowlife.link_datums_core import natural_key
 from lowlife.settings_core import JsonStore
 
 
-_STORE = JsonStore("LowLifeViewExport_settings.json", share=False)
+_STORE = JsonStore("LowLifeViewExport_settings.json")
+
+
+def kit_parameter(config):
+    """Use the existing documentation setting until export has its own value."""
+    name = config.get("sheet_kit_param")
+    if name is None:
+        from lowlife.documentation_check_settings import SETTINGS
+        name = SETTINGS.store.read().get("sheet_kit_param", u"")
+    return (name or u"").strip()
 
 
 def _formats(db):
@@ -73,8 +82,12 @@ def _validated(saved, db):
         if not isinstance(value, list) or not value or not all(
                 isinstance(name, basestring) and name for name in value):
             return None
-    return dict(folder=folder, formats=formats, setups=dict(setups),
-                open_folder=saved.get("open_folder", True))
+    values = dict(folder=folder, formats=formats, setups=dict(setups),
+                  open_folder=saved.get("open_folder", True))
+    kit = saved.get("sheet_kit_param")
+    if isinstance(kit, basestring):
+        values["sheet_kit_param"] = kit.strip()
+    return values
 
 
 def load(db):
@@ -138,7 +151,7 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
     from System.Windows import Window, SizeToContent, WindowStartupLocation, Thickness
     from System.Windows.Controls import (Button, CheckBox, ComboBox, Dock, DockPanel,
                                          StackPanel, TextBox)
-    from lowlife import ui_theme
+    from lowlife import param_autocomplete, ui_theme
 
     win = Window()
     win.Title = title
@@ -158,8 +171,14 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
     path.Padding = Thickness(7, 5, 7, 5)
     row.Children.Add(path)
     ui_theme.settings_field(body, folder_label, row, tr(
-        u"Для каждой выгрузки создаётся отдельная папка ГГММДД_ЧЧ-ММ-СС с подпапками выбранных форматов.",
-        u"Each export creates a new YYMMDD_HH-MM-SS folder with a subfolder for each selected format."))
+        u"ГГММДД → комплект → DWG и PDF",
+        u"YYMMDD → set → DWG and PDF"))
+    kit_box = TextBox()
+    kit_box.Text = kit_parameter(saved)
+    ui_theme.settings_field(body, tr(u"Параметр комплекта", u"Set parameter"), kit_box, tr(
+        u"Если у листа или вида нет значения, файл попадёт в папку «Без комплекта».",
+        u"Sheets and views without a value go into the “No set” folder."))
+    param_autocomplete.attach_by_keys({"sheet_kit_param": kit_box}, param_autocomplete.NameSource(doc))
 
     def pick(sender, args):
         folder = forms.pick_folder(title=folder_label, init_dir=path.Text.strip())
@@ -220,7 +239,8 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
             previous = saved.get("setups", {}).get(fmt)
             setups[fmt] = previous if isinstance(previous, list) and chosen == current else chosen
         values = dict(folder=folder, formats=defaults.selected() if defaults else selected_formats,
-                      setups=setups, open_folder=bool(open_folder.IsChecked))
+                      setups=setups, open_folder=bool(open_folder.IsChecked),
+                      sheet_kit_param=unicode(kit_box.Text).strip())
         if _STORE.write(values):
             win.DialogResult = True
 
