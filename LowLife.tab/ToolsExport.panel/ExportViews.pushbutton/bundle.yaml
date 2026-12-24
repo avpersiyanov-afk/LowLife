@@ -1,4 +1,4 @@
 title: "Экспорт\nвидов и листов"
-tooltip: Экспорт текущего или выбранных видов и листов в DWG и PDF. Shift+клик — папка, форматы, конфигурации Revit и открытие папки после экспорта.
+tooltip: В списке видов или листов выберите PDF, DWG или оба формата. Экспорт текущего использует формат по умолчанию. Shift+клик — формат по умолчанию, папка и конфигурации Revit.
 title_en: "Export views\nand sheets"
-tooltip_en: Export the active view or sheet or a selection to DWG and PDF. Shift+click to set the folder, formats, Revit setups and whether to open the folder after export.
+tooltip_en: Choose PDF, DWG or both in the view or sheet list. Export current uses the default format. Shift+click to set the default format, folder and Revit setups.
