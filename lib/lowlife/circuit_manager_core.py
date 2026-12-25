@@ -116,6 +116,18 @@ class PanelData(object):
             raise ValueError(tr(u"Данные щита изменились в Revit. Отмените правки и откройте щит заново."))
 
 
+def shift_slots(positions, selected, step):
+    """Move each selected run past one neighbour, preserving free slots and row order."""
+    result = dict(positions)
+    neighbour = None
+    for uid in sorted(positions, key=positions.get, reverse=step > 0):
+        if uid not in selected:
+            neighbour = uid
+        elif neighbour is not None:
+            result[uid], result[neighbour] = result[neighbour], result[uid]
+    return result
+
+
 def slot_moves(original, requests):
     """Plan swaps by circuit identity, including displaced circuits and vacant slots."""
     positions = dict(original)

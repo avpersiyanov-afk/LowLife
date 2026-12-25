@@ -52,6 +52,9 @@ def test_load_window_uses_manager_navigation_and_load_controls():
     assert [controls[name].get("Grid.Column", "0")
             for name in ("panelPane", "circuitPane", "loadPane")] == ["0", "2", "4"]
     assert controls["circuits"].get("SelectionMode") == "Extended"
+    hidden = {col.get("Binding") for col in controls["circuits"].iter()
+              if col.get("Visibility") == "Collapsed"}
+    assert hidden == {"{Binding Kind}", "{Binding Id}"}
     assert {"panels", "searchBox", "loads", "loadMode", "equipment", "loadLimits", "loadCable"} <= set(controls)
 
 

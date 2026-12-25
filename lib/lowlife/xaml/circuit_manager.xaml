@@ -114,10 +114,7 @@
       <Button x:Name="up" Content="↑ Выше" Margin="0,0,6,0"/>
       <Button x:Name="down" Content="↓ Ниже" Margin="0,0,6,0"/>
       <Button x:Name="resetOrder" Content="Сбросить позиции" Margin="0,0,18,0"/>
-      <TextBlock Text="Параметр цепей" VerticalAlignment="Center" Margin="0,0,8,0"/>
-      <TextBox x:Name="columnSearch" Width="140" Height="32" Padding="6,4" ToolTip="Поиск параметра"/>
-      <Button x:Name="addField" DockPanel.Dock="Right" Content="+ Столбец"/>
-      <ComboBox x:Name="fieldChoice" Height="32" Margin="6,0,6,0" VerticalContentAlignment="Center"/>
+      <TextBlock Text="Перетащите параметр цепей из списка слева в таблицу." TextWrapping="Wrap" VerticalAlignment="Center"/>
     </DockPanel>
     <Grid x:Name="workspaceGrid" Grid.Row="2">
       <Grid.ColumnDefinitions>
@@ -166,11 +163,27 @@
           </DataGrid.Columns>
         </DataGrid>
       </Grid>
-      <DockPanel x:Name="sheetFields" Visibility="Collapsed">
-        <TextBlock DockPanel.Dock="Top" Text="Параметры щита" Style="{StaticResource Label}"/>
-        <TextBox DockPanel.Dock="Top" x:Name="fieldSearch" MinHeight="30" Padding="6,4" Margin="0,0,0,6" ToolTip="Поиск параметра"/>
-        <DataGrid x:Name="properties" IsReadOnly="False" SelectionMode="Single" CanUserSortColumns="False"/>
-      </DockPanel>
+      <Grid x:Name="sheetFields" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*" MinHeight="96"/>
+          <RowDefinition Height="10"/>
+          <RowDefinition Height="*" MinHeight="96"/>
+        </Grid.RowDefinitions>
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="Параметры цепей" Style="{StaticResource Label}"/>
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Button x:Name="addField" DockPanel.Dock="Right" Content="+ Столбец" Margin="6,0,0,0"/>
+            <TextBox x:Name="columnSearch" Height="32" Padding="6,4" ToolTip="Поиск параметра"/>
+          </DockPanel>
+          <ListBox x:Name="fieldChoice"/>
+        </DockPanel>
+        <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"/>
+        <DockPanel Grid.Row="2">
+          <TextBlock DockPanel.Dock="Top" Text="Параметры щита" Style="{StaticResource Label}"/>
+          <TextBox DockPanel.Dock="Top" x:Name="fieldSearch" MinHeight="30" Padding="6,4" Margin="0,0,0,6" ToolTip="Поиск параметра"/>
+          <DataGrid x:Name="properties" IsReadOnly="False" SelectionMode="Single" CanUserSortColumns="False"/>
+        </DockPanel>
+      </Grid>
       <DockPanel x:Name="panelPane">
         <TextBlock x:Name="panelsHeading" DockPanel.Dock="Top" Text="Панели" Style="{StaticResource Label}"/>
         <DataGrid x:Name="panels" SelectionMode="Single" CanUserSortColumns="False">
@@ -194,10 +207,10 @@
               <DataGridTextColumn Header="Имя нагрузки" Binding="{Binding Load}" Width="2*" MinWidth="184" ElementStyle="{StaticResource Cell}"/>
               <DataGridTextColumn Header="Панель" Binding="{Binding Panel}" Width="*" MinWidth="105" ElementStyle="{StaticResource Cell}"/>
               <DataGridTextColumn Header="Шт." Binding="{Binding Qty}" Width="52" ElementStyle="{StaticResource Cell}"/>
-              <DataGridTextColumn Header="Система" Binding="{Binding Kind}" Width="1.3*" MinWidth="160" ElementStyle="{StaticResource Cell}"/>
+              <DataGridTextColumn x:Name="circuitSystemColumn" Visibility="Collapsed" Header="Система" Binding="{Binding Kind}" Width="1.3*" MinWidth="160" ElementStyle="{StaticResource Cell}"/>
               <DataGridTextColumn Header="Кабель" Binding="{Binding Wire}" Width="*" MinWidth="130" ElementStyle="{StaticResource Cell}"/>
               <DataGridTextColumn Header="Рабочий набор" Binding="{Binding Workset}" Width="140" ElementStyle="{StaticResource Cell}"/>
-              <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="95" ElementStyle="{StaticResource Cell}"/>
+              <DataGridTextColumn x:Name="circuitIdColumn" Visibility="Collapsed" Header="ID" Binding="{Binding Id}" Width="95" ElementStyle="{StaticResource Cell}"/>
             </DataGrid.Columns>
           </DataGrid>
           <TextBlock x:Name="empty" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="16"/>

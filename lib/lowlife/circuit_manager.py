@@ -209,8 +209,8 @@ class Change(object):
                        for w in wire_catalog.list_wire_catalog_rows(doc)}
             if not options:
                 raise ValueError(tr(u"В проекте нет строк справочника кабелей."))
-            self.wire = options.get(select_list.show_dropdown(sorted(options, key=natural_key),
-                                                             tr(u"Кабель из справочника")))
+            self.wire = options.get(select_list.show_dropdown(
+                sorted(options, key=natural_key), tr(u"Кабель из справочника"), show_list=True))
             if self.wire is None:
                 return
             key = builtins.wire_type_param_name(doc, self.wire.Id)
