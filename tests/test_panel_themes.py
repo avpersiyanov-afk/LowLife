@@ -72,7 +72,7 @@ def startup(appdata, monkeypatch):
     app = types.SimpleNamespace(Idling=Event(), ready=False)
     calls = []
     commands = types.SimpleNamespace(
-        waiting_for_host=lambda: not app.ready,
+        waiting_for_host=lambda sender: not app.ready,
         switch=lambda sender, enabled, remember, theme: calls.append(
             ('window', enabled, remember, theme)))
     monkeypatch.setattr(lowlife, 'command_pane', commands, raising=False)
@@ -134,7 +134,7 @@ def test_disable_before_host_cancels_wait_across_engines(startup, reload_engine,
     app, calls = startup
     probes = []
     monkeypatch.setattr(lowlife.command_pane, 'waiting_for_host',
-                        lambda: probes.append(app.ready) or not app.ready)
+                        lambda sender: probes.append(app.ready) or not app.ready)
     panel_themes.save_window(True)
     panel_themes.restore_on_idle(app)
     idle = app.Idling[0]
@@ -225,6 +225,88 @@ def test_active_pane_stops_wait_even_before_host(startup, monkeypatch):
     assert not app.Idling and calls == [('ribbon', 'SCS')]
 
 
+@pytest.mark.parametrize('replace', [False, True])
+def test_update_inside_idling_defers_restore_until_after_reload(
+        startup, reload_engine, monkeypatch, replace):
+    from lowlife import ribbon_language
+    app, calls = startup
+    pending = []
+
+    class BusyIdle(Event):
+        def __iadd__(self, handler):
+            raise RuntimeError("Can not subscribe to an event during execution of that event!")
+
+    class External:
+        def __init__(self, handler):
+            self.handler = handler
+            self.disposed = False
+
+        def Raise(self):
+            pending.append(self)
+            return 'accepted'
+
+        def Dispose(self):
+            self.disposed = True
+
+    api = types.SimpleNamespace(IExternalEventHandler=object,
+                                ExternalEvent=types.SimpleNamespace(Create=External),
+                                ExternalEventRequest=types.SimpleNamespace(Accepted='accepted'))
+    monkeypatch.setitem(sys.modules, 'Autodesk.Revit.UI', api)
+    app.Idling = BusyIdle()
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    ribbon_language.restore_on_idle(app)
+    assert len(pending) == 2 and not calls
+    app.Idling = Event()
+    if replace:
+        reload_engine.save_selected('ACS')
+        reload_engine.restore_on_idle(app)
+    for event in pending:
+        event.handler.Execute(app)
+        assert event.disposed
+    assert len(app.Idling) == 2
+    app.ready = True
+    monkeypatch.setattr(ribbon_language, 'apply_language', lambda **kw: calls.append('lang'))
+    for handler in list(app.Idling):
+        handler(app, None)
+    assert not app.Idling
+    assert calls == [('window', True, False, 'ACS' if replace else 'SCS'), 'lang']
+
+
+def test_reload_waits_again_if_active_window_lost_its_host(startup, reload_engine, monkeypatch):
+    app, calls = startup
+    pane = types.SimpleNamespace(active=True)
+    sys.modules['System'].AppDomain.CurrentDomain.SetData(panel_themes.WINDOW_KEY, pane)
+    panel_themes.save_window(True)
+    panel_themes.restore_on_idle(app)
+    app.Idling[0](app, None)
+    assert not pane.active and calls == [('ribbon', 'SCS')]
+    app.ready = True
+    app.Idling[0](app, None)
+    assert not app.Idling and calls[-1] == ('window', True, False, 'SCS')
+
+
+@pytest.mark.parametrize('becomes_ready', [False, True])
+def test_restore_retries_failed_show_with_ribbon_available(startup, monkeypatch, becomes_ready):
+    import lowlife
+    app, calls = startup
+    app.ready = True
+    panel_themes.save_window(True)
+
+    def show(sender, enabled, remember, theme):
+        assert enabled and not remember
+        calls.append(theme)
+        return becomes_ready and len(calls) == 2
+
+    monkeypatch.setattr(lowlife.command_pane, 'switch', show)
+    panel_themes.restore_on_idle(app)
+    for _ in range(5):
+        for callback in list(app.Idling):
+            callback(app, None)
+    assert not app.Idling and panel_themes.window_enabled()
+    assert calls == ['SCS'] * (2 if becomes_ready else 3)
+
+
 def test_reload_after_failed_subscription_releases_guard(startup, reload_engine, monkeypatch):
     app, calls = startup
     releases = []
@@ -280,7 +362,7 @@ def test_wait_error_detaches_only_own_handler(startup, monkeypatch):
     idle = app.Idling[1]
     idle(app, None)
 
-    def fail():
+    def fail(sender):
         raise RuntimeError("host unavailable")
 
     monkeypatch.setattr(lowlife.command_pane, 'waiting_for_host', fail)
@@ -472,15 +554,18 @@ def test_switching_themes_updates_only_lowlife_panels(monkeypatch, use_folder_na
     class Tab(object):
         def __init__(self, name, *panels):
             self.name = name
+            self.visible = False
             self.panels = panels
 
         def __iter__(self):
             return iter(self.panels)
 
+    other_tab = Tab(u"Other extension", unrelated)
+    ll_tab = Tab(u"LowLife", scs, circuits, favorite, notes, controls)
+
     class UI(object):
         def get_pyrevit_tabs(self):
-            return [Tab(u"Other extension", unrelated),
-                    Tab(u"LowLife", scs, circuits, favorite, notes, controls)]
+            return [other_tab, ll_tab]
 
     ribbon = types.ModuleType("pyrevit.coreutils.ribbon")
     ribbon.get_current_ui = lambda: UI()
@@ -503,6 +588,7 @@ def test_switching_themes_updates_only_lowlife_panels(monkeypatch, use_folder_na
     ]:
         writes[:] = []
         panel_themes.apply_theme(theme)
+        assert ll_tab.visible and not other_tab.visible
         # No additions before removals, including custom panels.
         assert [v for _, v in writes] == sorted(v for _, v in writes)
         writes[:] = []

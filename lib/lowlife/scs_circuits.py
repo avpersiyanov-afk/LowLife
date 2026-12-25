@@ -220,9 +220,12 @@ def astar_path(segments, graph, start, end):
     return []
 
 
-def calc_lengths(segments, path, install_tray_key, install_pipe_key, install_pipe_open_key):
+def calc_lengths(segments, path, install_tray_key, install_pipe_key, install_pipe_open_key,
+                 install_box_key=None):
     """
     Суммарная длина пути (в метрах) и её разбивка по способу прокладки.
+
+    С install_box_key добавляется пятое значение — длина в коробе.
 
     path идёт от панели (path[0]) к устройству (path[-1]). Способ
     прокладки отрезка "path[i] -> path[i+1]" определяется по параметру
@@ -238,6 +241,7 @@ def calc_lengths(segments, path, install_tray_key, install_pipe_key, install_pip
     tray_ft = 0.0
     pipe_ft = 0.0
     pipe_open_ft = 0.0
+    box_ft = 0.0
 
     for i in range(len(path) - 1):
         a = segments[path[i]]["pt"]
@@ -248,19 +252,22 @@ def calc_lengths(segments, path, install_tray_key, install_pipe_key, install_pip
 
         install = (segments[path[i]]["install"] or "").strip()
 
-        if install_pipe_open_key and install_pipe_open_key in install:
+        if install_box_key and install_box_key.lower() == install.lower():
+            box_ft += d
+        elif install_pipe_open_key and install_pipe_open_key in install:
             pipe_open_ft += d
         elif install_tray_key and install_tray_key in install:
             tray_ft += d
         elif install_pipe_key and install_pipe_key in install:
             pipe_ft += d
 
-    return (
+    parts = (
         total_ft * FT_TO_M,
         tray_ft * FT_TO_M,
         pipe_ft * FT_TO_M,
         pipe_open_ft * FT_TO_M
     )
+    return parts if install_box_key is None else parts + (box_ft * FT_TO_M,)
 
 
 def balance_round_parts(total, parts):

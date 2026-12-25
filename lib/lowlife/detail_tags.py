@@ -85,7 +85,7 @@ def run(uidoc, configure=False):
         config.get_settings_interactive()
         return
     doc = uidoc.Document
-    view = doc.ActiveView
+    view = uidoc.ActiveView
     symbols = list_symbols_by_categories(doc, [BuiltInCategory.OST_DetailComponentTags])
     if not symbols:
         forms.alert(tr(u"Загрузите в проект семейство марок элементов узлов."))

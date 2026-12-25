@@ -142,18 +142,20 @@ def _blank(value):
 class SavedSettings(dict):
     """
     Словарь из файла настроек (JsonStore.read). Отличается от dict только
-    get(): отсутствующий в файле общий ключ (is_shared_key) при пустом
-    default берётся из того, что пользователь вводил в других кнопках.
+    get(): для отсутствующего ключа сначала действуют настройки проекта LL.
+    Остальные общие ключи (is_shared_key) при пустом
+    default берутся из того, что пользователь вводил в других кнопках.
     Сохранённое пустое значение означает намеренную очистку.
     """
 
-    def __init__(self, data=None, shared=None):
+    def __init__(self, data=None, shared=None, project=None):
         dict.__init__(self, data or {})
         self.shared = shared or {}
+        self.project = project or {}
 
     def shared_value(self, key):
         """Запомненное в других кнопках значение, если оно здесь подставится; иначе None."""
-        if not is_shared_key(key) or key in self:
+        if not is_shared_key(key) or key in self or key in self.project:
             return None
         value = self.shared.get(key)
         if isinstance(value, _string_types) and not _blank(value):
@@ -161,6 +163,8 @@ class SavedSettings(dict):
         return None
 
     def get(self, key, default=None):
+        if key not in self and key in self.project:
+            return self.project[key]
         if _blank(default):
             value = self.shared_value(key)
             if value is not None:
@@ -327,7 +331,16 @@ class JsonStore(object):
         raw = (_read_file(self.path(), strict=strict, missing=missing)
                if strict or missing is not None else _read_file(self.path()))
         data = rename_keys(raw, self._renames)
-        return SavedSettings(data, read_shared() if self._share else None)
+        project = None
+        if self._share:
+            try:
+                uidoc = __revit__.ActiveUIDocument
+                if uidoc is not None:
+                    from lowlife.starter_library import project_defaults
+                    project = project_defaults(uidoc.Document, self._resolve(self._file_name))
+            except (NameError, AttributeError, ImportError):
+                pass  # offline tests and family editor
+        return SavedSettings(data, read_shared() if self._share else None, project)
 
     def write(self, data, notify=True):
         """Write settings; notify=False keeps background failures silent."""

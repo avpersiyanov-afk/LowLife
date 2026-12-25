@@ -26,7 +26,7 @@ from lowlife.geometry import (
 from lowlife.params import get_double_param, set_double_param, set_string_param
 from lowlife.scs import (
     classify_element, merge_nodes, resolve_category,
-    get_workset_name, safe_element_name
+    system_scope_name, safe_element_name
 )
 
 TOLERANCE = 0.01
@@ -169,7 +169,7 @@ def collect_marked_points(doc, view, node_points, classify_rules,
             continue
 
         if workset_filter_key:
-            ws = get_workset_name(el)
+            ws = system_scope_name(el)
             if not ws or workset_filter_key.lower() not in ws.lower():
                 continue
 

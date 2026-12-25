@@ -15,7 +15,8 @@ their devices once each. Drag the dividers to resize the panes.
 
 | Task | Steps |
 |---|---|
-| Find circuits | Select devices, panels or circuits in Revit and click **From Revit selection**. This replaces the filters. Use **Reset** to return to all circuits. |
+| Find a circuit | Select one device, panel or circuit in Revit. The manager clears the filters and shows all related circuits. A single match opens its device list on the right. If there are no matches, the current selection stays in place. Automatic updates pause during panel editing. |
+| Find circuits for several elements | Select the elements in Revit and click **From Revit selection**. Use **Reset** to return to all circuits. |
 | Search | Press **Ctrl+F**. Enter parts of the number, ID, panel, load, cable, family, type, mark, level or workset in any order. |
 | Check the project | Filter by system type and look for missing panels, load names or devices. |
 | Locate members | Double-click a device or a circuit's System cell to show devices in Revit. **Select circuits** selects the systems themselves. |

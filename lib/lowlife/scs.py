@@ -65,6 +65,19 @@ def safe_element_name(el):
 
 def detect_cable_type(el):
     """Тип прокладки кабеля по имени типоразмера/семейства сегмента трассы."""
+    # The bundled symbol defines the method even with custom type names.
+    try:
+        flags = [el.Symbol.LookupParameter(n) for n in (u"LL Circle", u"LL Channel", u"LL Cover")]
+        if all(flags):
+            value = tuple(p.AsInteger() for p in flags)
+            exposed = el.Symbol.LookupParameter(u"LL Exposed")
+            if value == (1, 0, 0) and exposed and exposed.AsInteger():
+                return u"Труба открыто"
+            method = {(1, 0, 0): u"Труба", (0, 1, 0): u"Лоток", (0, 1, 1): u"Короб"}.get(value)
+            if method:
+                return method
+    except Exception:
+        pass
     names = []
     try:
         names.append((safe_element_name(el.Symbol) or "").lower())
@@ -82,6 +95,8 @@ def detect_cable_type(el):
     for s in names:
         if (u"трубе" in s or u"труба" in s) and u"открыто" in s:
             return u"Труба открыто"
+        if u"в коробе" in s or u"короб" in s.split():
+            return u"Короб"
         if u"лотке" in s or u"лоток" in s:
             return u"Лоток"
         if u"трубе" in s or u"труба" in s:
@@ -193,9 +208,28 @@ def get_workset_name(el):
     return None
 
 
+def system_scope_name(el):
+    """Match starter types in standalone projects, retaining real workset filters elsewhere."""
+    if not el.Document.IsWorkshared and hasattr(el, 'Symbol') and el.Symbol:
+        from lowlife.starter_catalog import MODEL_GROUP, GROUP_LABEL, BY_CODE, type_name
+        group = MODEL_GROUP.get(safe_element_name(el.Symbol.Family))
+        if group:
+            from lowlife.starter_library import profile
+            saved = profile(el.Document)
+            if el.Symbol.UniqueId in saved.get('symbols', {}).values():
+                if group == 'COMMON':
+                    for system in ('SCS','SKUD'):
+                        if safe_element_name(el.Symbol) in (
+                                type_name(BY_CODE[k],system) for k in ('route','panelnode','riser')):
+                            return GROUP_LABEL[system]
+                else:
+                    return GROUP_LABEL[group]
+    return get_workset_name(el)
+
+
 def panel_matches(panel, workset_filter_key, norm_fn):
     """Целевая панель — по ключевому слову в имени её рабочего набора."""
-    ws = norm_fn(get_workset_name(panel))
+    ws = norm_fn(system_scope_name(panel))
     if not ws:
         return False
     return workset_filter_key.lower() in ws.lower()
@@ -325,7 +359,7 @@ def clear_stray_address_params(doc, param_names, allowed_type_ids,
                 continue
 
             if workset_filter_key:
-                ws = get_workset_name(el)
+                ws = system_scope_name(el)
                 if not ws or workset_filter_key.lower() not in ws.lower():
                     continue
 

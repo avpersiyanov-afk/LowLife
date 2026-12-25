@@ -96,7 +96,7 @@ def test_rows_only_for_chosen_systems_with_merged_categories():
 
     row = _row(fc.build_rows(["SCS", "SPS"]), "device_address_param")
     assert row.systems == ["SCS", "SPS"]
-    assert row.categories == fc.LV_DEVICES + [fc.FIRE_DEVICES, fc.EQUIPMENT]
+    assert row.categories == fc.LV_AND_PANELS + [fc.DETAIL, fc.FIRE_DEVICES]
 
     assert fc.build_rows([]) == []
 
@@ -245,3 +245,22 @@ def test_manual_binding_rows_and_new_systems():
     updates = fc.settings_updates(rows)
     assert set(updates["ROOM_INFO"]) == {"room_param_name"}
     assert updates["FLOOR"] == {"floor_param_name": u"LL_Этаж"}
+
+
+def test_family_catalog_filters_before_name_and_binding_selection():
+    settings = {'SCS': {'device_address_param': 'from-scs'}, 'SPS': {'device_address_param': 'from-sps'}}
+    rows = fc.build_rows(['SCS', 'SPS'], settings, category=fc.DATA)
+    assert rows and all(row.categories == [fc.DATA] for row in rows)
+    assert all(row.systems == ['SCS'] for row in rows)
+    assert _row(rows, 'device_address_param').Name == 'from-scs'
+    assert _row(rows, 'designation_param').spec.kind == fc.TYPE
+    assert _row(rows, 'device_address_param').spec.kind == fc.INSTANCE
+    assert 'wire_length_param' not in [row.key for row in rows]
+    assert fc.build_rows(fc.SYSTEM_IDS, category='unsupported') == []
+
+
+def test_family_catalog_keeps_project_workflow():
+    rows = fc.build_rows(['SCS', 'SKUD'])
+    assert fc.CIRCUITS in _row(rows, 'box_length_param').categories
+    assert _row(rows, 'box_length_param').systems == ['SCS', 'SKUD']
+    assert all(row.Checked for row in rows)

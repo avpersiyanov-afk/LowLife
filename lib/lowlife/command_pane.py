@@ -90,7 +90,11 @@ class Pane(IDockablePaneProvider):
         if not self.active:
             return
         doc = active_doc(self.uiapp)
-        self.model.Text = doc.Title if doc is not None and doc.IsValidObject else self.tagline
+        valid = doc is not None and doc.IsValidObject
+        self.model.Text = doc.Title if valid else self.tagline
+        if not valid and args is not None:
+            # Closing the last document can destroy the host, but not the provider.
+            themes.restore_on_idle(self.uiapp)
 
     def select_theme(self, theme):
         if self.theme == theme:
@@ -204,8 +208,12 @@ def install(uiapp):
     return dock.install(uiapp, Commands, Pane)
 
 
-def waiting_for_host():
-    """Revit can register the provider before creating its dockable window."""
+def waiting_for_host(uiapp=None):
+    """Revit may report a pane on the home screen before it can show commands."""
+    if uiapp is not None:
+        doc = active_doc(uiapp)
+        if doc is None or not doc.IsValidObject:
+            return True
     pid = dock.pane_id(Commands)
     return DockablePane.PaneIsRegistered(pid) and not DockablePane.PaneExists(pid)
 
@@ -214,27 +222,45 @@ def switch(uiapp, enabled, remember=True, theme=None):
     """Keep the ribbon usable if registration, showing or persistence fails."""
     pane = themes.active_window()
     previous = pane is not None
+    selected = theme or themes.load_selected()
     try:
         if enabled:
             pane = install(uiapp)
-        elif DockablePane.PaneExists(dock.pane_id(Commands)):
-            uiapp.GetDockablePane(dock.pane_id(Commands)).Hide()
-        if pane is not None:
-            pane.active = enabled
-        if not themes.restore_theme(uiapp, theme or themes.load_selected()):
-            raise RuntimeError(tr(u'Не найдена тема LowLife.', u'LowLife theme not found.'))
-        if enabled:
+            # Revit keeps the original provider across Reload. Check the actual
+            # host and refreshed catalogue even for a provider from an older build.
+            pane.active = True
+            # Render the selected theme once, without rebuilding the old groups.
+            pane.theme = selected
             pane.show(uiapp, refresh=True)
+            if (not pane.entries or not pane.groups.Children.Count
+                    or not uiapp.GetDockablePane(dock.pane_id(Commands)).IsShown()):
+                raise RuntimeError(tr(u'Не удалось показать команды LowLife.',
+                                      u'Could not display LowLife commands.'))
+        else:
+            if DockablePane.PaneExists(dock.pane_id(Commands)):
+                uiapp.GetDockablePane(dock.pane_id(Commands)).Hide()
+            if pane is not None:
+                pane.active = False
+        if not themes.restore_theme(uiapp, selected):
+            raise RuntimeError(tr(u'Не найдена тема LowLife.', u'LowLife theme not found.'))
         if remember and not themes.save_window(enabled):
             raise RuntimeError(tr(u'Не удалось сохранить режим отображения.', u'Could not save display mode.'))
+        return True
     except Exception as exc:
+        # A stale active flag must not hide the ribbon after a failed refresh.
         if pane is not None:
-            pane.active = previous
-            if DockablePane.PaneExists(dock.pane_id(Commands)):
-                host = uiapp.GetDockablePane(dock.pane_id(Commands))
-                if previous:
-                    host.Show()
-                else:
-                    host.Hide()
-            themes.restore_theme(uiapp, themes.load_selected())
-        forms.alert(unicode(exc), title=Commands.title)
+            pane.active = previous and not enabled
+            try:
+                if DockablePane.PaneExists(dock.pane_id(Commands)):
+                    host = uiapp.GetDockablePane(dock.pane_id(Commands))
+                    if pane.active:
+                        host.Show()
+                        pane.active = host.IsShown()
+                    else:
+                        host.Hide()
+            except Exception:
+                pane.active = False
+        themes.restore_theme(uiapp, selected)
+        if remember:
+            forms.alert(unicode(exc), title=Commands.title)
+        return False

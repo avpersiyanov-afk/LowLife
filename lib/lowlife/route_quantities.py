@@ -15,6 +15,13 @@ PATTERN = re.compile(
 )
 
 
+# LL writes the localized length labels from starter_catalog.defaults.
+LABEL = re.compile(
+    u"^(Труба откр\\.|Труба|Лоток|Короб|Conduit|Exposed conduit|Tray|Trunking)"
+    u"\\s+([0-9]+(?:[.,][0-9]+)?)\\s+[мm]$"
+)
+
+
 def calculate(route_texts):
     """Sum notation lengths; tray sizes share one group. Preserve first-seen order."""
     totals = OrderedDict()
@@ -24,7 +31,13 @@ def calculate(route_texts):
         if not text:
             continue
         filled += 1
-        matches = PATTERN.findall(text)
+        matches = []
+        for part in text.split(u";"):
+            label = LABEL.match(part.strip())
+            if label:
+                matches.append((label.group(1), u"", label.group(2)))
+            else:
+                matches.extend(PATTERN.findall(part))
         if not matches:
             unmatched += 1
         for code, size, quantity in matches:
@@ -41,6 +54,8 @@ def calculate(route_texts):
 
 def read_text(element, parameter_name):
     """Missing or non-text parameters do not contribute a value."""
+    if not parameter_name:
+        return u""
     param = element.LookupParameter(parameter_name)
     if param is None:
         return u""
@@ -54,7 +69,7 @@ def packages(systems, parameter_name):
 
 def summarize(systems, settings, package):
     selected = [system for system in systems
-                if read_text(system, settings["package_param"]) == package.strip()]
+                if not settings["package_param"] or read_text(system, settings["package_param"]) == package.strip()]
     return len(selected), [
         calculate(read_text(system, settings[key]) for system in selected)
         for key in ("route_method_reserve_param", "route_method_param")

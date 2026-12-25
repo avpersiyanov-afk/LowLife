@@ -118,6 +118,21 @@ def api(monkeypatch):
     return db
 
 
+def test_name_descriptor_without_getvalue(api, monkeypatch):
+    api.Element.Name = object()
+    monkeypatch.setattr(link_hide.link_views, "_db", lambda: api)
+    doc = Document()
+    link = Link(Document(), 10, doc)
+    assert link.Name in link_hide.LinkRow(link).label
+    element = Element(doc, 1)
+    doc.types[99] = Element(doc, 99)
+    assert link_hide.read_value(element, criterion(field="type")) == "Element"
+    del doc.types[99].Name
+    # Neither the numeric ID nor an empty string should pass a hide criterion.
+    assert link_hide.read_value(element, criterion(field="type")) is None
+    assert link_hide.read_value(element, criterion(field="family")) is None
+
+
 def test_instance_blank_is_not_replaced_by_type_value(api):
     doc = Document()
     el = Element(doc, 1)
@@ -146,6 +161,17 @@ def test_matches_keep_instance_identity_when_links_share_element_ids(api, monkey
     rows = link_hide.find_matches([(a, el), (a, el), (b, el), (a, other_category)],
                                   [(-2000011, "Walls")], criterion())
     assert [(r.link.Id.Value, r.element.Id.Value) for r in rows] == [(1, 10), (2, 10)]
+
+
+def test_manual_and_automatic_candidates_exclude_annotations_and_nested_links(api):
+    doc = Document()
+    element = Element(doc, 1)
+    assert link_hide._model_element(element, api)
+    element.Category.CategoryType = "Annotation"
+    assert not link_hide._model_element(element, api)
+    element.Category = None
+    assert not link_hide._model_element(element, api)
+    assert not link_hide._model_element(Link(doc, 3, Document()), api)
 
 
 def test_collector_uses_host_view_and_specific_link_instance(api):

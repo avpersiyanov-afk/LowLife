@@ -58,6 +58,46 @@ def activate_tab():
     return True
 
 
+def subscribe_restore(app, on_idle, state, cancel=None):
+    """Reload can run inside Idling, where Revit forbids adding Idling handlers."""
+    try:
+        app.Idling += on_idle
+        return
+    except Exception as error:
+        try:
+            from Autodesk.Revit.UI import ExternalEvent, ExternalEventRequest, IExternalEventHandler
+        except ImportError:
+            raise error
+
+    import uuid
+
+    class Subscribe(IExternalEventHandler):
+        __namespace__ = 'LowLife.Ribbon.N' + uuid.uuid4().hex
+
+        def GetName(self):
+            return 'LowLife ribbon restore'
+
+        def Execute(self, uiapp):
+            try:
+                # Another reload may have replaced this restore in the meantime.
+                if not state.get("cancelled"):
+                    app.Idling += on_idle
+            except Exception:
+                if cancel is not None:
+                    cancel()
+            finally:
+                self.event.Dispose()
+
+    handler = Subscribe()
+    handler.event = ExternalEvent.Create(handler)
+    try:
+        if handler.event.Raise() != ExternalEventRequest.Accepted:
+            raise RuntimeError("LowLife: ribbon restore request rejected")
+    except Exception:
+        handler.event.Dispose()
+        raise
+
+
 def _cancel_pending(state):
     state[u"cancelled"] = True
     idle = state.get(u"idle")
