@@ -25,6 +25,55 @@ def test_scope_includes_sources_loads_and_circuit_itself():
     assert core.filter_rows(data, selection={"other"}, system="Data") == []
 
 
+def test_manager_follows_single_related_element_only():
+    import ast
+    from pathlib import Path
+    from types import SimpleNamespace as NS
+
+    path = Path(__file__).parents[1] / "lib/lowlife/circuit_manager_ui.py"
+    manager = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
+                   if isinstance(node, ast.ClassDef) and node.name == "Manager")
+    ns = dict(core=core, tr=lambda s, en=None: s)
+    exec(compile(ast.Module(body=[manager], type_ignores=[]), str(path), "exec"), ns)
+    w = object.__new__(ns["Manager"])
+    w.document = NS(GetElement=lambda eid: NS(UniqueId=eid))
+    w.closed = False
+    w.ready = True
+    w.editor = NS(data=None)
+    w.pending = w.last_selection = None
+    w.rows = rows()
+    w.hint = ""
+    w.circuits = NS(Items=NS(Count=0))
+    w.feedback = NS(Text="")
+    resets = []
+
+    def reset(scope):
+        resets.append(scope)
+        w.circuits.Items.Count = len(core.filter_rows(w.rows, selection=scope))
+        w.circuits.SelectedIndex = -1
+
+    w._reset = reset
+    w._follow_selection(["dev"])
+    assert resets == [{"dev"}] and w.circuits.SelectedIndex == 0
+    for selection in (["dev"], [], ["free"], ["dev", "p"]):
+        w._follow_selection(selection)
+    assert len(resets) == 1 and w.feedback.Text
+    w.editor.data = True
+    w._follow_selection(["other"])
+    w.editor.data = None
+    w.pending = ("source",)
+    w._follow_selection(["a"])
+    w.pending = None
+    w._follow_selection(["a"])
+    assert len(resets) == 1
+    w._follow_selection(["p"])
+    assert w.feedback.Text == w.hint
+    assert resets[-1] == {"p"} and w.circuits.Items.Count == 2
+    assert w.circuits.SelectedIndex == -1
+    w._show_selection(["dev", "b"])
+    assert resets[-1] == {"dev", "b"}
+
+
 def test_search_uses_all_columns_members_and_keyboard_layout():
     a, b, c = data = rows()
     for query in (u"UTP линия", u"3000000001", u"рТ-1", u"hjptnrf", u"розетка этаж Б"):
