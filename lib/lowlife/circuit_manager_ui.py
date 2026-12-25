@@ -89,6 +89,7 @@ class Manager(object):
                 column.Width = GridLength(float(size), GridUnitType.Star)
             self.panelsHeading.Height = self.circuitHeader.Height = 32
             self.circuits.Columns[0].Width = DataGridLength(128.0)
+            self.circuitSystemColumn.Visibility = self.circuitIdColumn.Visibility = Visibility.Visible
             self.allLoads.Visibility = Visibility.Visible
             self.allLoads.Click += lambda *_: self.circuits.UnselectAll()
             self.feedback.Text = u""

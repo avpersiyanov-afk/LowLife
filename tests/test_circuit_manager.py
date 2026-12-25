@@ -25,17 +25,21 @@ def test_scope_includes_sources_loads_and_circuit_itself():
     assert core.filter_rows(data, selection={"other"}, system="Data") == []
 
 
-def test_manager_follows_single_related_element_only():
+def _window_class(module, name, **ns):
     import ast
     from pathlib import Path
+
+    path = Path(__file__).parents[1] / "lib/lowlife" / (module + ".py")
+    cls = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
+               if isinstance(node, ast.ClassDef) and node.name == name)
+    exec(compile(ast.Module(body=[cls], type_ignores=[]), str(path), "exec"), ns)
+    return ns[name]
+
+
+def test_manager_follows_single_related_element_only():
     from types import SimpleNamespace as NS
 
-    path = Path(__file__).parents[1] / "lib/lowlife/circuit_manager_ui.py"
-    manager = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
-                   if isinstance(node, ast.ClassDef) and node.name == "Manager")
-    ns = dict(core=core, tr=lambda s, en=None: s)
-    exec(compile(ast.Module(body=[manager], type_ignores=[]), str(path), "exec"), ns)
-    w = object.__new__(ns["Manager"])
+    w = object.__new__(_window_class("circuit_manager_ui", "Manager", core=core, tr=lambda s, en=None: s))
     w.document = NS(GetElement=lambda eid: NS(UniqueId=eid))
     w.closed = False
     w.ready = True
@@ -164,6 +168,58 @@ def test_three_way_swap_tracks_moved_sources():
     assert expected == {"a": 2, "b": 3, "c": 1}
     assert len(moves) == 2
     assert moves[1][1] == 3
+
+
+@pytest.mark.parametrize("field,cell,row,text,expected", [
+    ("Load", "commit", "commit", u"Сеть", u"Сеть"),
+    ("Extra0", "commit", "commit", u"10", u"10"),
+    ("Target", "commit", "commit", u"5", u"old"),
+    ("Load", "cancel", "commit", u"Сеть", u"old"),
+    ("Load", "commit", "cancel", u"Сеть", u"old"),
+    ("Load", "commit", "commit", u"same", u"old"),
+])
+def test_batch_edit_uses_initial_selection_and_committed_text(field, cell, row, text, expected):
+    from types import SimpleNamespace as NS
+
+    editor = _window_class("circuit_panel_ui", "PanelEditor",
+                           DataGridEditAction=NS(Commit="commit"), _cell=str)
+    e = object.__new__(editor)
+    e.data, e.extra, e.batch = True, {"parameter": "Extra0"}, {}
+
+    class Selection(list):
+        Count = 2
+
+    source = {field: "same"}
+    other = {field: "old"}
+    grid = NS(SelectedItems=Selection([source, NS(Row=other)]))
+    args = NS(Row=NS(Item=source), Column=NS(Binding=NS(Path=NS(Path=field))),
+              EditingElement=NS(Text=text), EditAction=cell)
+    e._begin_cell(grid, args)
+    grid.SelectedItems.clear()
+    e._end_cell(grid, args)
+    assert other[field] == "old"
+    args.EditAction = row
+    e._end_row(grid, args)
+    assert other[field] == expected and not e.batch
+
+
+def test_shift_panel_rows_as_a_block_across_gaps_and_back():
+    original = {"d": 8, "b": 3, "a": 1, "c": 5}
+    selected = {"c", "b"}
+    up = core.shift_slots(original, selected, -1)
+    assert up == {"b": 1, "c": 3, "a": 5, "d": 8}
+    assert core.shift_slots(up, selected, -1) == up
+    assert core.shift_slots(up, selected, 1) == original
+    down = core.shift_slots(original, selected, 1)
+    assert down == {"a": 1, "d": 3, "b": 5, "c": 8}
+    assert core.shift_slots(down, selected, 1) == down
+    assert core.slot_moves(original, down)[1] == down
+
+
+def test_shift_separate_rows_keeps_their_relative_order():
+    original = {"a": 1, "b": 2, "c": 3, "d": 4}
+    assert core.shift_slots(original, {"a", "c"}, -1) == {"a": 1, "c": 2, "b": 3, "d": 4}
+    assert core.shift_slots(original, {"c"}, 1) == {"a": 1, "b": 2, "d": 3, "c": 4}
 
 
 @pytest.mark.parametrize("requests", [{"a": u"0"}, {"b": u"-1"}, {"a": u"1.2"},

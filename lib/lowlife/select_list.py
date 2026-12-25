@@ -118,14 +118,16 @@ def filter_dropdown(choices, options, query):
         choices.SelectedItem = selected
     elif len(matches) == 1:
         choices.SelectedIndex = 0
+    if matches and hasattr(choices, "ScrollIntoView"):
+        choices.ScrollIntoView(choices.SelectedItem or matches[0])
 
 
-def show_dropdown(options, title=u"LowLife", prompt=None, default=u""):
-    """Выбор с поиском или ввод текста (options=None) на обоих движках pyRevit."""
+def show_dropdown(options, title=u"LowLife", prompt=None, default=u"", show_list=False):
+    """Выбор с поиском (show_list — видимый список) или ввод текста (options=None)."""
     from System.Windows import (
         HorizontalAlignment, SizeToContent, Thickness, Window, WindowStartupLocation, TextWrapping
     )
-    from System.Windows.Controls import Button, ComboBox, Label, Orientation, StackPanel, TextBox, TextBlock
+    from System.Windows.Controls import Button, ComboBox, Label, ListBox, Orientation, StackPanel, TextBox, TextBlock
     from System.Windows.Interop import WindowInteropHelper
     from pyrevit import HOST_APP
     from lowlife import ui_theme
@@ -151,11 +153,15 @@ def show_dropdown(options, title=u"LowLife", prompt=None, default=u""):
     search_label.Target = search
     body.Children.Add(search_label)
     body.Children.Add(search)
-    choices = ComboBox()
-    choices.Margin = Thickness(0, 8, 0, 12)
-    choices.MinHeight = 26
-    choices.MaxDropDownHeight = 320
     if options is not None:
+        if show_list:
+            choices = ListBox()
+            choices.Height = 320
+        else:
+            choices = ComboBox()
+            choices.MinHeight = 26
+            choices.MaxDropDownHeight = 320
+        choices.Margin = Thickness(0, 8, 0, 12)
         body.Children.Add(choices)
 
     ok = Button()

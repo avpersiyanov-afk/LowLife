@@ -575,6 +575,11 @@ no=True)`, а не `forms.CommandSwitchWindow`/`TemplateListItem` — оба п�
 Используются `snapshot`, `_parameters`, `Change.apply`, `param_to_text` и
 `set_param_text`. Общие операции с таблицами и поиском вынесены в
 `ui_theme.commit_grid`, `wire_catalog_ui.add_text_column` и `select_list.filter_dropdown`.
+`select_list.show_dropdown(..., show_list=True)` показывает результаты поиска кабелей
+под полем ввода. `list_drag.ListDragDrop` обслуживает перенос из списка параметров
+цепей и списков «Мои панели». `PanelEditor` запоминает выделение при начале
+правки и переносит значение на остальные строки при подтверждении строки.
+`shift_slots` сдвигает выделенные группы по занятым позициям с сохранением порядка.
 
 Кнопка «Нагрузка цепей» вызывает то же окно через `show(uidoc, load_settings=...)`.
 В этом режиме `snapshot` добавляет к строкам расчёт из `circuit_load.circuit_record`.

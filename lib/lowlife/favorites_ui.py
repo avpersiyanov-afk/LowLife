@@ -22,11 +22,9 @@ import traceback
 
 from lowlife.dialogs import Forms
 forms = Forms()
-from System.Windows import (Thickness, DataObject, DragDrop, DragDropEffects, LogicalTreeHelper,
-                            SystemParameters)
+from System.Windows import Thickness
 from System.Windows.Controls import ListBoxItem, TextBlock
-from System.Windows.Input import MouseButtonState
-from System.Windows.Media import Visual, VisualTreeHelper
+from lowlife.list_drag import ListDragDrop, _container, _index
 
 from lowlife import xaml_i18n, favorites, favorites_core, ribbon_catalog, ribbon_search, select_list
 
@@ -281,24 +279,7 @@ class FavoritesWindow(forms.WPFWindow):
         self.Close()
 
 
-def _container(listbox, source):
-    """Строка ListBox (ListBoxItem), над которой элемент source, или None — пустое место списка."""
-    el = source
-    while el is not None and el is not listbox:
-        if isinstance(el, ListBoxItem):
-            return el
-        try:
-            el = VisualTreeHelper.GetParent(el) if isinstance(el, Visual) else LogicalTreeHelper.GetParent(el)
-        except Exception:
-            return None
-    return None
-
-
-def _index(listbox, item):
-    return listbox.ItemContainerGenerator.IndexFromContainer(item) if item is not None else -1
-
-
-class _DragDrop(object):
+class _DragDrop(ListDragDrop):
     """Перетаскивание мышью между тремя списками окна «Мои панели».
 
     Что тащат — помнит сам объект (`self.source`: (u"all" | u"button" | u"panel", индекс)), в
@@ -310,37 +291,10 @@ class _DragDrop(object):
 
     def __init__(self, win):
         self.win = win
-        self.start = None
-        self.source = None
+        ListDragDrop.__init__(self)
         for listbox, kind in ((win.lstAll, u"all"), (win.lstButtons, u"button"), (win.lstPanels, u"panel")):
             self._source(listbox, kind)
-            listbox.DragOver += self.on_drag_over
-            listbox.Drop += self.on_drop
-
-    def _source(self, listbox, kind):
-        def down(sender, e):
-            item = _container(listbox, e.OriginalSource)
-            self.start = (listbox, kind, _index(listbox, item), e.GetPosition(listbox)) if item else None
-
-        def move(sender, e):
-            if self.start is None or e.LeftButton != MouseButtonState.Pressed:
-                return
-            box, kind_, index, point = self.start
-            if box is not listbox or index < 0:
-                return
-            pos = e.GetPosition(listbox)
-            if (abs(pos.X - point.X) < SystemParameters.MinimumHorizontalDragDistance
-                    and abs(pos.Y - point.Y) < SystemParameters.MinimumVerticalDragDistance):
-                return
-            self.start = None
-            self.source = (kind_, index)
-            try:
-                DragDrop.DoDragDrop(listbox, DataObject(self.FORMAT, kind_), DragDropEffects.Move)
-            finally:
-                self.source = None
-
-        listbox.PreviewMouseLeftButtonDown += down
-        listbox.PreviewMouseMove += move
+            self._target(listbox)
 
     def _action(self, target, e):
         """(функция, аргументы) для сброса над target в этом месте или None — сюда нельзя."""
@@ -372,18 +326,6 @@ class _DragDrop(object):
         elif target is win.lstAll and kind == u"button":
             return win.drop_remove_button, (index,)
         return None
-
-    def on_drag_over(self, sender, e):
-        # DragDropEffects.None нельзя написать в Python 2 — None там ключевое слово
-        e.Effects = DragDropEffects.Move if self._action(sender, e) else getattr(DragDropEffects, "None")
-        e.Handled = True
-
-    def on_drop(self, sender, e):
-        action = self._action(sender, e)
-        e.Handled = True
-        if action:
-            fn, args = action
-            fn(*args)
 
 
 def _apply(data, offer_reload=True):
