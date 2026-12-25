@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Export existing Revit views and sheets with their document export setups."""
+"""Export views and sheets using the built-in DWG profile and optional PDF setup."""
 try:
     unicode
 except NameError:

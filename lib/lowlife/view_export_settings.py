@@ -11,6 +11,7 @@ except NameError:
 
 import os
 
+from lowlife.good_export_dwg import DWG_SETUP_NAME, dwg_options
 from lowlife.i18n import tr
 from lowlife.link_datums_core import natural_key
 from lowlife.settings_core import JsonStore
@@ -76,13 +77,16 @@ def _validated(saved, db):
     setups = saved.get("setups", {})
     if not isinstance(setups, dict):
         return None
+    # Ignore obsolete DWG names even when old per-model preferences disagree.
+    setups = dict(setups)
+    setups.pop("DWG", None)
     for value in setups.values():
         if isinstance(value, basestring):
             continue
         if not isinstance(value, list) or not value or not all(
                 isinstance(name, basestring) and name for name in value):
             return None
-    values = dict(folder=folder, formats=formats, setups=dict(setups),
+    values = dict(folder=folder, formats=formats, setups=setups,
                   open_folder=saved.get("open_folder", True))
     kit = saved.get("sheet_kit_param")
     if isinstance(kit, basestring):
@@ -104,15 +108,15 @@ def load(db):
     for key in ("folder", "formats", "open_folder"):
         if any(profile[key] != shared[key] for profile in profiles[1:]):
             return None
-    for fmt in _formats(db):
-        names = [profile["setups"].get(fmt, u"") for profile in profiles]
+    if hasattr(db, "PDFExportOptions"):
+        names = [profile["setups"].get("PDF", u"") for profile in profiles]
         if not all(isinstance(name, basestring) for name in names):
             return None
         names = set(names)
         if len(names) > 1:
             if not all(names):
                 return None
-            shared["setups"][fmt] = sorted(names, key=natural_key)
+            shared["setups"]["PDF"] = sorted(names, key=natural_key)
     return shared
 
 
@@ -125,26 +129,23 @@ def _setup_name(saved, available):
     return matches[0] if len(matches) == 1 else None
 
 
-def _setups(doc, db, fmt):
-    if fmt == "DWG":
-        return {unicode(name): name for name in db.BaseExportOptions.GetPredefinedSetupNames(doc)}
+def _pdf_setups(doc, db):
     return {unicode(item.Name): item for item in
             db.FilteredElementCollector(doc).OfClass(db.ExportPDFSettings)}
 
 
 def export_options(doc, db, fmt, name):
+    if fmt == "DWG":
+        return dwg_options(db)
     if not name:
-        return db.DWGExportOptions() if fmt == "DWG" else db.PDFExportOptions()
-    available = _setups(doc, db, fmt)
+        return db.PDFExportOptions()
+    available = _pdf_setups(doc, db)
     match = _setup_name(name, available)
     if match is None:
         labels = u", ".join(name) if isinstance(name, list) else name
         raise ValueError(tr(u"Выберите конфигурацию {}. Нет однозначного совпадения для «{}».",
                             u"Choose a {} setup. No unique match for “{}”.").format(fmt, labels))
-    setup = available[match]
-    if fmt == "DWG":
-        return db.DWGExportOptions.GetPredefinedOptions(doc, setup)
-    return setup.GetOptions()
+    return available[match].GetOptions()
 
 
 def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=None):
@@ -193,20 +194,20 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
             ui_theme.settings_field(body, tr(u"По умолчанию", u"Default"), defaults.control, tr(
                 u"Для экспорта текущего вида или листа. В списке можно выбрать другой формат.",
                 u"Used for the active view or sheet. You can change the format in the list."))
-    choices = {}
-    for fmt in _formats(db):
-        names = sorted(_setups(doc, db, fmt), key=natural_key)
+    combo = None
+    if hasattr(db, "PDFExportOptions"):
+        names = sorted(_pdf_setups(doc, db), key=natural_key)
         combo = ComboBox()
         combo.Items.Add(tr(u"Стандартные настройки Revit", u"Revit defaults"))
         for name in names:
             combo.Items.Add(name)
-        previous = saved.get("setups", {}).get(fmt)
+        previous = saved.get("setups", {}).get("PDF")
         current = _setup_name(previous, names)
         if current is None:
             combo.SelectedIndex = -1
         else:
             combo.SelectedIndex = names.index(current) + 1 if current else 0
-        label = tr(u"Конфигурация {}", u"{} setup").format(fmt)
+        label = tr(u"Конфигурация {}", u"{} setup").format("PDF")
         hint = None
         if current is None:
             hint = tr(u"Выберите конфигурацию. В этой модели нет однозначного совпадения.",
@@ -215,7 +216,6 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
             hint = tr(u"Сохранённые варианты имён: {}", u"Saved setup names: {}").format(
                 u", ".join(previous))
         ui_theme.settings_field(body, label, combo, hint)
-        choices[fmt] = (combo, current)
 
     open_folder = CheckBox()
     open_folder.Content = tr(u"Открыть папку после экспорта", u"Open folder after export")
@@ -230,14 +230,13 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
                            u"Enter the full path to the export folder."), title=title)
             return
         setups = {}
-        for fmt, (combo, current) in choices.items():
+        if combo is not None:
             if combo.SelectedIndex < 0:
-                forms.alert(tr(u"Выберите конфигурацию {}.", u"Choose a {} setup.").format(fmt),
+                forms.alert(tr(u"Выберите конфигурацию {}.", u"Choose a {} setup.").format("PDF"),
                             title=title)
                 return
             chosen = unicode(combo.SelectedItem) if combo.SelectedIndex > 0 else u""
-            previous = saved.get("setups", {}).get(fmt)
-            setups[fmt] = previous if isinstance(previous, list) and chosen == current else chosen
+            setups["PDF"] = previous if isinstance(previous, list) and chosen == current else chosen
         values = dict(folder=folder, formats=defaults.selected() if defaults else selected_formats,
                       setups=setups, open_folder=bool(open_folder.IsChecked),
                       sheet_kit_param=unicode(kit_box.Text).strip())
@@ -255,8 +254,8 @@ def _settings_window(doc, db, forms, title, first_run, saved, selected_formats=N
     ok.Click += save
     buttons.Children.Add(ok)
     ui_theme.settings_window(win, title, body, buttons, tr(
-        u"Настройки общие для всех моделей. Конфигурации Revit подбираются по имени.",
-        u"Settings apply to all models. Revit setups are matched by name."))
+        u"Настройки общие для всех моделей. Для DWG всегда используется встроенная конфигурация «{}».",
+        u"Settings apply to all models. DWG always uses the built-in “{}” setup.").format(DWG_SETUP_NAME))
     return ui_theme.apply(win)
 
 

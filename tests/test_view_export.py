@@ -3,7 +3,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -44,6 +44,7 @@ def export_ui(monkeypatch, revit_api, tmp_path):
     api.script = Mock()
     api.DB.View, api.DB.ViewSheet = View, Sheet
     api.DB.DWGExportOptions = Mock()
+    monkeypatch.setattr(settings, "dwg_options", lambda db: db.DWGExportOptions())
     doc = SimpleNamespace(Title="Модель", PathName="", ActiveView=items[0])
     monkeypatch.setattr(settings._STORE, "path", lambda: str(tmp_path / "settings.json"))
     folder = tmp_path / "Выгрузка"
@@ -320,24 +321,97 @@ def test_legacy_export_uses_documentation_kit_until_explicitly_configured(monkey
     assert settings.kit_parameter(dict(old, sheet_kit_param="")) == ""
 
 
-def test_legacy_configs_match_saved_names_across_models(export_ui):
+def test_legacy_configs_ignore_dwg_conflicts_and_match_pdf_across_models(export_ui):
     ui = export_ui
-    old = {"one.rvt": dict(ui.config, setups={"DWG": "Слои"}),
-           "two.rvt": dict(ui.config, setups={"DWG": "Layers"})}
+    ui.db.PDFExportOptions = Mock()
+    ui.db.ExportPDFSettings = object
+    old = {"one.rvt": dict(ui.config, setups={"DWG": "Слои", "PDF": "Печать"}),
+           "two.rvt": dict(ui.config, setups={"DWG": "", "PDF": "Print"})}
     assert settings._STORE.write(old)
     shared = settings.load(ui.db)
+    assert set(shared["setups"]) == {"PDF"}
     assert settings._STORE.read() == old
     assert settings._STORE.write(shared)
-    ui.db.BaseExportOptions = Mock()
-    names = ui.db.BaseExportOptions.GetPredefinedSetupNames
-    for label in ["Слои", "Layers"]:
-        names.return_value = [label, "Other"]
-        settings.export_options(ui.doc, ui.db, "DWG", settings.load(ui.db)["setups"]["DWG"])
-        ui.db.DWGExportOptions.GetPredefinedOptions.assert_called_with(ui.doc, label)
-    for ambiguous in [["Other"], ["Слои", "Layers"]]:
-        names.return_value = ambiguous
+    names = settings.load(ui.db)["setups"]["PDF"]
+    for label in ["Печать", "Print"]:
+        ui.collector.return_value.OfClass.return_value = [
+            SimpleNamespace(Name=label, GetOptions=lambda: label)]
+        assert settings.export_options(ui.doc, ui.db, "PDF", names) == label
+    for ambiguous in [["Other"], ["Печать", "Print"]]:
+        ui.collector.return_value.OfClass.return_value = [SimpleNamespace(Name=n) for n in ambiguous]
         with pytest.raises(ValueError):
-            settings.export_options(ui.doc, ui.db, "DWG", shared["setups"]["DWG"])
+            settings.export_options(ui.doc, ui.db, "PDF", names)
+
+
+@pytest.mark.parametrize("first_run", [True, False])
+def test_settings_window_only_offers_pdf_setup(monkeypatch, export_ui, first_run):
+    ui = export_ui
+    ui.db.PDFExportOptions = Mock()
+    ui.db.ExportPDFSettings = object
+    ui.collector.return_value.OfClass.return_value = [SimpleNamespace(Name="Печать")]
+    ui.config["setups"] = {"DWG": "Удалена", "PDF": "Печать"}
+    controls = MagicMock()
+    monkeypatch.setitem(sys.modules, "System.Windows", MagicMock())
+    monkeypatch.setitem(sys.modules, "System.Windows.Controls", controls)
+    monkeypatch.setattr("lowlife.param_autocomplete", Mock(), raising=False)
+    theme = Mock()
+    monkeypatch.setattr("lowlife.ui_theme", theme, raising=False)
+    settings._settings_window(ui.doc, ui.db, ui.forms, "Export", first_run, ui.config,
+                              selected_formats=["DWG"] if first_run else None)
+    controls.ComboBox.assert_called_once_with()
+    assert controls.ComboBox.return_value.SelectedIndex == 1
+    assert "Good_Export to DWG" in theme.settings_window.call_args.args[-1]
+
+
+def test_builtin_dwg_profile_reconstructs_all_tables_without_model(monkeypatch, tmp_path):
+    class Record:
+        def __init__(self, *values):
+            self.values = values
+
+        def Dispose(self):
+            pass
+
+    db = Mock()
+    assembly = SimpleNamespace(Location=str(tmp_path / "RevitAPI.dll"))
+    monkeypatch.setitem(sys.modules, "clr", SimpleNamespace(
+        GetClrType=lambda cls: SimpleNamespace(Assembly=assembly)))
+    for kind in ("Layer", "Font", "Linetype", "Pattern"):
+        setattr(db, "Export" + kind + "Key", Record)
+        setattr(db, "Export" + kind + "Info", Record)
+
+    opts = settings.export_options(None, db, "DWG", "Missing")
+    db.DWGExportOptions.GetPredefinedOptions.assert_not_called()
+    assert opts.MergedViews is True
+    assert opts.FileVersion is db.ACADVersion.R2013
+    assert opts.TargetUnit is db.ExportUnit.Millimeter
+    assert opts.Colors is db.ExportColorMode.TrueColorPerView
+    assert opts.TextTreatment is db.TextTreatment.Approximate
+    assert opts.LineScaling is db.LineScaling.PaperSpace
+    assert opts.LayerMapping == "AIA"
+    assert opts.MarkNonplotLayers is True and opts.NonplotSuffix == "NPLT"
+    assert Path(opts.LinetypesFileName) == tmp_path / "ACADInterop" / "acdbiso.lin"
+    assert Path(opts.HatchPatternsFileName) == tmp_path / "ACADInterop" / "acdbiso.pat"
+    for kind, count in [("Layer", 1748), ("Font", 437), ("Linetype", 204), ("Pattern", 120)]:
+        table = getattr(opts, "GetExport" + kind + "Table").return_value
+        assert table.Add.call_count == count
+        getattr(opts, "SetExport" + kind + "Table").assert_called_once_with(table)
+        table.Dispose.assert_called_once_with()
+    layers = {key.values: info for key, info in
+              (call.args for call in opts.GetExportLayerTable.return_value.Add.call_args_list)}
+    wall = layers["Walls", "", db.SpecialType.FoundationWall]
+    assert (wall.LayerName, wall.ColorNumber, wall.CutLayerName, wall.CutColorNumber) == (
+        "S-FNDN", 32, "S-FNDN", 32)
+    assert layers["Стены", "", db.SpecialType.Default].LayerName == "Стены"
+
+
+def test_missing_dwg_resource_never_falls_back_to_revit_defaults(monkeypatch, tmp_path):
+    monkeypatch.setattr("lowlife.good_export_dwg._TABLES", str(tmp_path / "missing.json"))
+    monkeypatch.setitem(sys.modules, "clr", SimpleNamespace(GetClrType=lambda cls: SimpleNamespace(
+        Assembly=SimpleNamespace(Location="RevitAPI.dll"))))
+    db = Mock()
+    with pytest.raises(ValueError, match="Good_Export to DWG"):
+        settings.export_options(None, db, "DWG", None)
+    db.DWGExportOptions.assert_not_called()
 
 
 def test_conflicting_legacy_folders_require_one_shared_choice(export_ui):
@@ -361,14 +435,14 @@ def test_no_export_for_unprintable_current(export_ui, view):
 
 
 @pytest.mark.parametrize("sheet,stem", [(True, "01_План - этаж 1"), (False, "План - этаж 1")])
-def test_current_uses_named_setups_and_matching_free_names_in_kit(export_ui, sheet, stem):
+def test_current_uses_builtin_dwg_and_named_pdf_with_matching_free_names(export_ui, sheet, stem):
     ui = export_ui
     ui.switch.show.return_value = "Экспорт текущего"
     cls = ui.db.ViewSheet if sheet else ui.db.View
     ui.doc.ActiveView = cls(Id=20, SheetNumber="01", Name="План - этаж 1")
     ui.db.BaseExportOptions = Mock()
     ui.db.BaseExportOptions.GetPredefinedSetupNames.return_value = ["Слои"]
-    dwg = ui.db.DWGExportOptions.GetPredefinedOptions.return_value
+    dwg = ui.db.DWGExportOptions.return_value
     ui.db.PDFExportOptions = Mock()
     ui.db.ExportPDFSettings = object
     pdf = Mock()
@@ -400,7 +474,8 @@ def test_current_uses_named_setups_and_matching_free_names_in_kit(export_ui, she
     for fmt in ["DWG", "PDF"]:
         assert (ui.batch / fmt / (stem + " (2)." + fmt.lower())).read_bytes() == b"new"
     ui.clock.now.assert_called_once()
-    ui.db.DWGExportOptions.GetPredefinedOptions.assert_called_once_with(ui.doc, "Слои")
+    ui.db.BaseExportOptions.GetPredefinedSetupNames.assert_not_called()
+    ui.db.DWGExportOptions.GetPredefinedOptions.assert_not_called()
     pdf.SetExportInBackground.assert_called_once_with(False)
     pdf.Dispose.assert_called_once()
     dwg.Dispose.assert_called_once()
@@ -409,16 +484,17 @@ def test_current_uses_named_setups_and_matching_free_names_in_kit(export_ui, she
     ui.open_path.assert_not_called()
 
 
-def test_missing_setup_does_not_silently_change_export(export_ui):
+def test_missing_pdf_setup_does_not_silently_change_export(export_ui):
     ui = export_ui
     ui.switch.show.return_value = "Экспорт текущего"
-    ui.db.BaseExportOptions = Mock()
-    ui.db.BaseExportOptions.GetPredefinedSetupNames.return_value = []
-    ui.config["setups"]["DWG"] = "Удалена"
+    ui.db.PDFExportOptions = Mock()
+    ui.db.ExportPDFSettings = object
+    ui.collector.return_value.OfClass.return_value = []
+    ui.config.update(formats=["PDF"], setups={"PDF": "Удалена"})
     assert settings._STORE.write(ui.config)
     run(ui.doc)
     assert "Удалена" in ui.forms.alert.call_args.args[0]
-    ui.db.DWGExportOptions.assert_not_called()
+    ui.db.PDFExportOptions.assert_not_called()
     assert not ui.batch.exists()
 
 
@@ -452,8 +528,8 @@ def test_exports_pdf_using_view_name_and_selected_options(tmp_path, revit_api):
     assert [path.name for path in tmp_path.iterdir()] == ["План.pdf"]
 
 
-@pytest.mark.parametrize("named", [False, True])
-def test_dwg_batch_embeds_links_without_changing_saved_setup(export_ui, named):
+@pytest.mark.parametrize("saved", [None, "Удалена", ["Слои", "Layers"], []])
+def test_dwg_batch_ignores_old_setup_and_embeds_links(export_ui, saved):
     ui = export_ui
     ui.switch.show.return_value = "Листы"
     ui.collector.return_value.OfClass.return_value = [
@@ -463,14 +539,10 @@ def test_dwg_batch_embeds_links_without_changing_saved_setup(export_ui, named):
     root.mkdir(parents=True)
     old = root / "linked.dwg"
     old.write_bytes(b"existing")
-    if named:
-        ui.db.BaseExportOptions = Mock()
-        ui.db.BaseExportOptions.GetPredefinedSetupNames.return_value = ["Слои"]
-        ui.config["setups"]["DWG"] = "Слои"
+    if saved is not None:
+        ui.config["setups"]["DWG"] = saved
         assert settings._STORE.write(ui.config)
-        opts = ui.db.DWGExportOptions.GetPredefinedOptions.return_value
-    else:
-        opts = ui.db.DWGExportOptions.return_value
+    opts = ui.db.DWGExportOptions.return_value
     opts.MergedViews = False
     opts.LayerMapping = "custom"
 
@@ -489,7 +561,10 @@ def test_dwg_batch_embeds_links_without_changing_saved_setup(export_ui, named):
     ui.open_path.assert_called_once_with(str(ui.batch))
     assert old.read_bytes() == b"existing"
     assert {p.name for p in root.iterdir()} == {"linked.dwg", "1_План.DWG", "2_План.DWG"}
-    assert settings.load(ui.db) == ui.config
+    assert settings._STORE.read() == ui.config
+    assert settings.load(ui.db)["setups"] == {}
+    ui.db.DWGExportOptions.assert_called_once_with()
+    ui.db.DWGExportOptions.GetPredefinedOptions.assert_not_called()
     opts.Dispose.assert_called_once()
 
 
