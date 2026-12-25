@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Modeless window. Only the external event dereferences model objects after Show."""
+"""Modeless window. Access the model only in Revit callbacks."""
 import os
 import sys
 
@@ -32,7 +32,10 @@ class Handler(IExternalEventHandler):
 
     def Execute(self, uiapp):
         w = self.window
-        if w.closed or not w.pending:
+        if w.closed:
+            w._detach(uiapp)
+            return
+        if not w.pending:
             return
         try:
             uidoc = uiapp.ActiveUIDocument
@@ -126,12 +129,78 @@ class Manager(object):
         self.handler = Handler(self)
         self.event = ExternalEvent.Create(self.handler)
         self.window.Closed += self._closed
+        self.selection_handler = None
+        if not self.load_view:
+            uiapp = uidoc.Application
+            self.last_selection = None
+            self.selection_handler = self._selection_changed
+            self.use_idle = not hasattr(uiapp, "SelectionChanged")
+            if self.use_idle:  # Revit 2022
+                uiapp.Idling += self.selection_handler
+            else:
+                uiapp.SelectionChanged += self.selection_handler
+            self._selection_changed(uiapp, None)
 
     def _closed(self, *args):
         self.closed = True
-        self.event.Dispose()
+        if self.load_view:
+            self.event.Dispose()
+        else:
+            # Unsubscribe in Revit's API context, outside the WPF Closed event.
+            self.event.Raise()
         if _WINDOWS.get(self.load_view) is self:
             del _WINDOWS[self.load_view]
+
+    def _detach(self, uiapp):
+        if self.selection_handler is None:
+            return
+        if self.use_idle:
+            uiapp.Idling -= self.selection_handler
+        else:
+            uiapp.SelectionChanged -= self.selection_handler
+        self.selection_handler = None
+        self.event.Dispose()
+
+    def _selection_changed(self, uiapp, args):
+        try:
+            if self.closed:
+                self._detach(uiapp)
+                return
+            if args is not None and not self.use_idle:
+                if args.GetDocument() == self.document:
+                    self._follow_selection(args.GetSelectedElements())
+                return
+            uidoc = uiapp.ActiveUIDocument
+            if uidoc is not None and uidoc.Document == self.document:
+                self._follow_selection(uidoc.Selection.GetElementIds())
+        except Exception as exc:
+            self.feedback.Text = u"{}".format(exc)
+
+    def _follow_selection(self, ids):
+        current = next(iter(ids)) if len(ids) == 1 else None
+        if current == self.last_selection:
+            return
+        self.last_selection = current
+        if current is None or self.pending or not self.ready or self.editor.data:
+            return
+        self._show_selection([current], automatic=True)
+
+    def _show_selection(self, ids, automatic=False):
+        elements = (self.document.GetElement(i) for i in ids)
+        scope = {el.UniqueId for el in elements if el is not None}
+        if automatic:
+            # Keep the target circuit when selecting unconnected devices to add.
+            if not core.filter_rows(self.rows, selection=scope):
+                self.feedback.Text = tr(
+                    u"Для выбранного элемента цепей в списке нет. Выбор в менеджере сохранён.",
+                    u"No circuits in the list for this element. The manager selection is unchanged.")
+                return
+            self.feedback.Text = self.hint
+        elif not scope:
+            raise ValueError(tr(u"Выделите устройство, панель или цепь в Revit."))
+        self._reset(scope=scope)
+        if self.circuits.Items.Count == 1:
+            self.circuits.SelectedIndex = 0
 
     def _load(self, select=None, reset=False):
         rows = api.snapshot(self.document, self.load_settings)
@@ -369,18 +438,18 @@ class Manager(object):
             self._load({r.uid for r in rows})
             return
         if action == "selection":
-            scope = {self.document.GetElement(i).UniqueId for i in uidoc.Selection.GetElementIds()}
-            if not scope:
-                raise ValueError(tr(u"Выделите устройство, панель или цепь в Revit."))
-            self._reset(scope=scope)
-            if self.circuits.Items.Count == 1:
-                self.circuits.SelectedIndex = 0
+            self._show_selection(uidoc.Selection.GetElementIds())
             return
         if action in ("devices", "source", "member", "select"):
             targets = {"devices": [m.uid for r in rows for m in r.members],
                        "source": [r.panel_uid for r in rows if r.panel_uid],
                        "member": members, "select": [r.uid for r in rows]}
-            api.locate(uidoc, targets[action], action != "select")
+            try:
+                api.locate(uidoc, targets[action], action != "select")
+            finally:
+                # Remember our own selection before Revit delivers a delayed event.
+                if not self.load_view:
+                    self._follow_selection(uidoc.Selection.GetElementIds())
             return
         if action == "apply":
             selected = self.editor.apply(self.document) or {r.uid for r in rows}
