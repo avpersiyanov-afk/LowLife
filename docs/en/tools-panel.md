@@ -140,6 +140,10 @@ Zooms the view to an element.
 
 If the element isn't visible in the active view, the button tells you which view (plan, section, 3D) to switch to.
 
+## Diagnose invisibility
+
+Select elements or enter an ID to check hiding, filters, worksets, view limits and link settings. The report identifies the source of each restriction and suggests what to check. [Input examples and report guide](visibility-diagnostics.md).
+
 ## Crop view
 
 Crops the view and annotations to a rectangle picked with the mouse.

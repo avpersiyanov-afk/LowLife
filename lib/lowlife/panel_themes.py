@@ -243,6 +243,7 @@ THEMES = {
         (u"Tools", u"GenericModelToDetailLine"),
         (u"Tools", u"GenericModelToLine"),
         (u"Tools", u"ZoomToElement"),
+        (u"Tools", u"VisibilityDiagnostics"),
         (u"Tools", u"VISBox3D"),
         (u"Tools", u"CopyElementId"),
         (u"Tools", u"FamilySection"),

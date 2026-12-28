@@ -28,14 +28,9 @@ def _template_controls_worksets(doc, view):
 
 
 def _workset_item(doc, view, workset, controlled):
-    from Autodesk.Revit.DB import WorksetVisibility, WorksetDefaultVisibilitySettings
+    from lowlife.view_visibility_queries import workset_visibility
     source = doc.GetElement(view.ViewTemplateId) if controlled else view
-    visibility = source.GetWorksetVisibility(workset.Id)
-    if visibility == WorksetVisibility.UseGlobalSetting:
-        defaults = WorksetDefaultVisibilitySettings.GetWorksetDefaultVisibilitySettings(doc)
-        visible = defaults.IsWorksetVisible(workset.Id)
-    else:
-        visible = visibility == WorksetVisibility.Visible
+    _, visible = workset_visibility(doc, source, workset)
     reason = (tr(u'Рабочий набор закрыт.') if not workset.IsOpen else
               tr(u'Видимость задаёт шаблон вида.') if controlled else u'')
     return dict(id=workset.Id, name=workset.Name, kind='workset',
