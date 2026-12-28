@@ -5,7 +5,9 @@
   <Page.Resources>
     <Style x:Key="Command" TargetType="Button">
       <Setter Property="Foreground" Value="@Foreground@"/>
-      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Padding" Value="5,4"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Template">
         <Setter.Value>

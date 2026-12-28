@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Exercise command window recovery without loading the Revit or WPF assemblies."""
+"""Exercise command window layout and recovery without Revit or WPF assemblies."""
 import importlib.util
 import os
 import sys
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -39,6 +39,41 @@ def test_home_screen_with_registered_host_waits_for_document(commands):
     assert not commands.waiting_for_host(app)
     commands.DockablePane.PaneExists.return_value = False
     assert commands.waiting_for_host()
+
+
+def test_group_wraps_in_catalog_order_and_resizes_without_rebuilding(commands):
+    layout = MagicMock()
+    size_changed = layout.SizeChanged
+    commands.WrapPanel.return_value = layout
+    pane = Mock()
+    pane.button.side_effect = lambda entry: entry
+    group = SimpleNamespace(Content=None)
+    entries = list(range(5))
+    commands.Pane.populate(pane, group, entries)
+    commands.Pane.populate(pane, group, entries)
+    assert group.Content is layout
+    assert [call.args[0] for call in layout.Children.Add.call_args_list] == entries
+    layout.Children.Count = len(entries)
+    resize = size_changed.__iadd__.call_args.args[0]
+    for width, columns in [(280, 2), (430, 3), (190, 1)]:
+        layout.ActualWidth = width
+        resize(layout, SimpleNamespace(WidthChanged=True))
+        assert layout.ItemWidth == pytest.approx(width / columns)
+
+
+@pytest.mark.parametrize('repeats', [60, 200])
+def test_command_wraps_full_description_and_skips_empty_tooltips(commands, repeats):
+    pane = Mock(skin='light', icons={})
+    commands.Button.side_effect = lambda: MagicMock(ToolTip=None)
+    commands.TextBlock.side_effect = Mock
+    description = u'Длинное описание команды. ' * repeats
+    entry = dict(folder='folder', title=u'Команда', tooltip=description)
+    tip = commands.Pane.button(pane, entry).ToolTip
+    assert tip.Text == description
+    assert tip.TextWrapping == commands.TextWrapping.Wrap
+    assert 0 < tip.MaxWidth <= 840
+    entry['tooltip'] = ''
+    assert commands.Pane.button(pane, entry).ToolTip is None
 
 
 def test_last_document_closed_schedules_restore_for_next_model(commands, monkeypatch):
