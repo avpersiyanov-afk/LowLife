@@ -83,14 +83,15 @@ def check_views(doc, items, settings, rules, issues):
                 continue
             c, rule = controllers[uid]
             try:
-                layouts = drawing.layouts_for(c, rule, items[core.POWER_SUPPLY], settings, rules)
+                previous = data["controllers"][uid]["rooms"]
+                layouts = drawing.layouts_for(c, rule, items[core.POWER_SUPPLY], settings, rules, previous)
                 resources, missing = drawing.resources_for(doc, layouts, rules, settings)
                 if missing:
                     issues.append((view, tr(u"Нет стилей — {}", u"Missing styles \u2014 {}").format(u", ".join(missing))))
-                actions = drawing.sync.prepare(doc, view, c, layouts, settings, resources)[-1]
+                actions = drawing.sync.prepare(doc, view, c, layouts, settings, resources, data=data)[-1]
                 for room, action in actions.items():
                     if action["op"] == "keep":
-                        for warning in data["controllers"][uid]["rooms"][room].get("warnings", []):
+                        for warning in previous[room].get("warnings", []):
                             issues.append((view, tr(u"Проверьте адрес УГО — {}",
                                                     u"Check symbol address \u2014 {}").format(warning)))
                         continue
