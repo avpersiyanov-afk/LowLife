@@ -134,6 +134,7 @@ def test_button_needs_no_dialog_and_selects_only_successful_route(trial, monkeyp
     uidoc = Obj(Selection=Obj(SetElementIds=selected.extend))
 
     def try_route(document, original, points, sources):
+        assert points[2][0] == pytest.approx(3.9 - 50.0 / 304.8)
         document.attempts.append(points[2][2])
         document.tray = "detour"
         if points[2][2] > 0:
@@ -145,6 +146,7 @@ def test_button_needs_no_dialog_and_selects_only_successful_route(trial, monkeyp
         "_side_vector": lambda element: (0, 1, 0),
         "find_linked_crossings": lambda d, t: [pipe],
         "_validation_sources": lambda d: [],
+        "_measure_bends": lambda d, key, modes, angle: {"vertical": (.05, .1)},
         "fire_boxes": Obj(coords=lambda xyz: xyz),
         "_replace_route": try_route,
     }.items():
