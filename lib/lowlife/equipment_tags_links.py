@@ -15,6 +15,22 @@ def _db():
 _id = id_value
 
 
+def bbox_points(box, link=None):
+    """Eight corners of a box in host coordinates; preserve both transforms.
+
+    Works for any model category, not only family instances with a Symbol.
+    Do not silently substitute identity if a link transform is unavailable.
+    """
+    DB = _db()
+    transform = box.Transform
+    if link is not None:
+        transform = link.GetTotalTransform().Multiply(transform)
+    return [transform.OfPoint(DB.XYZ(x, y, z))
+            for x in (box.Min.X, box.Max.X)
+            for y in (box.Min.Y, box.Max.Y)
+            for z in (box.Min.Z, box.Max.Z)]
+
+
 class LinkedEquipment(object):
     """Элемент связи с габаритом в координатах текущего документа."""
 
@@ -31,11 +47,7 @@ class LinkedEquipment(object):
         if box is None:
             return None
         DB = _db()
-        transform = self.link.GetTotalTransform().Multiply(box.Transform)
-        points = [transform.OfPoint(DB.XYZ(x, y, z))
-                  for x in (box.Min.X, box.Max.X)
-                  for y in (box.Min.Y, box.Max.Y)
-                  for z in (box.Min.Z, box.Max.Z)]
+        points = bbox_points(box, self.link)
         result = DB.BoundingBoxXYZ()
         result.Min = DB.XYZ(min(p.X for p in points), min(p.Y for p in points),
                             min(p.Z for p in points))

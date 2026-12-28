@@ -10,6 +10,7 @@ from lowlife import skud_security_drawing as drawing, skud_security_settings as 
 from lowlife.element_ids import id_value
 from lowlife.i18n import tr
 from lowlife.params import get_string_param
+from lowlife.report_cells import table_cell as cell
 from lowlife.scs import safe_element_name
 from lowlife.wire_catalog import key_name
 
@@ -181,10 +182,6 @@ def report(doc, settings, rules):
                     u"## ACS \xb7 controllers \u2014 {} \xb7 circuits \u2014 {} \xb7 findings \u2014 {}").format(
                         controllers, circuits, len(issues)))
     if issues:
-        def cell(value):
-            return (u" ".join((value or u"\u2014").splitlines()).replace(u"|", u"/")
-                    .replace(u"<", u"&lt;").replace(u">", u"&gt;"))
-
         rows = [[out.linkify(el.Id) if el else u"\u2014", cell(safe_element_name(el)) if el else u"\u2014",
                  cell(message)] for el, message in issues]
         out.print_table(table_data=rows, columns=["ID", tr(u"Элемент", u"Element"),

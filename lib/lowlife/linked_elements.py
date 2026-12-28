@@ -250,6 +250,16 @@ class Visibility(object):
             self._ids[key] = self._collect(item.link, [item.element.Id])
         return self._ids[key]
 
+    def collector_membership(self, item):
+        """True/False from the native view collector, None if unsupported/failed.
+
+        Unlike is_visible (used for zoom hints), do not substitute a bounding
+        box or link-instance visibility for missing element-level evidence.
+        Membership itself does not prove that the element is rendered.
+        """
+        ids = self._visible_ids(item)
+        return None if ids is None else _id_int(item.element.Id) in ids
+
     def is_visible(self, item):
         ids = self._visible_ids(item)
         if ids is not None and _id_int(item.element.Id) in ids:

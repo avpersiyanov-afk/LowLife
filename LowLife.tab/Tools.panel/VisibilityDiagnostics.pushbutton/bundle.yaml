@@ -1,0 +1,11 @@
+title: "Диагностика\nневидимости"
+title_en: "Diagnose\ninvisibility"
+tooltip: >-
+  Показывает, почему элемент модели или связи может быть не виден на активном виде.
+  Выберите элементы заранее или введите ID, host:ID либо ID связи:ID элемента.
+  Команда не меняет модель, вид и выделение.
+tooltip_en: >-
+  Explains why a model or linked element may be missing from the active view.
+  Preselect elements or enter an ID, host:ID or link instance ID:element ID.
+  Leaves the model, view and selection unchanged.
+context: doc-project

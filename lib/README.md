@@ -3273,6 +3273,20 @@ previous_state, unmatched_report, stats, **аргументы sync_levels)`: к�
 | `target_point(item, view)` | Точка для зума в координатах модели: LocationPoint → середина оси → центр габарита |
 | `level_name(item)` / `elevation_m(item)` | Уровень элемента (в его документе) и отметка середины габарита в координатах модели, м — для подсказки «куда переключиться» |
 
+## visibility_diagnostics.py / visibility_diagnostics_core.py
+
+`visibility_diagnostics_ui.main()` обслуживает кнопку `Tools.panel/VisibilityDiagnostics`
+и ручной запуск из `tools/diagnose_visibility.py`. Для текста таблиц диагностики
+и СКУД используется `report_cells.table_cell`.
+`diagnose(doc, view, items)` читает список `linked_elements.Item`
+и возвращает причины с уровнем достоверности,
+источником (хост/экземпляр/вид/документ связи) и рекомендациями.
+`Visibility.collector_membership(item)` возвращает True/False/None без
+запасных эвристик зума; принадлежность сбору не означает отрисовку.
+Режимы рабочих наборов читает общий `view_visibility_queries.workset_visibility`,
+углы габарита — `equipment_tags_links.bbox_points`.
+Сценарии, ограничения и запуск — [docs/visibility-diagnostics.md](../docs/visibility-diagnostics.md).
+
 ## link_trays.py
 Кабельные лотки из связанных моделей, видимые на активном виде, — кнопка
 `Tools.panel/LinkTraysToExcel` («Лотки связи в Эксель»). В Revit 2024+ видимость
