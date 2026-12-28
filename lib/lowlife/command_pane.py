@@ -59,8 +59,23 @@ class Launch(IExternalEventHandler):
             forms.alert(error, title=Commands.title)
 
 
+def _update_current(sender, args):
+    """Keep the one process-wide set of model subscriptions pointed at the live view."""
+    pane = themes.active_window()
+    if pane is not None:
+        pane.update_model(sender, args)
+
+
+def _expanded_groups(pane):
+    if pane.filtered:
+        return set(pane.expanded)
+    return set(item.Tag for item in pane.groups.Children
+               if isinstance(item, Expander) and item.IsExpanded)
+
+
 class Pane(IDockablePaneProvider):
     __namespace__ = _NS
+    generation = _NS
 
     def __init__(self, uiapp, definition):
         self.uiapp = uiapp
@@ -73,6 +88,7 @@ class Pane(IDockablePaneProvider):
         self.filtered = False
         self.skin = ui_theme.current_theme()
         self.page = ui_theme.command_page(self.skin)
+        self.host = self.page
         # Reuse the wrapping line below LowLife only in the command pane.
         self.model = self.page.FindName('tagline')
         self.model.Foreground = self.page.Foreground
@@ -87,12 +103,28 @@ class Pane(IDockablePaneProvider):
         self.event = ExternalEvent.Create(self.handler)
 
     def SetupDockablePane(self, data):
-        dock.setup_page(data, self.page)
+        dock.setup_page(data, self.host)
 
     def subscribe(self):
-        self.uiapp.ViewActivated += self.update_model
-        self.uiapp.Application.DocumentClosed += self.update_model
-        self.uiapp.Application.DocumentSavedAs += self.update_model
+        self.uiapp.ViewActivated += _update_current
+        self.uiapp.Application.DocumentClosed += _update_current
+        self.uiapp.Application.DocumentSavedAs += _update_current
+
+    def restore(self, previous):
+        self.active = previous.active
+        self.theme = previous.theme
+        self.only_theme.IsChecked = previous.only_theme.IsChecked
+        self.expanded = _expanded_groups(previous)
+        # Render the last catalogue while pyRevit is rebuilding the ribbon.
+        # switch() refreshes it from disk once at the next idle.
+        self.entries = previous.entries
+        self.custom = previous.custom
+        self.filtered = True
+        if previous.search.Text:
+            self.search.Text = previous.search.Text  # TextChanged renders the groups.
+        elif self.active:
+            self.render()
+        self.update_model()
 
     def update_model(self, sender=None, args=None):
         if not self.active:
@@ -145,9 +177,7 @@ class Pane(IDockablePaneProvider):
         total = len(set(favorites_core.button_key(item)
                         for _, _, items in groups for item in items))
         self.count.Text = tr(u'Команд: {}', u'Commands: {}').format(total)
-        if not self.filtered:
-            self.expanded = set(item.Tag for item in self.groups.Children
-                                if isinstance(item, Expander) and item.IsExpanded)
+        self.expanded = _expanded_groups(self)
         self.filtered = bool(query.strip() or theme)
         self.groups.Children.Clear()
         for key, title, entries in groups:
@@ -221,8 +251,35 @@ class Pane(IDockablePaneProvider):
             forms.alert(tr(u'Revit занят. Повторите попытку.', u'Revit is busy. Try again.'))
 
 
-def install(uiapp):
-    return dock.install(uiapp, Commands, Pane)
+def install(uiapp, reload=False):
+    previous = dock.install(uiapp, Commands, Pane)
+    if not reload or getattr(previous, 'generation', None) == _NS or previous.pending is not None:
+        return previous
+
+    # Revit owns the registered Page for the process lifetime. Build the new
+    # view off-screen, then move only its content into that same Page.
+    host = getattr(previous, 'host', previous.page)
+    original = host.Content, host.Background, host.Foreground
+    current = Pane(uiapp, Commands)
+    try:
+        current.restore(previous)
+        current.host = host
+        content = current.page.Content
+        current.page.Content = None
+        host.Background = current.page.Background
+        host.Foreground = current.page.Foreground
+        host.Content = content
+        dock.AppDomain.CurrentDomain.SetData(Commands.state_key, current)
+    except Exception:
+        host.Content, host.Background, host.Foreground = original
+        current.event.Dispose()
+        raise
+    previous.active = False
+    previous.event.Dispose()
+    if not hasattr(previous, 'host'):
+        # Pre-upgrade callbacks are bound to the now inactive provider.
+        current.subscribe()
+    return current
 
 
 def waiting_for_host(uiapp=None):
@@ -243,8 +300,7 @@ def switch(uiapp, enabled, remember=True, theme=None):
     try:
         if enabled:
             pane = install(uiapp)
-            # Revit keeps the original provider across Reload. Check the actual
-            # host and refreshed catalogue even for a provider from an older build.
+            # Check the native host and catalogue before hiding the ribbon.
             pane.active = True
             # Render the selected theme once, without rebuilding the old groups.
             pane.theme = selected
