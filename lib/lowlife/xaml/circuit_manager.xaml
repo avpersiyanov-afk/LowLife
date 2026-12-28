@@ -110,12 +110,14 @@
       </StackPanel>
       <Button x:Name="resetFilters" Grid.Column="3" Content="Сбросить" VerticalAlignment="Bottom" Height="32"/>
     </Grid>
-    <DockPanel x:Name="sheetTools" Grid.Row="1" Margin="0,0,0,12" Visibility="Collapsed">
+    <WrapPanel x:Name="sheetTools" Grid.Row="1" Margin="0,0,0,12" Visibility="Collapsed">
       <Button x:Name="up" Content="↑ Выше" Margin="0,0,6,0"/>
       <Button x:Name="down" Content="↓ Ниже" Margin="0,0,6,0"/>
       <Button x:Name="resetOrder" Content="Сбросить позиции" Margin="0,0,18,0"/>
-      <TextBlock Text="Перетащите параметр цепей из списка слева в таблицу." TextWrapping="Wrap" VerticalAlignment="Center"/>
-    </DockPanel>
+      <Button x:Name="saveLayout" Content="Сохранить конфигурацию" Margin="0,0,6,0"
+              ToolTip="Сохранить набор, порядок и ширину столбцов"/>
+      <Button x:Name="loadLayout" Content="Выбрать конфигурацию"/>
+    </WrapPanel>
     <Grid x:Name="workspaceGrid" Grid.Row="2">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="200" MinWidth="135"/><ColumnDefinition Width="10"/>
@@ -175,7 +177,7 @@
             <Button x:Name="addField" DockPanel.Dock="Right" Content="+ Столбец" Margin="6,0,0,0"/>
             <TextBox x:Name="columnSearch" Height="32" Padding="6,4" ToolTip="Поиск параметра"/>
           </DockPanel>
-          <ListBox x:Name="fieldChoice"/>
+          <ListBox x:Name="fieldChoice" ToolTip="Перетащите параметр цепей из списка слева в таблицу."/>
         </DockPanel>
         <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"/>
         <DockPanel Grid.Row="2">

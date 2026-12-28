@@ -47,11 +47,19 @@ Keep working in Revit while editing. Devices remain visible on the right.
    in **Load name** or an added column, click the first cell and Shift-click the last.
    Press **F2**, type a value and press **Enter** to apply it to all selected rows.
    Enter **Target slot** separately for each circuit.
+   Right-click an added column header and choose **Remove column** to return the
+   parameter to the list. The manager asks before discarding unsaved edits.
 3. Use **Panel parameters** on the left to edit fields of the panel itself.
    Use project units. Filtering keeps edits to hidden rows.
 4. Click **Review changes**. The editor runs a trial transaction and rolls it back.
    Check the resulting numbers below the grid, including displaced circuits, then apply or
    return to editing. Ctrl+Z in Revit undoes the batch.
+
+**Save configuration** saves the columns, their order and widths under a name.
+Next time you open the panel, click **Choose configuration** and select that name.
+Configurations are local to your user account on this computer and exclude
+parameter values and circuit positions. The manager lists unavailable parameters
+and keeps edits in columns shared by both configurations.
 
 **Discard edits** restores the previous list without writing. If the panel membership,
 circuit numbers, load names or edited fields changed in Revit, reopen the panel before applying.

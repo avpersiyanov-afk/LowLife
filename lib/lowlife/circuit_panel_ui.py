@@ -1,17 +1,22 @@
 # -*- coding: utf-8 -*-
 """Inline panel editing. WPF keeps detached values only, including during preview."""
-from System import String
-from System.Windows import Visibility, GridLength
+import clr
+from System.Windows import (Visibility, GridLength, FrameworkElement, Setter, Style,
+                            WindowStartupLocation)
 from System.Windows.Controls import (DataGridLength, DataGridLengthUnitType, DataGridCellInfo,
-                                     DataGridEditAction)
+                                     DataGridEditAction, ContextMenu, MenuItem)
+from System.Windows.Controls.Primitives import DataGridColumnHeader
+from System.Windows.Data import Binding
 
-from lowlife import select_list, text_search, ui_theme
-from lowlife.circuit_manager_core import shift_slots, slot_moves
+from lowlife import dialogs, select_list, settings_core, text_search, ui_theme
+from lowlife.circuit_manager_core import panel_layout, shift_slots, slot_moves
 from lowlife.circuit_panel import PanelChange
 from lowlife.i18n import tr
 from lowlife.link_datums_core import natural_key
 from lowlife.list_drag import ListDragDrop
 from lowlife.wire_catalog_ui import _cell, add_text_column
+
+_LAYOUTS = settings_core.JsonStore("LowLifeCircuitManager_settings.json", share=False)
 
 
 def _rows(table):
@@ -52,6 +57,8 @@ class PanelEditor(object):
         w.down.Click += self._move
         w.resetOrder.Click += self._move
         w.addField.Click += lambda *_: self._add_field(w.fieldChoice.SelectedItem)
+        w.saveLayout.Click += self._save_layout
+        w.loadLayout.Click += self._load_layout
         w.fieldChoice.SelectionChanged += self._choice_changed
         w.columnSearch.TextChanged += self._filter_columns
         w.fieldSearch.TextChanged += self._filter_fields
@@ -79,6 +86,7 @@ class PanelEditor(object):
                     w.workspaceGrid.ColumnDefinitions[0].Width)
         self.data = data
         self.extra = {}
+        self.layout_name = u""
         self.edit_key = edit_key
         w.ready = False
         try:
@@ -244,20 +252,139 @@ class PanelEditor(object):
         except Exception as exc:
             self.host.feedback.Text = u"{}".format(exc)
 
-    def _add_field(self, key):
+    def _field_header(self, key):
+        menu = ContextMenu()
+        remove = MenuItem()
+        remove.Header = tr(u"Удалить столбец", u"Remove column")
+        enabled = Binding("IsEnabled")
+        enabled.Source = self.host.sheetTools
+        remove.SetBinding(MenuItem.IsEnabledProperty, enabled)
+        remove.Click += lambda *_: self._remove_fields([key])
+        menu.Items.Add(remove)
+        kind = clr.GetClrType(DataGridColumnHeader)
+        style = Style(kind, self.lines.FindResource(kind))
+        style.Setters.Add(Setter(FrameworkElement.ContextMenuProperty, menu))
+        style.Setters.Add(Setter(FrameworkElement.ToolTipProperty,
+                                 tr(u"Правая кнопка мыши → Удалить столбец", u"Right-click → Remove column")))
+        return style
+
+    def _add_field(self, key, refresh=True):
         if not self.data or self.approval or key not in self.data.fields or key in self.extra:
             return
         try:
-            ui_theme.commit_grid(self.lines)
-            field = "Extra" + str(len(self.extra))
-            self.table.Columns.Add(field, String)
+            if refresh:
+                ui_theme.commit_grid(self.lines)
+            header = self._field_header(key)
+            # DataTable allocates a unique string column even after removing a middle field.
+            field = self.table.Columns.Add().ColumnName
             for row in _rows(self.table):
                 row[field] = self.data.fields[key][row["Uid"]]
             col = add_text_column(self.lines, field, key, DataGridLength(240.0))
             col.ElementStyle = self.host.window.Resources["Cell"]
+            col.HeaderStyle = header
             self.extra[key] = field
+            if refresh:
+                self._filter_columns()
+                self.lines.ScrollIntoView(self.lines.SelectedItem, col)
+        except Exception as exc:
+            if not refresh:
+                raise
+            self.host.feedback.Text = u"{}".format(exc)
+
+    def _confirm(self, message):
+        choices = dialogs._choices(False, False, True, True, False, None)
+        win = dialogs._message(None, message, self.host.windowHeading.Text, None, None, None,
+                               choices, None, True)
+        win.Owner = self.host.window
+        win.WindowStartupLocation = WindowStartupLocation.CenterOwner
+        win.ShowDialog()
+        return bool(win.Tag)
+
+    def _columns(self):
+        keys = {field: key for key, field in self.extra.items()}
+        return {keys.get(col.Binding.Path.Path, col.Binding.Path.Path): col for col in self.lines.Columns}
+
+    def _remove_fields(self, keys):
+        if not self.data or self.approval or any(key not in self.extra for key in keys):
+            return False
+        try:
+            ui_theme.commit_grid(self.lines)
+            changed = [key for key in keys if any(
+                _cell(row[self.extra[key]]) != self.data.fields[key][row["Uid"]] for row in _rows(self.table))]
+            if changed and not self._confirm(tr(
+                    u"Удалить столбцы и отменить несохранённые правки в них?\n{}",
+                    u"Remove columns and discard their unsaved edits?\n{}").format(u"\n".join(changed))):
+                return False
+            columns = self._columns()
+            for key in keys:
+                self.lines.Columns.Remove(columns[key])
+                self.table.Columns.Remove(self.extra.pop(key))
             self._filter_columns()
-            self.lines.ScrollIntoView(self.lines.SelectedItem, col)
+            return True
+        except Exception as exc:
+            self.host.feedback.Text = u"{}".format(exc)
+            return False
+
+    def _save_layout(self, sender, args):
+        if not self.data or self.approval:
+            return
+        try:
+            ui_theme.commit_grid(self.lines)
+            name = select_list.show_dropdown(None, sender.Content, owner=self.host.window,
+                                             prompt=tr(u"Название конфигурации", u"Configuration name"),
+                                             default=self.layout_name)
+            if name is None:
+                return
+            name = name.strip()
+            if not name:
+                self.host.feedback.Text = tr(u"Введите название конфигурации.", u"Enter a configuration name.")
+                return
+            layouts = _LAYOUTS.read(strict=True)
+            if name in layouts and not self._confirm(tr(
+                    u"Перезаписать конфигурацию «{}»?", u"Overwrite configuration “{}”?").format(name)):
+                return
+            columns = sorted(self._columns().items(), key=lambda pair: pair[1].DisplayIndex)
+            layouts[name] = [[key, float(col.Width.Value), bool(col.Width.IsStar)] for key, col in columns]
+            if not _LAYOUTS.write(layouts, notify=False):
+                raise ValueError(tr(u"Не удалось сохранить конфигурацию.", u"Could not save configuration."))
+            self.layout_name = name
+            self.host.feedback.Text = tr(u"Конфигурация «{}» сохранена.", u"Saved configuration “{}”.").format(name)
+        except Exception as exc:
+            self.host.feedback.Text = u"{}".format(exc)
+
+    def _load_layout(self, sender, args):
+        if not self.data or self.approval:
+            return
+        try:
+            layouts = _LAYOUTS.read(strict=True)
+            if not layouts:
+                self.host.feedback.Text = tr(u"Сохранённых конфигураций пока нет.", u"No saved configurations yet.")
+                return
+            name = select_list.show_dropdown(sorted(layouts, key=natural_key), sender.Content,
+                                             owner=self.host.window, show_list=True)
+            if not name:
+                return
+            fixed = set(self._columns()) - set(self.extra)
+            layout, missing = panel_layout(layouts[name], fixed | set(self.data.fields))
+            needed = set(key for key, _, _ in layout)
+            if not fixed.issubset(needed):
+                raise ValueError(tr(u"Повреждена конфигурация столбцов.", u"Invalid column configuration."))
+            if not self._remove_fields(set(self.extra) - needed):
+                return
+            for key, _, _ in layout:
+                if key not in fixed:
+                    self._add_field(key, refresh=False)
+            columns = self._columns()
+            for index, (key, width, star) in enumerate(layout):
+                col = columns[key]
+                col.DisplayIndex = index
+                col.Width = DataGridLength(width, DataGridLengthUnitType.Star) if star else DataGridLength(width)
+            self._filter_columns()
+            self.layout_name = name
+            self.host.feedback.Text = tr(u"Выбрана конфигурация «{}».", u"Selected configuration “{}”.").format(name)
+            if missing:
+                self.host.feedback.Text += tr(u" Недоступные параметры: {}", u" Unavailable parameters: {}").format(
+                    u", ".join(missing))
         except Exception as exc:
             self.host.feedback.Text = u"{}".format(exc)
 

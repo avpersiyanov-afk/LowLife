@@ -203,6 +203,26 @@ def test_batch_edit_uses_initial_selection_and_committed_text(field, cell, row, 
     assert other[field] == expected and not e.batch
 
 
+def test_panel_layout_resolves_only_unique_parameters_and_keeps_order():
+    available = {"Number", "Load", "A [ID 1]", "A [ID 2]", "B [ID 3]"}
+    layout = [["Number", 134, False], ["B [ID 20]", 232, False], ["Load", 1, True],
+              ["A [ID 2]", 180, False], ["A [ID 21]", 160, False], ["C [ID 7]", 190, False]]
+    columns, missing = core.panel_layout(layout, available)
+    assert columns == [("Number", 134, False), ("B [ID 3]", 232, False),
+                       ("Load", 1, True), ("A [ID 2]", 180, False)]
+    assert missing == ["A [ID 21]", "C [ID 7]"]
+    columns, missing = core.panel_layout(layout, {"Number", "Load", "A [ID 2]"})
+    assert columns == [("Number", 134, False), ("Load", 1, True), ("A [ID 2]", 180, False)]
+    assert missing == ["B [ID 20]", "A [ID 21]", "C [ID 7]"]
+
+
+@pytest.mark.parametrize("layout", [[], [["Load", -1, False]], [["Load", "nan", False]],
+                                    [["Load", 100, False], ["Load", 1, True]], [["Load"]]])
+def test_invalid_layout_is_rejected_before_removing_columns(layout):
+    with pytest.raises(ValueError):
+        core.panel_layout(layout, {"Load"})
+
+
 def test_shift_panel_rows_as_a_block_across_gaps_and_back():
     original = {"d": 8, "b": 3, "a": 1, "c": 5}
     selected = {"c", "b"}

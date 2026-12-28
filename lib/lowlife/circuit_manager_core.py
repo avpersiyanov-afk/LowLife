@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
 """Detached circuit rows and selection rules. No Revit or WPF objects."""
+try:
+    basestring
+except NameError:
+    basestring = str
 
 from collections import Counter
 
@@ -114,6 +118,40 @@ class PanelData(object):
                 conflict = True
         if conflict:
             raise ValueError(tr(u"Данные щита изменились в Revit. Отмените правки и откройте щит заново."))
+
+
+def panel_layout(layout, available):
+    """Resolve saved keys before changing the grid. Parameter IDs can differ across models."""
+    invalid = tr(u"Повреждена конфигурация столбцов.", u"Invalid column configuration.")
+    if not isinstance(layout, list) or not layout:
+        raise ValueError(invalid)
+    by_name = {}
+    for key in available:
+        if u" [ID " in key:
+            by_name.setdefault(key.rsplit(u" [ID ", 1)[0], []).append(key)
+    result, missing, seen = [], [], set()
+    saved_names = Counter()
+    for entry in layout:
+        if not isinstance(entry, list) or len(entry) != 3:
+            raise ValueError(invalid)
+        key, width, star = entry
+        if (not isinstance(key, basestring) or not isinstance(star, bool)
+                or not isinstance(width, (int, float)) or not 0 < width < float("inf")):
+            raise ValueError(invalid)
+        if key in seen:
+            raise ValueError(invalid)
+        seen.add(key)
+        saved_names[key.rsplit(u" [ID ", 1)[0]] += 1
+    for key, width, star in layout:
+        if key not in available:
+            name = key.rsplit(u" [ID ", 1)[0]
+            candidates = by_name.get(name, [])
+            if len(candidates) != 1 or saved_names[name] != 1:
+                missing.append(key)
+                continue
+            key = candidates[0]
+        result.append((key, float(width), star))
+    return result, missing
 
 
 def shift_slots(positions, selected, step):
