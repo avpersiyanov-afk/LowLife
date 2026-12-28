@@ -73,6 +73,22 @@ def test_title_problem():
     assert fc.title_problem(u"Мои цепи", [u"Другие"], reserved=[u"Цепи СКС"]) is None
 
 
+def test_remove_only_from_named_panel_even_when_slot_indices_shift():
+    ref = _ref(u'Tools', u'Group', u'Test')
+    other = _ref(u'Tools', u'Other', u'Test')
+    data = {u'panels': [
+        {u'title': u'Пустая', u'buttons': []},
+        {u'title': u'Первая', u'buttons': [ref, other]},
+        {u'title': u'Вторая', u'buttons': [ref]}]}
+    assert fc.remove_button(data, u'Первая', ref)
+    assert data[u'panels'][1][u'buttons'] == [other]
+    assert not fc.remove_button(data, u'Первая', ref)
+    assert not fc.remove_button(data, u'Нет такой', ref)
+    assert data[u'panels'][2][u'buttons'] == [ref]
+    assert fc.remove_button(data, u'Вторая', ref)
+    assert data[u'panels'][2] == {u'title': u'Вторая', u'buttons': []}
+
+
 def test_add_button_creates_panel_and_skips_duplicates():
     data, added = fc.add_button({}, u"Мои", _ref(u"SCS", u"A"))
     assert added

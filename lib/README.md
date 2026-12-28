@@ -229,7 +229,7 @@ Revit сохраняет закреплённую страницу и её по�
 `slot_name`/`is_slot` (ячейки `MyPanel1`…`MyPanel{MAX_PANELS}`), `button_folder`/`parse_button_folder` (папка копии —
 папки исходной через дефис; по ней `pnotes/usage.py` считает запуск исходной кнопки), `panel_bundle` (bundle.yaml
 ячейки), `plan(data, entries)` (что в какую ячейку, проблемы), `title_problem`, `find_entry`, `can_add`
-(не «Создать мою панель» — `EXCLUDED_BUTTONS` — и не копии), `add_button`, `move`.
+(не «Создать мою панель» — `EXCLUDED_BUTTONS` — и не копии), `add_button`, `remove_button`, `move`.
 `favorites` (тесты `tests/test_favorites.py`): свои панели — обычные панели pyRevit. `write_panels(data=None,
 root=None)` раскладывает их по папкам-ячейкам `LowLife.tab/MyPanel<N>.panel` (перечислены в `layout:` вкладки —
 без этого pyRevit панель не создаёт; в git их нет, `.gitignore`): кнопка — копия папки исходной (`_mirror`
@@ -241,7 +241,11 @@ root=None)` раскладывает их по папкам-ячейкам `LowL
 `favorites_ui`: окно `FavoritesWindow` (панели / кнопки панели / все кнопки с поиском; перетаскивание мышью
 между списками — `_DragDrop`, сами изменения — методы окна `drop_*`), `run(uiapp)` — после «Сохранить»
 предлагает перезагрузить pyRevit, `add_to_favorites(uiapp, entry)` — «На мою панель» из окна «Поиск»
-(перезагрузку не предлагает: «Поиск» на постоянном движке), `ask_title`.
+и контекстного меню команды в отдельном окне. В своей группе меню вызывает
+`remove_from_favorites(title, entry)`. Панель определяется по названию, поскольку
+при удалении последней кнопки номера ячеек могут измениться. Обе функции возвращают
+`True` после сохранения, и окно команд обновляет группы без перезагрузки pyRevit.
+Для ввода названия используется `ask_title`.
 
 ## text_search.py / select_list.py
 Общий поиск для всех полей «Поиск» LowLife. `text_search` (чистая логика, `tests/test_text_search.py`):

@@ -41,18 +41,27 @@ def test_home_screen_with_registered_host_waits_for_document(commands):
     assert commands.waiting_for_host()
 
 
+def test_removing_last_button_does_not_expand_next_custom_panel(commands):
+    first = SimpleNamespace(Tag='MyPanel1', Header=u'Первая')
+    second = SimpleNamespace(Tag='MyPanel2', Header=u'Вторая')
+    shifted = SimpleNamespace(Tag='MyPanel1', Header=u'Вторая')
+    assert commands._group_key(first) != commands._group_key(shifted)
+    assert commands._group_key(second) == commands._group_key(shifted)
+
+
 def test_group_wraps_in_catalog_order_and_resizes_without_rebuilding(commands):
     layout = MagicMock()
     size_changed = layout.SizeChanged
     commands.WrapPanel.return_value = layout
     pane = Mock()
-    pane.button.side_effect = lambda entry: entry
-    group = SimpleNamespace(Content=None)
+    pane.button.side_effect = lambda entry, panel_title: entry
+    group = SimpleNamespace(Content=None, Tag='MyPanel2', Header=u'Вторая')
     entries = list(range(5))
     commands.Pane.populate(pane, group, entries)
     commands.Pane.populate(pane, group, entries)
     assert group.Content is layout
     assert [call.args[0] for call in layout.Children.Add.call_args_list] == entries
+    assert all(call.args[1] == group.Header for call in pane.button.call_args_list)
     layout.Children.Count = len(entries)
     resize = size_changed.__iadd__.call_args.args[0]
     for width, columns in [(280, 2), (430, 3), (190, 1)]:
@@ -67,13 +76,65 @@ def test_command_wraps_full_description_and_skips_empty_tooltips(commands, repea
     commands.Button.side_effect = lambda: MagicMock(ToolTip=None)
     commands.TextBlock.side_effect = Mock
     description = u'Длинное описание команды. ' * repeats
-    entry = dict(folder='folder', title=u'Команда', tooltip=description)
+    entry = dict(folder='folder', panel='Tools', path=['Test'], title=u'Команда', tooltip=description)
+    commands.MenuItem.return_value = MagicMock()
     tip = commands.Pane.button(pane, entry).ToolTip
     assert tip.Text == description
     assert tip.TextWrapping == commands.TextWrapping.Wrap
     assert 0 < tip.MaxWidth <= 840
     entry['tooltip'] = ''
     assert commands.Pane.button(pane, entry).ToolTip is None
+
+
+@pytest.mark.parametrize('saved', [True, False])
+@pytest.mark.parametrize('panel_title', [None, u'Слаботочные системы'])
+def test_context_menu_edits_favorites_without_running_command(commands, monkeypatch, saved, panel_title):
+    pane = commands.Pane.__new__(commands.Pane)
+    pane.active, pane.pending = True, None
+    pane.skin, pane.icons, pane.page = 'light', {}, Mock()
+    pane.event = Mock()
+    pane.event.Raise.return_value = commands.ExternalEventRequest.Accepted
+    pane.render = Mock()
+    pane.scroll = Mock(VerticalOffset=50)
+    commands.Button.return_value = MagicMock(ContextMenu=None)
+    item = commands.MenuItem.return_value = MagicMock()
+    click = item.Click
+    entry = dict(folder='folder', panel='Tools', path=['Group', 'Test'], title=u'Команда')
+    button = pane.button(entry, panel_title)
+    button.ContextMenu.Items.Add.assert_called_once_with(item)
+    click.__iadd__.call_args.args[0](item, None)
+    pane.event.Raise.assert_called_once_with()
+    picker = Mock()
+    picker.add_to_favorites.return_value = saved
+    picker.remove_from_favorites.return_value = saved
+    monkeypatch.setattr(lowlife, 'favorites_ui', picker, raising=False)
+    monkeypatch.setattr(commands.favorites, 'load', Mock())
+    app = Mock()
+    commands.Launch(pane).Execute(app)
+    if panel_title:
+        picker.remove_from_favorites.assert_called_once_with(panel_title, entry)
+        picker.add_to_favorites.assert_not_called()
+    else:
+        picker.add_to_favorites.assert_called_once_with(app, entry)
+        picker.remove_from_favorites.assert_not_called()
+    commands.ribbon_search.run_button.assert_not_called()
+    assert pane.pending is None
+    assert pane.render.call_count == int(saved)
+    assert commands.favorites.load.call_count == int(saved)
+
+
+def test_panel_manager_has_no_add_menu_and_normal_click_still_runs(commands):
+    pane = Mock(skin='light', icons={}, active=True, pending=None)
+    commands.Button.return_value = MagicMock(ContextMenu=None)
+    entry = dict(folder='folder', panel='_Themes', path=['Actions', 'MyPanels'])
+    button = commands.Pane.button(pane, entry)
+    assert button.ContextMenu is None
+    pane.event.Raise.return_value = commands.ExternalEventRequest.Accepted
+    commands.Pane.launch(pane, button, None)
+    app = Mock()
+    commands.ribbon_search.run_button.return_value = None
+    commands.Launch(pane).Execute(app)
+    commands.ribbon_search.run_button.assert_called_once_with(app, entry, from_pane=True)
 
 
 def test_last_document_closed_schedules_restore_for_next_model(commands, monkeypatch):

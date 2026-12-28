@@ -178,13 +178,30 @@ def find_entry(entries, ref):
     return None
 
 
+def _panel_by_title(data, title):
+    key = _text(title).lower()
+    return next((p for p in data[u"panels"] if p[u"title"].lower() == key), None)
+
+
+def remove_button(data, title, ref):
+    """Убрать одну ссылку по имени панели. Пустая панель остаётся в настройках."""
+    panel = _panel_by_title(data, title)
+    if panel is None:
+        return False
+    button = find_entry(panel[u"buttons"], ref)
+    if button is None:
+        return False
+    panel[u"buttons"].remove(button)
+    return True
+
+
 def add_button(data, title, ref):
     """Новые настройки с кнопкой ref в конце панели title (панели нет — создаётся). False во втором
     значении — кнопка там уже была (или панелей уже MAX_PANELS)."""
     data = normalize(data)
     if _clean_ref(ref) is None:
         return data, False
-    panel = next((p for p in data[u"panels"] if p[u"title"].lower() == _text(title).lower()), None)
+    panel = _panel_by_title(data, title)
     if panel is None and len(data[u"panels"]) >= MAX_PANELS:
         return data, False
     if panel is None:

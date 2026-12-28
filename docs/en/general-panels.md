@@ -16,6 +16,13 @@ The header below LowLife shows the active model name and updates when you switch
 
 Expand a group and click a command or type to search. Enter runs the first match and Esc clears the search. Check **Only the selected ribbon theme** to filter the list. To restore the ribbon, choose **On the ribbon** in **About**.
 
+Right-click a command in the separate LowLife window.
+
+- In a standard group, choose **Add to my panel** and select an existing panel or create a new one.
+- On a custom panel, choose **Remove from my panel**. The button stays in its original group and on other panels. Empty panels are hidden but remain available when adding a button.
+
+The window updates immediately. If filters hide your panel, clear the search and uncheck **Only the selected ribbon theme**. To update the ribbon, click **pyRevit → Reload**.
+
 ### Search
 
 Finds any LowLife button and runs it — no need to remember which panel it's on.
