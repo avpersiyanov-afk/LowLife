@@ -4225,5 +4225,19 @@
  "Коэффициент запаса длины в коробе": "Trunking length allowance factor",
  "Множитель длины в коробе. 1.00 означает без запаса.": "Trunking multiplier. 1.00 adds no allowance.",
  "Необязательный параметр цепи для длины в коробе.": "Optional circuit parameter for trunking length.",
- "Формат метки короба": "Trunking label format"
+ "Формат метки короба": "Trunking label format",
+ "Security": "Security",
+ "Ключевая спецификация проводников": "Conductor key schedule",
+ "Комплект цепи": "Circuit package",
+ "Можно оставить пустым, если в проекте один справочник цепей.": "Leave blank if the project has one circuit key schedule.",
+ "Общее значение объединяет блоки схемы в рамку.": "Blocks with the same room share a frame.",
+ "Помещение устройства и контроллера": "Device and controller room",
+ "Пусто — тип текста по умолчанию.": "Leave blank for the default text type.",
+ "Стиль контроля": "Monitoring line style",
+ "Стиль передачи данных": "Data line style",
+ "Стиль питания": "Power line style",
+ "Стиль рамки": "Frame line style",
+ "Стиль управления": "Control line style",
+ "Текстовый параметр электрической цепи.": "Text parameter of the electrical circuit.",
+ "Тип текста схемы": "Schematic text type"
 }

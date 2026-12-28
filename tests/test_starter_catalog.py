@@ -78,7 +78,8 @@ def test_project_defaults_do_not_escape_to_user_files():
 
 def test_full_setup_resources_and_interactive_defaults():
     rows = {r.key:r for r in lib.parameter_rows(lib.SOURCES, complete=True)}
-    assert len(rows) == 32
+    assert len(rows) == 33
+    assert rows['package_param'].categories == [fc.CIRCUITS]
     assert rows['inside_flag_param'].spec.data_type == fc.YESNO
     assert rows['box_host_filter_param'].categories == [fc.GENERIC]
     assert 'floor_param_name' not in {r.key for r in lib.parameter_rows(lib.SOURCES)}

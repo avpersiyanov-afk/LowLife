@@ -1,0 +1,6 @@
+title: "Диагностика\nСКУД"
+title_en: "ACS\ndiagnostics"
+tooltip: >
+  Проверяет настройки, цепи Security, адреса и связанные схемы без записи в модель. В отчёте нажмите ID для выбора элемента. Shift+клик — настройки.
+tooltip_en: >
+  Check settings, Security circuits, addresses and linked schematics without changing the model. Click an ID to select the element. Shift+click for settings.

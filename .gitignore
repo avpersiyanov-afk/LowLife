@@ -19,3 +19,5 @@ __pycache__/
 LowLife.tab/MyPanel*.panel/
 
 /.venv/
+
+/skud-security.local.json

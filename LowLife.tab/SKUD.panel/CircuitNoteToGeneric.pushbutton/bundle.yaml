@@ -1,0 +1,6 @@
+title: "Примечания\nцепей"
+title_en: "Circuit\nnotes"
+tooltip: >
+  Добавляет или удаляет примечание цепей выбранного комплекта в списках обобщённых моделей. Shift+клик — настройки.
+tooltip_en: >
+  Add or remove a circuit note for a selected package in Generic Model lists. Shift+click for settings.

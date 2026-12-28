@@ -110,9 +110,11 @@ def _place_group(doc, group_type, pt):
     return [id_value(mid) for mid in freed], (safe_element_name(group_type) or u"")
 
 
-def _make_line(doc, view, p_from, p_to):
+def _make_line(doc, view, p_from, p_to, style=None):
     try:
         dc = doc.Create.NewDetailCurve(view, Line.CreateBound(p_from, p_to))
+        if style is not None:
+            dc.LineStyle = style
         return id_value(dc.Id)
     except:
         return None
