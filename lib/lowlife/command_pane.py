@@ -15,7 +15,8 @@ from lowlife import favorites_core
 from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEvent,
                               ExternalEventRequest, IExternalEventHandler)
 from System.Windows import Thickness, TextWrapping, VerticalAlignment, Visibility
-from System.Windows.Controls import DockPanel, WrapPanel, Button, Expander, TextBlock, Image
+from System.Windows.Controls import (DockPanel, WrapPanel, Button, Expander, TextBlock,
+                                     Image, ContextMenu, MenuItem)
 from System.Windows.Input import Key, Keyboard, ModifierKeys
 from lowlife.dialogs import Forms
 forms = Forms()
@@ -47,11 +48,24 @@ class Launch(IExternalEventHandler):
         return 'LowLife commands'
 
     def Execute(self, uiapp):
-        entry = self.pane.pending
+        request = self.pane.pending
         self.pane.pending = None
-        if entry is None or not self.pane.active:
+        if request is None or not self.pane.active:
             return
+        entry, action, panel_title = request
         try:
+            if action != 'run':
+                from lowlife import favorites_ui
+                if action == 'remove':
+                    saved = favorites_ui.remove_from_favorites(panel_title, entry)
+                else:
+                    saved = favorites_ui.add_to_favorites(uiapp, entry)
+                if saved:
+                    offset = self.pane.scroll.VerticalOffset
+                    self.pane.custom = favorites.load()
+                    self.pane.render()
+                    self.pane.scroll.ScrollToVerticalOffset(offset)
+                return
             error = ribbon_search.run_button(uiapp, entry, from_pane=True)
         except Exception as exc:
             error = unicode(exc)
@@ -66,10 +80,17 @@ def _update_current(sender, args):
         pane.update_model(sender, args)
 
 
+def _group_key(group):
+    # Empty panels lose their slot, so the next panel can inherit its number.
+    if favorites_core.is_slot(group.Tag):
+        return ('favorite', group.Header)
+    return group.Tag
+
+
 def _expanded_groups(pane):
     if pane.filtered:
         return set(pane.expanded)
-    return set(item.Tag for item in pane.groups.Children
+    return set(_group_key(item) for item in pane.groups.Children
                if isinstance(item, Expander) and item.IsExpanded)
 
 
@@ -187,7 +208,7 @@ class Pane(IDockablePaneProvider):
             group.DataContext = unicode(len(entries))
             group.Style = self.page.FindResource('Section')
             group.Expanded += lambda s, e, items=entries: self.populate(s, items)
-            group.IsExpanded = self.filtered or key in self.expanded
+            group.IsExpanded = self.filtered or _group_key(group) in self.expanded
             self.groups.Children.Add(group)
         if not groups:
             empty = TextBlock()
@@ -200,11 +221,12 @@ class Pane(IDockablePaneProvider):
             box = WrapPanel()
             box.ItemWidth = _MIN_COMMAND_WIDTH
             box.SizeChanged += _fit_commands
+            panel_title = group.Header if favorites_core.is_slot(group.Tag) else None
             for entry in entries:
-                box.Children.Add(self.button(entry))
+                box.Children.Add(self.button(entry, panel_title))
             group.Content = box
 
-    def button(self, entry):
+    def button(self, entry, panel_title=None):
         button = Button()
         button.Tag = entry
         description = ribbon_catalog.localized(entry, 'tooltip')
@@ -240,12 +262,23 @@ class Pane(IDockablePaneProvider):
         row.Children.Add(caption)
         button.Content = row
         button.Click += self.launch
+        if favorites_core.can_add(entry):
+            menu = ContextMenu()
+            item = MenuItem()
+            if panel_title:
+                item.Header = tr(u'Удалить с моей панели', u'Remove from my panel')
+                item.Click += lambda s, e: self.launch(button, e, 'remove', panel_title)
+            else:
+                item.Header = tr(u'На мою панель')
+                item.Click += lambda s, e: self.launch(button, e, 'add')
+            menu.Items.Add(item)
+            button.ContextMenu = menu
         return button
 
-    def launch(self, sender, args):
+    def launch(self, sender, args, action='run', panel_title=None):
         if self.pending is not None:
             return
-        self.pending = sender.Tag
+        self.pending = (sender.Tag, action, panel_title)
         if self.event.Raise() != ExternalEventRequest.Accepted:
             self.pending = None
             forms.alert(tr(u'Revit занят. Повторите попытку.', u'Revit is busy. Try again.'))

@@ -186,7 +186,7 @@ class FavoritesWindow(forms.WPFWindow):
         index = self.lstButtons.SelectedIndex
         if panel is None or index < 0:
             return
-        del panel[u"buttons"][index]
+        favorites_core.remove_button(self.data, panel[u"title"], panel[u"buttons"][index])
         self.show_panels(self.lstPanels.SelectedIndex)
         self.show_buttons(index)
 
@@ -341,7 +341,8 @@ def _apply(data, offer_reload=True):
         forms.alert(u"\n".join(problems), title=tr(u"Мои панели: не всё получилось"))
     if not changed:
         return True
-    message = tr(u"Свои панели сохранены. На ленте они появятся после перезагрузки pyRevit.")
+    message = tr(u"Свои панели сохранены. Изменения на ленте появятся после перезагрузки pyRevit.",
+                 u"Custom panels saved. Reload pyRevit to update the ribbon.")
     if not offer_reload:
         forms.alert(message + tr(u"\nНажмите pyRevit → «Reload», когда будет удобно."), title=tr(u"Мои панели"))
     elif forms.alert(message + tr(u"\n\nПерезагрузить pyRevit сейчас?"), title=tr(u"Мои панели"), yes=True, no=True):
@@ -361,7 +362,7 @@ def run(uiapp):
 
 
 def add_to_favorites(uiapp, entry):
-    """«На мою панель» из окна «Поиск»: выбрать панель (или создать новую) и добавить в неё кнопку."""
+    """Добавить кнопку из поиска или окна команд. Вернуть True после сохранения."""
     if not favorites_core.can_add(entry):
         forms.alert(tr(u"Кнопку «{}» на свою панель не положить.").format(ribbon_catalog.localized(entry, u"title")), title=tr(u"Мои панели"))
         return
@@ -382,4 +383,12 @@ def add_to_favorites(uiapp, entry):
     if not added:
         forms.alert(tr(u"«{}» уже есть на панели «{}».").format(ribbon_catalog.localized(entry, u"title"), choice), title=tr(u"Мои панели"))
         return
-    _apply(data, offer_reload=False)
+    return _apply(data, offer_reload=False)
+
+
+def remove_from_favorites(title, entry):
+    """Убрать команду только из той панели, где открыли контекстное меню."""
+    data = favorites.load()
+    if not favorites_core.remove_button(data, title, entry):
+        return False
+    return _apply(data, offer_reload=False)
