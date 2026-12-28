@@ -10,8 +10,8 @@ ROOT=Path(__file__).parents[1]
 def test_roles_have_disjoint_business_actions():
     vis={key for key,label in m.actions('VIS')}
     kr={key for key,label in m.actions('KR')}
-    assert vis=={'place','place_ar','issue','issue_ar','confirm_ar','withdraw','confirm','remark_show','focus','control','neighbors','delete_boxes','change_part'}
-    assert kr=={'show','agree','accept','merge','reject','remove','structures','kr_plans','kr_sections'}
+    assert vis=={'box_kr','box_move','box_revision','box_fix','place','place_ar','issue','issue_ar','confirm_ar','withdraw','confirm','remark_show','focus','control','neighbors','delete_boxes','change_part'}
+    assert kr=={'vis_plans','show','agree','accept','merge','reject','remove','structures','kr_plans','kr_sections'}
     assert not vis.intersection(kr)
     for key in kr:
         with pytest.raises(ValueError):m.validate_action('VIS',key)

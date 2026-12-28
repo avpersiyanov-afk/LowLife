@@ -952,3 +952,22 @@ def test_invalid_or_wrong_version_dwg_blocked_without_console(tmp_path, revit_ap
         _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=42),
                      str(tmp_path), "План", "DWG", SimpleNamespace())
     assert not list(tmp_path.iterdir())
+
+
+def test_task_dwgs_staged_as_complete_set(export_ui, tmp_path, monkeypatch):
+    from lowlife import view_export
+    seen=[]
+    def write(doc,plan,folder,stem,fmt,opts,inspector):
+        assert fmt=='DWG'
+        seen.append(stem)
+        (Path(folder)/(stem+'.dwg')).write_bytes(b'test')
+        if len(seen)==2:
+            raise IOError('cancel')
+    monkeypatch.setattr(view_export,'_export_view',write)
+    plans=[SimpleNamespace(Name='A/B'),SimpleNamespace(Name='A:B')]
+    folder=tmp_path/'issue'
+    with pytest.raises(IOError):
+        view_export.export_task_dwgs(export_ui.doc,plans,str(folder))
+    assert seen==['A_B','A_B (2)'] and not folder.exists()
+    view_export.export_task_dwgs(export_ui.doc,plans,str(folder))
+    assert sorted(p.name for p in folder.iterdir())==['A_B (2).dwg','A_B.dwg']

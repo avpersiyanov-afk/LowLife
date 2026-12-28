@@ -483,10 +483,11 @@ def position_prefix(discipline, level_name, template, kind):
     return u'{}-{}.{}.'.format(discipline, floor, source_text(u'С' if kind == WALL else u'П'))
 
 
-def position_parameter(names):
+def position_parameter(names, suffix=u'позиция текст'):
     """Resolve a unique project-prefixed field without hardcoding the project prefix."""
     from lowlife.fop_catalog import _tokens
-    matches = [name for name in names if _tokens(name)[-2:] == source_text(u'позиция текст').split()]
+    words = source_text(suffix).split()
+    matches = [name for name in names if _tokens(name)[-len(words):] == words]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -533,3 +534,31 @@ def plan_members(managed, touched):
         if uid in groups and data.get('coord_position'):
             groups[uid].append((inst, data))
     return groups
+
+
+COORD_MASK = source_text(u'LowLife - Координация - {Режим} - {Уровень}')
+TASK_MASK = source_text(u'LowLife - Задания - {Режим} - {Уровень}')
+
+
+def box_plan_name(settings, mode, tokens, task):
+    from lowlife import level_views_core as masks
+    from lowlife.opening_tasks_names import safe_name
+    key, default = ('box_task_mask', TASK_MASK) if task else ('box_coord_mask', COORD_MASK)
+    mask = (settings.get(key) or '').strip() or default
+    values = dict(tokens)
+    values[source_text(u'Режим')] = mode
+    values[source_text(u'Получатель')] = settings.get('opening_recipient', '')
+    values[source_text(u'Дисциплина')] = settings.get('coord_discipline') or settings.get('opening_discipline', '')
+    if masks.validate_mask(mask, sorted(values)):
+        raise ValueError(tr(u'Проверьте маску имени вида «{}».', u'Check view name mask “{}”.').format(mask))
+    name = masks.apply_mask(mask, values)
+    if not name.strip():
+        raise ValueError(tr(u'Маска дала пустое имя вида.',u'The mask produced an empty view name.'))
+    return safe_name(name)
+
+
+def can_relocate(action, data, selected, hits):
+    """Opening alignment and roofs are advisory, even with a second clash."""
+    return (action == 'move' and selected and data.get('kind') in (WALL, FLOOR)
+            and data.get('host_category') != 'roof' and not data.get('opening_warning')
+            and not data.get('opening_check_error') and any(c in (WALL,FLOOR) for c in hits))

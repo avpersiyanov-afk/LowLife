@@ -153,6 +153,24 @@ def task_key(record):
     return record['source_model'] + '/' + record['task_id']
 
 
+def task_label(discipline, number, fallback):
+    return u'{}-ОТВ-{:05d}'.format(discipline,number) if number else fallback
+
+
+def dimensions(values):
+    return u' × '.join(u'{:.0f}'.format(float(v)) for v in values)
+
+
+def displacement(current, previous):
+    return u' / '.join(u'{:+.1f}'.format(float(a-b)) for a,b in zip(current,previous))
+
+
+def received_task(receipt, record):
+    """One discipline's issued snapshot, even for an opening shared by several tasks."""
+    key = task_key(record)
+    return next((t for t in (receipt or {}).get('issued_tasks', []) if task_key(t) == key), None)
+
+
 def incoming_state(record, receipt, opening_exists=True):
     if record['status'] == 'withdrawn':
         return 'withdrawn'

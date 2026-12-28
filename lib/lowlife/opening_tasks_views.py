@@ -173,6 +173,9 @@ def build(doc, settings):
                         plan.AddFilter(f.Id)
                     plan.SetFilterOverrides(f.Id,ogs)
                     plan.SetFilterVisibility(f.Id,True)
+                from lowlife.coordination_plans import control_legend
+                anchors=[inst for inst in instances if inst.LevelId==level.Id]
+                control_legend(doc,plan,anchors,dict(STATUSES),[(k,tr(k)) for k,_ in STATUSES])
                 output.append(plan)
     from lowlife.opening_tasks_schedule import build as build_register
     schedule_tx=SubTransaction(doc)

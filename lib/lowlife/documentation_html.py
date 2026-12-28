@@ -148,7 +148,11 @@ def render_template(template, payload):
     """Embed report data without letting model text close the script tag."""
     data = json.dumps(payload, ensure_ascii=False, allow_nan=False)
     with io.open(os.path.join(os.path.dirname(__file__), template), encoding="utf-8") as src:
-        return src.read().replace("__DATA__", data.replace("<", r"\u003c"))
+        html = src.read()
+    if "__PLAN_NAVIGATION__" in html:
+        with io.open(os.path.join(os.path.dirname(__file__), "plan_navigation.js"), encoding="utf-8") as nav:
+            html = html.replace("__PLAN_NAVIGATION__", nav.read())
+    return html.replace("__DATA__", data.replace("<", r"\u003c"))
 
 
 def export(path, doc, active, rows, locations, items, changes, causes, status, progress=None):

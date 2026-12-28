@@ -110,19 +110,20 @@ def upgrade_mask(mask):
     return _str(mask).replace(u"{%s}" % TOKEN_VALUE_OLD, u"{%s}" % TOKEN_VALUE)
 
 
-def validate_mask(mask):
+def validate_mask(mask, tokens=None):
     """Текст ошибки маски или None."""
     mask = _str(mask)
     if not mask.strip():
         return u"маска пустая"
     if u"{" in _TOKEN_RE.sub(u"", mask) or u"}" in _TOKEN_RE.sub(u"", mask):
         return u"в маске есть незакрытая фигурная скобка"
+    allowed = TOKENS + (TOKEN_VALUE_OLD,) if tokens is None else tuple(tokens)
     unknown = [m.group(1).strip() for m in _TOKEN_RE.finditer(mask)
-               if m.group(1).strip() not in TOKENS + (TOKEN_VALUE_OLD,)]
+               if m.group(1).strip() not in allowed]
     if unknown:
         return u"неизвестные подстановки: {} (доступны: {})".format(
             u", ".join(u"{%s}" % t for t in unknown),
-            u", ".join(u"{%s}" % t for t in TOKENS))
+            u", ".join(u"{%s}" % t for t in allowed))
     return None
 
 

@@ -1,0 +1,86 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LowLife</title><style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",sans-serif;color:#142a3e;background:#f4f7fa}
+header,nav,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#102f40;color:white;padding:13px 22px}header b{font-size:20px}header span{opacity:.8}
+nav,footer{padding:10px 20px;background:white}nav{border-bottom:1px solid #d6dfeb}
+select,input,button{background:white;border:1px solid #cbd6dd;color:inherit;padding:8px 11px;font:inherit;border-radius:6px;max-width:100%}
+button,select{cursor:pointer}button:hover,button.active{background:#ecf6fb;border-color:#207692}
+input{flex:1;min-width:135px}main{display:grid;grid-template-columns:clamp(300px,31vw,480px) 1fr;height:calc(100vh - 190px);min-height:400px}
+aside{overflow:auto;background:white;border-right:1px solid #d7e1ea;padding:10px 14px}
+aside button{text-align:left;display:block;width:100%;margin-bottom:7px;white-space:normal;overflow-wrap:anywhere}
+.row{justify-content:space-between;font-weight:600}.note{display:block;white-space:pre-line;margin-top:6px}
+small{display:block;color:#546879;font-size:12px}section{position:relative;overflow:hidden}
+svg{width:100%;height:100%;touch-action:none;cursor:grab}svg:active{cursor:grabbing}.mark{cursor:pointer}
+path,polygon,line{vector-effect:non-scaling-stroke}path{fill:#c4cfdb45;stroke:#8799a6;fill-rule:evenodd}
+polygon{fill:currentColor;fill-opacity:.27;stroke:currentColor;stroke-width:2}
+text{font-size:var(--font);paint-order:stroke;stroke:#fff;stroke-width:5;fill:#162f43}
+.small .mark:not(.active) text{display:none}.active polygon{stroke-width:4;fill-opacity:.55}.mark:hover polygon{stroke-width:4}
+.target,.old{fill:none;stroke-dasharray:6 3}.target{stroke:#00805a}.old{stroke:#8055ba}
+.tools{position:absolute;right:14px;top:14px;display:flex;gap:4px}
+footer{color:#536677;font-size:12px}details{padding:12px 20px;background:white}summary{cursor:pointer;color:#ad4021}
+@media(max-width:740px){main{grid-template-columns:1fr;grid-template-rows:45vh 38vh;height:auto}section{grid-row:1}}
+</style></head>
+<body><header><b></b><span></span></header>
+<nav><select id="level"></select><select id="filter"></select><input id="q" type="search"><b id="count"></b></nav>
+<main><aside></aside><section><svg xmlns="http://www.w3.org/2000/svg"></svg>
+<div class="tools"><button id="plus">+</button><button id="minus">−</button><button id="fit"></button></div></section></main>
+<footer></footer><details><summary></summary><ol></ol></details>
+<script>
+'use strict';
+const data=__DATA__, L=data.labels,$=s=>document.querySelector(s),svg=$('svg');
+const colors={conflict:'#ca3434',error:'#a86000',moved:'#db6600',clear:'#196bd4',new:'#08795e',changed:'#bf590a',removed:'#b0233d'};
+const add=(el,tag,s)=>{const a=document.createElement(tag);a.textContent=s;el.append(a);return a};
+const draw=(el,tag,attrs)=>{const a=document.createElementNS(svg.namespaceURI,tag);
+for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);el.append(a);return a};
+document.title=$('header b').textContent=L.title; $('header span').textContent=data.title;
+$('#fit').textContent=L.fit;$('#q').placeholder=L.search;$('#filter').add(new Option(L.all,''));
+$('summary').textContent=L.warnings+' · '+data.warnings.length;
+for(const w of data.warnings)add($('ol'),'li',w);
+$('details').hidden=!data.warnings.length;
+data.pages.forEach((p,i)=>$('#level').add(new Option(p.name+' · '+p.items.length,i)));
+for(const k in colors)if(data.pages.some(p=>p.items.some(r=>r.state===k)))$('#filter').add(new Option(L[k],k));
+const middle=pts=>pts[0].map((x,i)=>(x+pts[2][i])/2);
+__PLAN_NAVIGATION__
+function redraw(){
+ const p=data.pages[$('#level').selectedIndex], list=$('aside');
+ svg.replaceChildren();list.replaceChildren();$('footer').replaceChildren();
+ if(!p){list.textContent=L.empty;return}
+ for(const rings of p.rings)draw(svg,'path',{d:rings.map(r=>'M'+r.join('L')+'Z').join('')});
+ let n=0; const words=$('#q').value.toLowerCase().trim().split(/\s+/);
+ const layer=draw(svg,'g',{});
+ for(const r of p.items){
+   if($('#filter').value && r.state!==$('#filter').value)continue;
+   if(!words.every(w=>[r.pos,r.id,r.note].join(' ').toLowerCase().includes(w)))continue;
+   n++;
+   const btn=add(list,'button',''),row=add(btn,'span','');row.className='row';
+   add(row,'b',r.pos);add(row,'span',L[r.state]).style.color=colors[r.state];
+   add(btn,'small','ID '+r.id+' · '+r.size.map(Math.round).join(' × ')+' '+L.mm+' · Z '+Math.round(r.z));
+   if(r.note)add(btn,'span',r.note).className='note';
+   const g=draw(layer,'g',{class:'mark',color:colors[r.state]}),[x,y]=middle(r.shape);
+   draw(g,'title',{}).textContent=r.pos+' · '+r.note;
+   for(const kind of ['old','target'])if(r[kind]){
+     const [a,b]=middle(r[kind]);
+     draw(g,'line',{x1:x,y1:y,x2:a,y2:b,class:kind});
+     draw(g,'polygon',{points:r[kind].join(' '),class:kind});
+   }
+   draw(g,'polygon',{points:r.shape.join(' ')});
+   draw(g,'text',{x,y:Math.min(...r.shape.map(p=>p[1]))-55,'text-anchor':'middle'}).textContent=r.pos;
+   btn.onclick=g.onclick=()=>{
+     document.querySelectorAll('.active').forEach(e=>e.classList.remove('active'));
+     g.classList.add('active');btn.classList.add('active');layer.append(g);
+     btn.scrollIntoView({block:'nearest'});fit(g);zoom(1.7)
+   }
+ }
+ $('#count').textContent=n+' / '+p.items.length;
+ if(!n)list.textContent=L.empty;
+ for(const k of Object.keys(colors))if(p.items.some(r=>r.state===k))add($('footer'),'b','■ '+L[k]).style.color=colors[k];
+ add($('footer'),'span',L.hint);
+ for(const k of ['old','target'])if(p.items.some(r=>r[k]))add($('footer'),'b','┄ '+L[k]).style.color=k==='old'?'#8055ba':'#00805a';
+ for(const name of p.views||[])add($('footer'),'span',name);
+ fit(n?layer:svg)
+}
+$('#level').onchange=$('#filter').onchange=$('#q').oninput=redraw;
+redraw();
+</script></body></html>

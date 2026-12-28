@@ -9,7 +9,7 @@ settings_core.TextSettings; здесь только описание полей.
 умолчанию — обычные «Ширина»/«Глубина»/«Высота».
 """
 
-from lowlife import settings_core
+from lowlife import settings_core, tray_boxes_core
 from lowlife.i18n import tr
 
 
@@ -96,6 +96,7 @@ class BoxSettings(settings_core.TextSettings):
 
 
 def _make_settings(titles, doc=None):
+    tokens = u'{Режим}, {Дисциплина}, {Получатель}, {Уровень}, {Этаж}, {Корпус}, {Отметка}, {Комментарий}'
     return BoxSettings(
         doc=doc,
         file_name="LowLifeTrayBoxes_settings.json",
@@ -215,6 +216,10 @@ def _make_settings(titles, doc=None):
                 hint=tr(u'Список зависит от сохранённого семейства бокса. Выбранная марка показывает данные своего типа. Если она недоступна или пуста, ставится выноска с позицией.',
                         u'Types depend on the saved box family. The selected tag shows its own fields. If unavailable or empty, a text leader shows the position.'),
             ),
+            settings_core.TextField('box_coord_mask',u'',tr(u'Маска координационного плана',u'Coordination plan name mask'),
+                                    hint=tokens,default=tray_boxes_core.COORD_MASK),
+            settings_core.TextField('box_task_mask',u'',tr(u'Маска плана заданий',u'Task plan name mask'),
+                                    hint=tokens,default=tray_boxes_core.TASK_MASK),
         ],
         width=760, height=640,
         migrate=_migrate,

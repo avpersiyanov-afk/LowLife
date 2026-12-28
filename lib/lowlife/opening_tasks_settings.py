@@ -43,6 +43,11 @@ def make(role, doc=None):
         fields.append(replacements['max_wall_angle_deg'])
     else:
         fields = common
+    if role=='KR':
+        fields.append(sc.TextField('box_coord_mask',u'',tr(u'Маска координационного плана',u'Coordination plan name mask'),
+                          default=trays.tray_boxes_core.COORD_MASK,
+                          hint=tr(u'Поля маски — {}',u'Mask fields — {}').format(
+                              u'{Режим}, {Получатель}, {Уровень}, {Этаж}, {Корпус}, {Отметка}, {Комментарий}')))
     hints={
         'box_hosts':N_(u'Выберите стены, перекрытия и кровли выбранной модели. Через наклонную кровлю или плиту пока поддерживается вертикальная коммуникация.'),
         'box_width_param':N_(u'Параметр ширины семейства бокса: в стене — вдоль стены, в перекрытии — вдоль ширины инженерного элемента.'),

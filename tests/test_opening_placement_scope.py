@@ -12,7 +12,8 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto"):
     import sys
     from unittest.mock import Mock
     from lowlife import opening_tasks_core as tasks
-    from lowlife import opening_levels_core
+    from lowlife import opening_levels_core, box_revisions
+    monkeypatch.setattr(box_revisions,'route_stamp',lambda items:{x.UniqueId:[] for x in items})
     from lowlife.level_name_template import LevelNameTemplate, DEFAULT_TEMPLATE
     from datetime import datetime
     import lowlife
@@ -20,7 +21,7 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto"):
     resolver=NS(level_template=LevelNameTemplate(DEFAULT_TEMPLATE),
                 resolve=lambda c:(level,dict(box_level_uid='level')))
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_revit.py').read_text(encoding='utf-8'))
-    methods=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('place','placement_groups')]
+    methods=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('place','placement_groups','draft_writer')]
     monkeypatch.setitem(sys.modules,'lowlife.opening_levels',NS(assign_level=lambda *a:None,Resolver=lambda d:resolver))
     monkeypatch.setitem(sys.modules,'lowlife.opening_tasks_views',NS(sync_selection_filters=lambda *a:None))
     host=NS(UniqueId='wall',Category=NS(Id=1))
@@ -54,7 +55,7 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto"):
             item.Symbol=symbol
         return placer.existing
     engine=ast.parse((ROOT/'lib/lowlife/tray_boxes.py').read_text(encoding='utf-8'))
-    names={'run','placement_groups','Result','BoxPlacer','placement_box','in_scope'}
+    names={'run','placement_groups','Result','BoxPlacer','placement_box','in_scope','check_opening'}
     units=[n for n in engine.body if getattr(n,'name',None) in names]
     env=dict(core=core,tasks=tasks,opening_levels_core=opening_levels_core,datetime=datetime,
              _id_int=int,mm=float,ft=float,_t=lambda d:d,_xyz=lambda x:x,unicode=str,

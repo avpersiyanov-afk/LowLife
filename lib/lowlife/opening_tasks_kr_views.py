@@ -95,6 +95,11 @@ def build(doc, project, mode, records=None):
                 vr.SetOffset(plane,offset)
             view.SetViewRange(vr)
             decorate(view,entries)
+            from lowlife.coordination_plans import control_legend
+            control_legend(doc,view,[e[0] for e in entries],
+                           dict(ok=(30,100,240),check=(240,140,40)),
+                           [('ok',tr(u'Соответствует принятому заданию',u'Matches the accepted task')),
+                            ('check',tr(u'Проём изменён — проверить',u'Opening changed — review'))])
             output.append(view)
     else:
         if records:
