@@ -7,7 +7,7 @@ from lowlife import tray_boxes_core as core
 ROOT=Path(__file__).parents[1]
 
 
-def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto"):
+def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", centers=None):
     """All four axes are inside the neighboring family's expanded bounds."""
     import sys
     from unittest.mock import Mock
@@ -23,6 +23,7 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto"):
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_revit.py').read_text(encoding='utf-8'))
     methods=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('place','placement_groups','draft_writer')]
     monkeypatch.setitem(sys.modules,'lowlife.opening_levels',NS(assign_level=lambda *a:None,Resolver=lambda d:resolver))
+    monkeypatch.setitem(sys.modules,'lowlife.opening_tasks_neighbors',NS(route_warnings=lambda *args:[]))
     monkeypatch.setitem(sys.modules,'lowlife.opening_tasks_views',NS(sync_selection_filters=lambda *a:None))
     host=NS(UniqueId='wall',Category=NS(Id=1))
     crossing=NS(host=host,kind='wall')
@@ -42,7 +43,8 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto"):
         return inst
     placer._create.side_effect=create
     def shape(r,*args):
-        return core.Box('wall',(r.Id*spacing,0,0),(1,0,0),150,200,150,200),None
+        center=centers[r.Id] if centers else (r.Id*spacing,0,0)
+        return core.Box('wall',center,(1,0,0),150,200,150,200),None
     placer._apply_sizes.side_effect=lambda i,b:setattr(i,'sizes',dict(w=b.width,d=b.depth,h=b.height))
     store=Mock(registry=lambda doc:tasks.empty_registry(),model_id=lambda doc:'model',
                read=lambda inst:inst.data,write=lambda inst,data:setattr(inst,'data',data))
@@ -87,8 +89,29 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto"):
     return routes,instances,placer,place
 
 
-def test_vis_duct_neighbors_with_disjoint_eir_keep_independent_drafts_and_manual_boxes_still_block(monkeypatch):
+def test_post_znp_overlap_merges_once_and_preserves_every_source(monkeypatch):
     routes,instances,placer,place=placement_fixture(monkeypatch, spacing=165)
+    entries,errors=place(routes[::-1])
+    assert not errors and len(entries)==len(instances)==1
+    assert instances[0].data['source_uids']==['0','1','2','3']
+    assert instances[0].data['task_id']=='old-task'
+    assert instances[0].sizes==dict(w=695,d=200,h=200)
+    entries,errors=place(routes)
+    assert not errors and instances[0].sizes==dict(w=695,d=200,h=200)
+
+
+def test_post_znp_merged_corner_reaches_originally_disjoint_box(monkeypatch):
+    centers=[(0,0,0),(180,0,180),(355,0,-120),(1000,0,0)]
+    routes,instances,placer,place=placement_fixture(monkeypatch, centers=centers, increase='50')
+    entries,errors=place(routes)
+    assert not errors and len(entries)==2
+    assert instances[0].data['source_uids']==['0','1','2']
+    assert instances[0].sizes==dict(w=555,d=200,h=500)
+    assert instances[1].sizes==dict(w=200,d=200,h=200)
+
+
+def test_touching_final_faces_keep_independent_drafts_and_manual_boxes_still_block(monkeypatch):
+    routes,instances,placer,place=placement_fixture(monkeypatch, spacing=200)
     entries,errors=place(routes)
     assert not errors
     assert len(entries)==4 and entries[0][2].data['task_id']=='old-task'

@@ -8,12 +8,13 @@ except NameError:
 from System.Collections.Generic import List
 from Autodesk.Revit.DB import (BuiltInCategory, Color, DetailCurve, ElementId, ElementTypeGroup, XYZ, FillPatternElement, FilteredElementCollector,
     IndependentTag, OverrideGraphicSettings, SubTransaction, TextNote, TransactionStatus,
-    ViewFamily, ViewFamilyType, ViewPlan)
+    ViewFamily, ViewFamilyType, ViewPlan, ViewDetailLevel)
 from lowlife import equipment_tags as tags, equipment_tags_settings
 from lowlife import opening_tasks_storage as store, opening_tasks_neighbors as neighbors
 from lowlife import opening_tasks_views as views, tray_boxes as boxes, tray_boxes_core as core
 from lowlife.ar_task_annotations import TextAnnotation
-from lowlife.opening_tasks_core import MoveTargets, geometry_equal
+from lowlife.opening_tasks_core import MoveTargets, geometry_equal, source_ids
+from lowlife.box_revisions import task_sets
 from lowlife.i18n import source_text, tr
 
 
@@ -92,6 +93,8 @@ class PositionLabels(TextAnnotation):
             TextAnnotation.place(self, note, frame, head, depth, placement)
 
 
+ROUTE_COLOR = (135, 40, 175)
+PROJECTED_COLOR = (0, 130, 155)
 BOX_COLORS = dict(clear=(30,100,240), conflict=(220,35,35), error=(240,140,40),
                   moved=(255,105,0), target=(0,140,80))
 
@@ -191,7 +194,53 @@ def _guidance(doc, plan, level, proposals, labels, obstacles, state):
     return notes
 
 
-def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposals, targets, name, task=False):
+def route_lines(doc, plan, contours, color):
+    """Draw route projections unavailable as native elements in this view."""
+    from pyrevit.api import DB
+    from lowlife import detector_access
+    created = []
+    category = ElementId(BuiltInCategory.OST_Lines)
+    if contours and plan.CanCategoryBeHidden(category):
+        plan.SetCategoryHidden(category, False)
+    route_style=DB.OverrideGraphicSettings().SetProjectionLineColor(DB.Color(*color))
+    route_style.SetProjectionLineWeight(3)
+    tolerance=doc.Application.ShortCurveTolerance
+    for hull in contours.values():
+        points=[]
+        for x,y in hull:
+            point=DB.XYZ(boxes.ft(x),boxes.ft(-y),plan.GenLevel.ProjectElevation)
+            if not points or point.DistanceTo(points[-1])>tolerance:
+                points.append(point)
+        if len(points)>2 and points[-1].DistanceTo(points[0])<=tolerance:
+            points.pop()
+        if len(points)<3:
+            continue
+        for start,end in zip(points,points[1:]+points[:1]):
+            line=detector_access._curve(doc,plan,DB.Line.CreateBound(start,end),None)
+            plan.SetElementOverrides(line.Id,route_style)
+            created.append(line.UniqueId)
+    return created
+
+
+def show_hidden_routes(doc, plan, routes):
+    """A view can show only one alternative per design option set."""
+    from lowlife import box_report
+    from lowlife.opening_tasks_mep import supported
+    doc.Regenerate()
+    visible = set(boxes._id_int(e.Id) for e in FilteredElementCollector(doc, plan.Id)
+                  .WhereElementIsNotElementType() if supported(e))
+    missing = [r for r in routes if boxes._id_int(r.Id) not in visible]
+    if not missing:
+        return [], []
+    keys = [r.UniqueId for r in missing]
+    warnings = []
+    outlines = box_report.route_outlines(doc, dict(source_uid=keys[0],source_uids=keys), warnings, plan.Name)
+    if warnings:
+        raise ValueError(u' '.join(warnings))
+    return route_lines(doc, plan, outlines, PROJECTED_COLOR), keys
+
+
+def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposals, targets, name, task=False, kind=None):
     plan, saved = found or (None, {})
     if plan is None:
         if not rows:
@@ -208,16 +257,26 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
             previous_labels.Add(label.Id)
     if previous_labels.Count:
         doc.Delete(previous_labels)
-    for uid in saved.get('members', []):
+    for uid in saved.get('members', []) + saved.get('routes', []):
         previous = doc.GetElement(uid)
         if previous is not None:
             plan.SetElementOverrides(previous.Id, OverrideGraphicSettings())
     instances = [inst for inst, data in rows]
     links = set(data['host_link_uid'] for inst, data in rows)
-    views.configure(doc, plan, instances, structures=True, cache=cache, source_ids=links)
+    route_ids = set(uid for inst,data in rows for uid in source_ids(data)) if not task else set()
+    routes = [doc.GetElement(uid) for uid in sorted(route_ids)]
+    routes = [route for route in routes if route is not None and route.Category is not None]
+    views.configure(doc, plan, instances + routes, structures=True, cache=cache, source_ids=links)
+    if routes:
+        plan.DetailLevel = ViewDetailLevel.Fine
+        color = Color(*ROUTE_COLOR)
+        route_style = OverrideGraphicSettings().SetProjectionLineColor(color).SetCutLineColor(color)
+        route_style.SetProjectionLineWeight(3).SetCutLineWeight(3)
+        for route in routes:
+            plan.SetElementOverrides(route.Id, route_style)
     # Keep long review notes local to the penetration on dense working plans.
     plan.Scale = min(plan.Scale, 25 if proposals else 50)
-    bounds = [inst.get_BoundingBox(None) for inst in instances]
+    bounds = [inst.get_BoundingBox(None) for inst in instances + routes]
     bounds = [b for b in bounds if b is not None]
     bottom = min([b.Min.Z-level.ProjectElevation for b in bounds] + [0.0]) - boxes.ft(100)
     cut = max([b.Max.Z-level.ProjectElevation for b in bounds] + [boxes.ft(1200)]) + boxes.ft(50)
@@ -225,7 +284,7 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
     if not task:
         for inst in instances:
             plan.SetElementOverrides(inst.Id, styles[state[inst.UniqueId]])
-    detail_ids = []
+    detail_ids, projected_routes = show_hidden_routes(doc, plan, routes) if routes else ([], [])
     if proposals:
         category = ElementId(BuiltInCategory.OST_Lines)
         if plan.CanCategoryBeHidden(category):
@@ -248,7 +307,9 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
             (None,tr(u'С  —  отверстие в стене',u'С  —  wall opening')),
             (None,tr(u'П  —  отверстие в перекрытии или кровле',u'П  —  slab or roof opening'))])
     else:
-        plan_legend(doc,plan,labels.labels,BOX_COLORS,[
+        legend = [('projection',tr(u'Проекция скрытой коммуникации',u'Hidden route projection'))] if projected_routes else []
+        plan_legend(doc,plan,labels.labels,dict(BOX_COLORS,route=ROUTE_COLOR,projection=PROJECTED_COLOR),legend+[
+            ('route',tr(u'Исходная коммуникация',u'Source route')),
             ('clear',tr(u'Без замечаний',u'Clear')),
             ('conflict',tr(u'Пересечение или нарушение',u'Clash or rule violation')),
             ('error',tr(u'Требуется проверка',u'Review required')),
@@ -256,8 +317,9 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
             ('target',tr(u'Предлагаемое положение',u'Proposed location'))])
     store.write(plan, dict(schema=1, role='box_task_plan' if task else 'coord_plan',
                            requested_name=name, owner_uid=plan.UniqueId, mode=mode, baseline=saved.get('baseline',{}),
-                           level_uid=level.UniqueId, labels=labels.labels + detail_ids,
-                           members=[inst.UniqueId for inst in instances], targets=targets))
+                           level_uid=level.UniqueId, kind=kind, labels=labels.labels + detail_ids,
+                           members=[inst.UniqueId for inst in instances], targets=targets,
+                           routes=[route.UniqueId for route in routes], projected_routes=projected_routes))
     return plan, labels.fallback, advice
 
 
@@ -285,11 +347,11 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
         if not data or data.get('owner_uid') != plan.UniqueId:
             continue
         if data.get('role') == 'box_task_plan' and data['mode'] == mode:
-            tasks[data['level_uid']] = (plan,data)
+            tasks.setdefault(data['level_uid'], {})[data.get('kind')] = (plan,data)
         if data.get('role') != 'coord_plan':
             continue
         if data.get('mode') == mode:
-            plans[data['level_uid']] = (plan, data)
+            plans.setdefault(data['level_uid'], {})[data.get('kind')] = (plan, data)
         if data.get('targets'):
             saved_targets[plan.UniqueId] = [g for g in data['targets']
                                             if doc.GetElement(g['owner_uid']) is not None]
@@ -305,8 +367,8 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
             continue
         # Rebuild this plan from scratch. Other modes and untouched plans keep
         # their destinations until their own plan transaction succeeds.
-        found = plans.get(level_uid)
-        previous = found[0].UniqueId if found else None
+        existing = plans.get(level_uid, {})
+        previous = set(view.UniqueId for view, info in existing.values())
         rows.sort(key=lambda row:boxes._id_int(row[0].Id))
         plan_sources = dict(by_source)
         for inst, data in rows:
@@ -332,7 +394,8 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
             except Exception as ex:
                 unreadable[key] = unicode(ex)
         # Existing boxes are obstacles too. Only proposed destinations are persisted.
-        targets = MoveTargets([g for uid in sorted(saved_targets) if uid != previous
+        actual = MoveTargets(geometries.values())
+        targets = MoveTargets([g for uid in sorted(saved_targets) if uid not in previous
                                for g in saved_targets[uid]] + list(geometries.values()))
         for inst, data in rows:
             hits, errors = neighbors.check_sources(inst, data, plan_sources, options)
@@ -358,6 +421,19 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
                 check_box.width,check_box.height = boxes.ft(check_box.width),boxes.ft(check_box.height)
                 data['opening_warning'],data['opening_check_error'] = boxes.check_opening(
                     check_box,src.doc.GetElement(data['host_uid']),src,options,level)
+            try:
+                route_issues = neighbors.route_warnings(inst, data, options, src)
+            except Exception as ex:
+                route_issues = [tr(u'Проверить проход трассы — {}', u'Check route passage — {}').format(ex)]
+            if route_issues:
+                reviews.extend(route_issues)
+                errors.extend((inst.Id, text) for text in route_issues)
+            peers = actual.overlapping_positions(geometries[uid]) if uid in geometries else []
+            if peers:
+                review = tr(u'Итоговый габарит пересекает бокс {}. Проверить объединение.',
+                            u'Final envelope overlaps box {}. Review grouping.').format(u', '.join(peers))
+                reviews.append(review)
+                result.warnings.append((inst.Id, review))
             conflict = data.get('opening_warning')
             if conflict:
                 result.opening_conflicts += 1
@@ -411,23 +487,36 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
                 except Exception as ex:
                     result.warnings.append((inst.Id,tr(u'Бокс не смещён — {}',u'Box not moved — {}').format(ex)))
             values = level_views.level_values(level,template)
-            names = [core.box_plan_name(placer.settings,mode,values,task) for task in (False,True)]
-            built = _plan(doc, level, rows, mode, found, cache, styles, state, selected,
-                          proposals, targets.current,names[0])
-            clean = _plan(doc,level,rows,mode,tasks.get(level_uid),cache,styles,state,selected,
-                          {},[],names[1],True)
+            grouped, built_plans, clean_plans = {}, [], {}
+            for row in rows:
+                grouped.setdefault(row[1]['kind'], []).append(row)
+            for kind, subset, found in core.coordination_sets(grouped, existing):
+                owners = set(inst.UniqueId for inst, data in subset)
+                notes = {k:v for k,v in proposals.items() if k in owners}
+                reserved = [g for g in targets.current if g['owner_uid'] in owners]
+                name = core.box_plan_name(placer.settings, mode, values, False, kind)
+                built = _plan(doc, level, subset, mode, found, cache, styles, state, selected,
+                              notes, reserved, name, kind=kind)
+                built_plans.append((kind, built, subset, notes, reserved))
+            empty_kind = next(iter(existing)) if len(existing) == 1 else None
+            for kind, subset, found in task_sets(grouped, tasks.get(level_uid, {}), empty_kind):
+                name = core.box_plan_name(placer.settings, mode, values, True, kind)
+                clean_plans[kind] = _plan(doc, level, subset, mode, found, cache, styles, state,
+                                          selected, {}, [], name, task=True, kind=kind)
             if sub.Commit() != TransactionStatus.Committed:
                 raise ValueError(tr(u'План не сохранён.', u'Plan was not saved.'))
             result.shifted.extend(moved)
             result.conflicts[:] = [row for row in result.conflicts if row[0] not in moved]
-            if clean:
+            for kind, built, subset, notes, reserved in built_plans:
+                clean = clean_plans.get(kind)
+                saved_targets[built[0].UniqueId] = reserved
+                if not subset or not clean:
+                    continue
                 result.task_plans.append(clean[0])
-            if built and clean:
-                result.pages.append((level,rows,state,proposals,built[2],plan_sources,built[0],clean[0]))
-                saved_targets[built[0].UniqueId] = targets.current
+                result.pages.append((level,subset,state,notes,built[2],plan_sources,built[0],clean[0]))
                 result.plans.append(built[0])
                 result.text_labels += built[1]
-                for inst, data in rows:
+                for inst, data in subset:
                     if inst.UniqueId in built[2]:
                         result.guidance.append((inst.Id,data['coord_position'],built[2][inst.UniqueId]))
                 if selected and built[1]:

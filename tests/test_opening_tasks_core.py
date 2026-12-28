@@ -270,3 +270,28 @@ def test_move_targets_find_another_position_and_report_exhaustion():
                              reserved=moves.edges(second)) is None
     assert moves.current==[]
     assert first['center_mm']==[150,0,2225]
+
+
+def test_final_grouping_needs_positive_volume_on_same_host_and_level():
+    a=geometry()
+    items=[a,geometry((399,0,1000)),geometry((0,200,1000)),geometry((0,0,1300)),
+           geometry(host='other'),dict(a,level_uid='other'),dict(a,host_model='other')]
+    assert c.pipe_groups(items,rotate_floors=True,volumes=True)==[[0,1],[2],[3],[4],[5],[6]]
+    floor=geometry(kind='floor')
+    quarter=geometry((150,0,1000),kind='floor',axis=(0,1,0))
+    assert c.pipe_groups([floor,quarter,geometry((0,0,1400),kind='floor')],
+                         rotate_floors=True,volumes=True)==[[0,1],[2]]
+
+
+def test_sized_wall_boxes_on_arc_share_host_and_structural_elevation():
+    first=dict(geometry(),level_uid='basement',elevation_mm=-650.00000000001)
+    other=dict(geometry((210,0,1000),axis=(math.cos(.1),math.sin(.1),0)),
+               level_uid='technical',elevation_mm=-650.)
+    assert c.pipe_groups([first,other],rotate_floors=True)==[[0],[1]]
+    assert c.pipe_groups([first,other],volumes=True)==[[0,1]]
+    assert c.pipe_groups([first,dict(other,elevation_mm=0)],volumes=True)==[[0],[1]]
+    with pytest.raises(ValueError):
+        c.merge_geometry([first,other],rotate_floors=True)
+    total=c.merge_geometry([first,other],rotate_floors=True,rotate_walls=True)
+    assert total['size_mm'][0]>610 and total['size_mm'][1]>200
+    assert total['x_dir']==first['x_dir']

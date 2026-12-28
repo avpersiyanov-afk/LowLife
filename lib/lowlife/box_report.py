@@ -14,6 +14,7 @@ def render(title, pages, warnings):
         error=tr(u'Проверить',u'Review'), moved=tr(u'Смещён',u'Moved'),
         new=tr(u'Новый',u'New'), changed=tr(u'Изменён',u'Changed'),
         removed=tr(u'Снят',u'Removed'), old=tr(u'Прежний контур',u'Previous outline'),
+        route=tr(u'Исходная коммуникация',u'Source route'),
         target=tr(u'Предложено',u'Proposed'), fit=tr(u'Весь этаж',u'Fit level'),
         search=tr(u'Позиция, ID или причина',u'Position, ID or reason'),
         empty=tr(u'Нет боксов',u'No boxes'), mm=tr(u'мм',u'mm'),
@@ -41,6 +42,35 @@ def outline(g, delta=None):
     w,d,h=g['size_mm']
     return [[round(x+(i*w*a-j*d*b)/2.,1),round(-y-(i*w*b+j*d*a)/2.,1)]
             for i,j in ((-1,-1),(1,-1),(1,1),(-1,1))]
+
+
+def route_outlines(doc, data, warnings, position, transform=None):
+    """Project straight source solids into the plan's XY frame, with SVG Y pointing down."""
+    from pyrevit.api import DB
+    from lowlife import opening_tasks_core as core, tray_boxes as boxes
+    from lowlife.detector_access_core import convex_hull
+    contours = {}
+    if not data.get('source_uid'):
+        return contours
+    options = DB.Options()
+    options.DetailLevel = DB.ViewDetailLevel.Fine
+    for uid in core.source_ids(data):
+        try:
+            route = doc.GetElement(uid)
+            points = []
+            for solid in boxes._solids(route, options):
+                for edge in solid.Edges:
+                    for p in edge.Tessellate():
+                        q = transform.OfPoint(p) if transform is not None else p
+                        points.append((round(boxes.mm(q.X), 1), -round(boxes.mm(q.Y), 1)))
+            hull = convex_hull(points)
+            if len(hull) < 3:
+                raise ValueError()
+            contours[str(boxes._id_int(route.Id))] = hull
+        except Exception:
+            warnings.append(tr(u'{} · Не удалось построить контур коммуникации {}.',
+                               u'{} · Could not project source route {}.').format(position, uid))
+    return contours
 
 
 def context(rows, sources):
@@ -88,6 +118,7 @@ def pages_for(result):
                 delta=proposals[uid][2] if uid in proposals else None
                 item=dict(id=int(boxes._id_int(inst.Id)),pos=data['coord_position'],state=state[uid],
                           note=advice.get(uid,u''),shape=outline(g),size=g['size_mm'],z=g['center_mm'][2])
+                item['routes']=route_outlines(inst.Document,data,warnings,item['pos'])
                 if delta:
                     if state[uid]=='moved':
                         item['old']=outline(g,[-v for v in delta])
@@ -100,5 +131,5 @@ def pages_for(result):
         if missed:
             warnings.append(tr(u'{} · Не удалось построить контуров конструкций — {}',
                                u'{} · Missing host outlines — {}').format(level.Name,missed))
-        pages.append(dict(name=level.Name,items=items,rings=rings,views=[plan.Name,clean.Name]))
+        pages.append(dict(name=plan.Name,items=items,rings=rings,views=[plan.Name,clean.Name]))
     return sorted(pages,key=lambda p:p['name']),warnings

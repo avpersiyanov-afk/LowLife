@@ -167,7 +167,7 @@ def test_shared_neighbor_check_handles_rotated_links_and_excludes_only_own_insta
             visited.append((self.link,region))
             return [NS(UniqueId='own'), NS(UniqueId='floor')]
         def solids(self,*args):return [1]
-    ns=dict(boxes=NS(ft=lambda n:n,_outline=lambda p:p,_box_points=lambda b:b),
+    ns=dict(core=core,boxes=NS(ft=lambda n:n,_outline=lambda p:p,_box_points=lambda b:b),
             api=NS(host_geometry=lambda el,data,link:link),
             envelope_solid=lambda g:NS(GetBoundingBox=lambda:g,Dispose=lambda:None),
             BuiltInCategory=NS(OST_Walls=1,OST_Floors=2,OST_Roofs=3),

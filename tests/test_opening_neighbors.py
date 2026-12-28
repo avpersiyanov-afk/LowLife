@@ -35,15 +35,23 @@ def test_neighbor_wall_check_excludes_own_host_and_touching_and_caches_solids():
         return [wall.UniqueId]
     def intersect(body,solid,operation):
         return NS(Volume=2 if solid=='neighbor' else 0,Dispose=lambda:disposed.append(solid))
-    scope=dict(Options=lambda:None, api=NS(metadata=lambda el:dict(owner_uid=el.UniqueId,host_link_uid='link',host_uid='host'),
+    def source(doc,link):
+        cache={}
+        def cached(el,options):
+            if el.UniqueId not in cache:
+                cache[el.UniqueId]=solids(el,options)
+            return cache[el.UniqueId]
+        return NS(link=link,solids=cached,hosts=lambda cats,region:Collector(walls).WherePasses(region))
+    scope=dict(Options=lambda:None, core=NS(WALL='wall'), api=NS(metadata=lambda el:dict(owner_uid=el.UniqueId,host_link_uid='link',host_uid='host'),
                   host_geometry=lambda *a:'actual final enlarged geometry in link coordinates'),
-               boxes=NS(_outline=lambda b:b,_box_points=lambda b:b,_solids=solids,ft=lambda n:n),
+               boxes=NS(_outline=lambda b:b,_box_points=lambda b:b,_Source=source,ft=lambda n:n),
                envelope_solid=body, BoundingBoxIntersectsFilter=lambda b:b,
-               FilteredElementCollector=lambda doc:Collector(walls),BuiltInCategory=NS(OST_Walls='walls'),
+               FilteredElementCollector=lambda doc:Collector(walls),BuiltInCategory=NS(OST_Walls='walls',OST_Floors=2,OST_Roofs=3),
                BooleanOperationsUtils=NS(ExecuteBooleanOperation=intersect),
                BooleanOperationsType=NS(Intersect='intersection'),unicode=str,tr=lambda ru,en=None:en or ru)
     function('overlaps_volume',scope)
     function('neighbor_hits',scope)
+    function('check_sources',scope)
     check=function('check',scope)
     boxes=[NS(UniqueId='box1'),NS(UniqueId='box2')]
     matches,errors=check(doc,boxes)
@@ -189,3 +197,56 @@ def test_route_search_rechecks_links_beyond_margin_and_skips_unreadable_geometry
     assert trial.clear((1001,0,1))
     assert queries==[(0,0,1),(1001,0,1)]
     assert samples==[(0,0,1),(1000,0,1)]
+
+
+def test_check_all_members_and_respect_explicit_move(monkeypatch):
+    import sys
+    from lowlife import opening_tasks_core
+    line=type('Line',(),{})
+    axes=[line(),line()]
+    elements={str(i):NS(Id=i,Location=NS(Curve=c)) for i,c in enumerate(axes)}
+    inst=NS(Document=NS(GetElement=elements.get))
+    disposed=[]
+    envelope=NS(Dispose=lambda:disposed.append(1))
+    g=dict(kind='wall',center_mm=[1,2,3],size_mm=[10,20,30],x_dir=[1,0,0],
+           host_uid='host',host_model='model')
+    scope=dict(api=NS(core=opening_tasks_core,host_geometry=lambda *a:g),Line=line,
+               boxes=NS(_solids=lambda *a:['physical'],_id_int=int),
+               envelope_solid=lambda g:envelope,tr=lambda ru,en:en)
+    monkeypatch.setitem(sys.modules,'lowlife.loi_fill',
+                        NS(curve_intersects_solid=lambda s,a:s==envelope or a==axes[0],
+                           point_in_solid=None))
+    check=function('route_warnings',scope)
+    data=dict(source_uid='0',source_uids=['0','1'])
+    assert check(inst,data,None)==['Route axis ID 1 misses the box.']
+    assert disposed==[1]
+    assert check(inst,dict(data,box_move=dict(after=g)),None)==[]
+    assert check(inst,dict(data,box_move=dict(after=dict(g,center_mm=[100,2,3]))),None)
+    del elements['1']
+    assert 'missing' in check(inst,data,None)[0]
+
+
+def test_free_end_inside_host_but_not_connected_fitting_or_surface(monkeypatch):
+    import sys
+    class Point(float):
+        def Add(self,q):return Point(self+q)
+        def Subtract(self,q):return Point(self-q)
+        def Multiply(self,k):return Point(self*k)
+        def DistanceTo(self,q):return abs(self-q)
+    import ast
+    tree=ast.parse((ROOT/'lib/lowlife/tray_boxes.py').read_text(encoding='utf-8'))
+    node=next(n for n in tree.body if getattr(n,'name',None)=='open_end_inside')
+    scope=dict(ft=float,_id_int=int,tr=lambda ru,en:en)
+    exec(compile(ast.Module(body=[node],type_ignores=[]),'tray_boxes','exec'),scope)
+    monkeypatch.setitem(sys.modules,'lowlife.loi_fill',NS(point_in_solid=lambda s,p,t:0<p<200))
+    conn=NS(Origin=Point(130),IsConnected=False)
+    axis=NS(Direction=Point(1),GetEndPoint=lambda i:conn.Origin if i else Point(-400))
+    route=NS(Id=23,Location=NS(Curve=axis),ConnectorManager=NS(Connectors=[conn]))
+    source=NS(to_local=lambda p:p,solids=lambda *a:[1])
+    check=lambda:scope['open_end_inside'](route,1,source,None,lambda p:p>0)
+    assert '23' in check()
+    conn.IsConnected=True
+    assert not check()
+    conn.IsConnected=False
+    conn.Origin=Point(200)
+    assert not check()

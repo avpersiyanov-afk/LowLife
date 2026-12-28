@@ -9,7 +9,7 @@ from lowlife import tray_boxes_core as core
 from System.Collections.Generic import List
 from Autodesk.Revit.Exceptions import InvalidOperationException
 from Autodesk.Revit.DB import (BooleanOperationsUtils, BooleanOperationsType, SolidUtils, Transform,
-    BoundingBoxIntersectsFilter, BuiltInCategory, CurveLoop, ElementId,
+    BuiltInCategory, CurveLoop, ElementId,
     FilteredElementCollector, GeometryCreationUtilities, Line, Options, XYZ, FamilyInstance)
 from lowlife.i18n import tr
 from lowlife import opening_tasks_revit as api, tray_boxes as boxes
@@ -87,6 +87,67 @@ def neighbor_hits(body, candidates, host_uid, solids, on_error=None):
     return hits
 
 
+def route_warnings(inst, data, options, source=None):
+    """Check every original route against the sized envelope and actual family geometry."""
+    from lowlife.loi_fill import curve_intersects_solid, point_in_solid
+    geometry = api.host_geometry(inst, data, None)
+    if data.get('box_move') and api.core.geometry_equal(data['box_move']['after'], geometry):
+        return []
+    host = source.doc.GetElement(data['host_uid']) if source else None
+    bodies = boxes._solids(inst, options)
+    issues = []
+    envelope = envelope_solid(geometry)
+    try:
+        for uid in api.core.source_ids(data):
+            el = inst.Document.GetElement(uid)
+            curve = getattr(getattr(el, 'Location', None), 'Curve', None)
+            if not isinstance(curve, Line):
+                issues.append(tr(u'Исходная трасса удалена или изменена.', u'Source route missing or changed.'))
+            elif (not curve_intersects_solid(envelope, curve) or
+                  (bodies and not any(curve_intersects_solid(s, curve) for s in bodies))):
+                issues.append(tr(u'Ось трассы ID {} не пересекает бокс.',
+                                 u'Route axis ID {} misses the box.').format(boxes._id_int(el.Id)))
+            elif host is not None:
+                warning = boxes.open_end_inside(el, host, source, options,
+                                               lambda p:point_in_solid(envelope, p, boxes.ft(.01)))
+                if warning:
+                    issues.append(warning)
+    finally:
+        envelope.Dispose()
+    return issues
+
+
+def joined_walls(source, own, geometry, options, adjacent, on_error):
+    """Joined return walls can end exactly at the host face after Revit cleans the join."""
+    wall = source.doc.GetElement(own)
+    line = getattr(getattr(wall, 'Location', None), 'Curve', None)
+    if not isinstance(line, Line) or unicode(getattr(wall, 'CrossSection', 'Vertical')) != 'Vertical':
+        return []
+    x = geometry['x_dir']
+    if abs(core._dot(boxes._t(line.Direction), x)) < 1-1e-8:
+        return []
+    limits = source.wall_faces(wall, x, options)
+    if not limits or limits[1]-limits[0] > boxes.mm(wall.Width)+1:
+        return []
+    probe = core.wall_join_envelope(geometry, limits)
+    if not probe:
+        return []
+    seen = set(el.UniqueId for el in adjacent)
+    body = envelope_solid(probe)
+    try:
+        region = boxes._outline(boxes._box_points(body.GetBoundingBox()))
+        candidates = []
+        for other in source.hosts([BuiltInCategory.OST_Walls], region):
+            if other.UniqueId == own or other.UniqueId in seen:
+                continue
+            axis = getattr(other.Location, 'Curve', None)
+            if isinstance(axis, Line) and abs(axis.Direction.DotProduct(line.Direction)) < .999:
+                candidates.append(other)
+        return neighbor_hits(body, candidates, own, lambda el:source.solids(el, options), on_error)
+    finally:
+        body.Dispose()
+
+
 def _other_routes(source, candidates, own):
     """Only the current document contains the original routes and their layers."""
     for el in candidates:
@@ -101,12 +162,14 @@ def _other_routes(source, candidates, own):
         yield el
 
 
-def check_sources(inst, data, sources, options, offset_mm=None, frames=None, routes=None):
+def check_sources(inst, data, sources, options, offset_mm=None, frames=None, routes=None, walls_only=False):
     """Test the actual sized box in each selected source frame, including local hosts."""
     categories = [BuiltInCategory.OST_Walls, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Roofs]
     host_source = sources.get(data['host_link_uid'])
     if host_source and getattr(host_source,'kr',False) and data.get('host_category')!='roof':
         categories.extend([BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming])
+    if walls_only:
+        categories = [BuiltInCategory.OST_Walls]
     if routes is not None:
         categories, excluded = routes
     hits, errors = [], []
@@ -135,6 +198,12 @@ def check_sources(inst, data, sources, options, offset_mm=None, frames=None, rou
                 solids = lambda el:source.solids(el, options)
             adjacent = neighbor_hits(body, candidates, own, solids,
                                      lambda ex:errors.append((inst.Id, unicode(ex))))
+            if own and data.get('kind') == core.WALL:
+                try:
+                    adjacent.extend(joined_walls(source, own, geometry, options, adjacent,
+                                                 lambda ex:errors.append((inst.Id, unicode(ex)))))
+                except Exception as ex:
+                    errors.append((inst.Id, unicode(ex)))
             if adjacent:
                 hits.append((inst, source.link, adjacent))
         except Exception as ex:
@@ -461,34 +530,24 @@ def check(doc, elements):
     """Return [(box, link, [walls])], [(box, error)]. No model writes."""
     matches,errors=[],[]
     options=Options()
-    solids={}
+    sources={}
     for inst in elements:
-        body=None
         try:
             data=api.metadata(inst)
             if not data or data.get('owner_uid')!=inst.UniqueId:
                 continue
-            link=doc.GetElement(data['host_link_uid'])
-            linked=link.GetLinkDocument() if link is not None else None
-            if linked is None:
-                raise ValueError(tr(u'Связь конструкции не загружена.',u'Host link is unloaded.'))
-            body=envelope_solid(api.host_geometry(inst,data,link))
-            region=BoundingBoxIntersectsFilter(boxes._outline(boxes._box_points(body.GetBoundingBox())))
-            def cached(wall):
-                key = (link.UniqueId, wall.UniqueId)
-                if key not in solids:
-                    solids[key] = boxes._solids(wall, options)
-                return solids[key]
-            candidates = FilteredElementCollector(linked).OfCategory(
-                BuiltInCategory.OST_Walls).WhereElementIsNotElementType().WherePasses(region)
-            walls = neighbor_hits(body, candidates, data['host_uid'], cached)
-            if walls:
-                matches.append((inst,link,walls))
+            uid=data['host_link_uid']
+            if uid not in sources:
+                link=doc.GetElement(uid)
+                linked=link.GetLinkDocument() if link is not None else None
+                if linked is None:
+                    raise ValueError(tr(u'Связь конструкции не загружена.',u'Host link is unloaded.'))
+                sources[uid]=boxes._Source(linked,link)
+            hits,failed=check_sources(inst,data,{uid:sources[uid]},options,walls_only=True)
+            matches.extend(hits)
+            errors.extend((inst,message) for _,message in failed)
         except Exception as ex:
             errors.append((inst,unicode(ex)))
-        finally:
-            if body is not None:
-                body.Dispose()
     return matches,errors
 
 

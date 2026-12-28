@@ -145,11 +145,30 @@ def freeze(plans, when, folder):
         store.write(plan,dict(info,baseline=baseline))
 
 
+def task_sets(grouped, existing, empty_kind=None):
+    """Split the mixed plan once, retaining the previous DWG snapshot for each task."""
+    from lowlife import tray_boxes_core as boxes
+    if not grouped and empty_kind and None in existing:
+        existing = {empty_kind:existing[None]}
+    legacy = existing.get(None)
+    baseline = legacy[1].get('baseline') if legacy else None
+    result = []
+    for kind, rows, found in boxes.coordination_sets(grouped, existing):
+        if baseline and len(grouped) > 1:
+            plan, info = found or (None, {})
+            items = {key:item for key,item in baseline['items'].items()
+                     if item['geometry']['kind'] == kind}
+            found = (plan, dict(info, baseline=dict(baseline, items=items)))
+        result.append((kind, rows, found))
+    return result
+
+
 def validate_plans(doc,settings,plans):
     from lowlife import opening_tasks_ui
     eligible,_=opening_tasks_ui.managed_boxes(doc,settings)
     for plan,info,current in plans:
-        actual={uid for uid,(_,level,_) in eligible.items() if level==info['level_uid']}
+        actual={uid for uid,(_,level,data) in eligible.items() if level==info['level_uid']
+                and (not info.get('kind') or data['kind']==info['kind'])}
         if (actual!=set(info['members']) or len(current)!=len(info['members']) or any(r['stale'] for r in current.values())
                 or any(doc.GetElement(uid) is None for uid in info['labels'])):
             raise ValueError(tr(u'План {} устарел. Проверьте трассы и повторите расстановку.',

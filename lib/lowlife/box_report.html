@@ -17,6 +17,7 @@ path,polygon,line{vector-effect:non-scaling-stroke}path{fill:#c4cfdb45;stroke:#8
 polygon{fill:currentColor;fill-opacity:.27;stroke:currentColor;stroke-width:2}
 text{font-size:var(--font);paint-order:stroke;stroke:#fff;stroke-width:5;fill:#162f43}
 .small .mark:not(.active) text{display:none}.active polygon{stroke-width:4;fill-opacity:.55}.mark:hover polygon{stroke-width:4}
+.route{stroke:#8728af;fill:#8728af12;stroke-width:1.6;pointer-events:none}
 .target,.old{fill:none;stroke-dasharray:6 3}.target{stroke:#00805a}.old{stroke:#8055ba}
 .tools{position:absolute;right:14px;top:14px;display:flex;gap:4px}
 footer{color:#536677;font-size:12px}details{padding:12px 20px;background:white}summary{cursor:pointer;color:#ad4021}
@@ -49,14 +50,17 @@ function redraw(){
  if(!p){list.textContent=L.empty;return}
  for(const rings of p.rings)draw(svg,'path',{d:rings.map(r=>'M'+r.join('L')+'Z').join('')});
  let n=0; const words=$('#q').value.toLowerCase().trim().split(/\s+/);
- const layer=draw(svg,'g',{});
+ const routes=draw(svg,'g',{}),layer=draw(svg,'g',{});
  for(const r of p.items){
    if($('#filter').value && r.state!==$('#filter').value)continue;
-   if(!words.every(w=>[r.pos,r.id,r.note].join(' ').toLowerCase().includes(w)))continue;
+   const sources=Object.entries(r.routes||{});
+   if(!words.every(w=>[r.pos,r.id,r.note,...Object.keys(r.routes||{})].join(' ').toLowerCase().includes(w)))continue;
+   for(const [id,pts] of sources)draw(routes,'path',{d:'M'+pts.join('L')+'Z',class:'route'});
    n++;
    const btn=add(list,'button',''),row=add(btn,'span','');row.className='row';
    add(row,'b',r.pos);add(row,'span',L[r.state]).style.color=colors[r.state];
    add(btn,'small','ID '+r.id+' · '+r.size.map(Math.round).join(' × ')+' '+L.mm+' · Z '+Math.round(r.z));
+   if(sources.length)add(btn,'small',L.route+' · ID '+Object.keys(r.routes).join(', '));
    if(r.note)add(btn,'span',r.note).className='note';
    const g=draw(layer,'g',{class:'mark',color:colors[r.state]}),[x,y]=middle(r.shape);
    draw(g,'title',{}).textContent=r.pos+' · '+r.note;
@@ -76,6 +80,7 @@ function redraw(){
  $('#count').textContent=n+' / '+p.items.length;
  if(!n)list.textContent=L.empty;
  for(const k of Object.keys(colors))if(p.items.some(r=>r.state===k))add($('footer'),'b','■ '+L[k]).style.color=colors[k];
+ if(routes.childElementCount)add($('footer'),'b','━ '+L.route).style.color='#8728af';
  add($('footer'),'span',L.hint);
  for(const k of ['old','target'])if(p.items.some(r=>r[k]))add($('footer'),'b','┄ '+L[k]).style.color=k==='old'?'#8055ba':'#00805a';
  for(const name of p.views||[])add($('footer'),'span',name);

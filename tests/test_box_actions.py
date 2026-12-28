@@ -226,3 +226,125 @@ def test_revision_preview_reviews_only_affected_plans_before_confirmation(monkey
     result=revisions.preview_revision(doc,dict(opening_project='project'),plans)
     assert events==['preview','confirm']
     assert result==([plans[1]],['b']) if confirmed else result==([],[])
+
+
+def test_split_coordination_names_and_legacy_view_reuse():
+    tokens=level_tokens('P2',0)
+    cfg=dict(box_coord_mask=u'{Уровень}')
+    assert core.box_plan_name(cfg,'VIS',tokens,False,'wall')==u'P2 - Стены'
+    assert core.box_plan_name(cfg,'VIS',tokens,False,'floor')==u'P2 - Перекрытия'
+    cfg['box_coord_mask']=u'{Конструкция} {Уровень}'
+    assert core.box_plan_name(cfg,'VIS',tokens,False,'floor')==u'Перекрытия P2'
+    assert core.box_plan_name(cfg,'VIS',tokens,True)==core.box_plan_name({},'VIS',tokens,True)
+    prior={None:'old'}
+    assert list(core.coordination_sets({'floor':[1],'wall':[2]},prior))==[
+        ('wall',[2],'old'),('floor',[1],None)]
+    assert list(core.coordination_sets({'floor':[1]},prior))==[('floor',[1],'old')]
+    assert list(core.coordination_sets({'wall':[2]},{'wall':'w','floor':'f'}))==[
+        ('wall',[2],'w'),('floor',[],'f')]
+    assert list(core.coordination_sets({},{}))==[]
+
+
+def test_wall_join_probe_reaches_cut_face_without_expanding_opening_in_plane():
+    g=dict(x_dir=(0.6,-0.8,0),center_mm=[0,0,45],size_mm=[1250,133,650])
+    probe=core.wall_join_envelope(g,(-133.5,66.5))
+    assert probe['center_mm']==pytest.approx([-26.8,-20.1,45])
+    assert probe['size_mm']==pytest.approx([1250,201,650])
+    assert g['size_mm']==[1250,133,650]
+    assert core.wall_join_envelope(g,(200,400)) is None
+
+
+def test_final_overlap_after_allowance_is_not_a_projection_or_a_shared_edge():
+    from lowlife.opening_tasks_core import MoveTargets
+    g=dict(host_link_uid='kr',host_uid='h',kind='wall',x_dir=[1,0,0],center_mm=[0,0,0],
+           size_mm=[1250,133,650],owner_uid='12',position='C.12')
+    second=dict(g,owner_uid='13',position='C.13',center_mm=[-750,0,136],size_mm=[350,200,350])
+    targets=MoveTargets([g, second, dict(second,owner_uid='25',position='C.25',center_mm=[-750,0,-700]),
+                         dict(second,owner_uid='other',host_uid='other'),
+                         dict(second,owner_uid='edge',center_mm=[800,0,136])])
+    assert targets.overlapping_positions(g)==['C.13']
+    assert targets.overlapping_positions(dict(g,size_mm=[1100,133,500]))==[]
+
+
+def test_clean_plans_use_own_mask_with_explicit_or_implicit_host_kind():
+    tokens=level_tokens('P2',0)
+    cfg=dict(box_task_mask=u'{ Конструкция } · {Уровень}',box_coord_mask=u'{Уровень}')
+    assert core.box_plan_name(cfg,'VIS',tokens,True,'wall')==u'Стены · P2'
+    assert core.box_plan_name(cfg,'VIS',tokens,True,'floor')==u'Перекрытия · P2'
+    assert core.box_plan_name(cfg,'VIS',tokens,False,'wall')==u'P2 - Стены'
+    assert core.box_plan_name(dict(box_task_mask='{Уровень}'),'VIS',tokens,True,'floor')==u'P2 - Перекрытия'
+
+
+def test_task_plan_split_keeps_previous_dwg_items_on_their_own_views():
+    from lowlife.box_revisions import task_sets
+    items={'w':dict(geometry=dict(kind='wall')),'s':dict(geometry=dict(kind='floor'))}
+    saved=dict(baseline=dict(version=3,items=items,folder='dwg'),labels=['old'])
+    grouped={'wall':['a'],'floor':['b']}
+    wall,floor=list(task_sets(grouped,{None:('old',saved)}))
+    assert wall[:2]==('wall',['a']) and floor[:2]==('floor',['b'])
+    assert wall[2][0]=='old' and floor[2][0] is None
+    assert set(wall[2][1]['baseline']['items'])=={'w'}
+    assert set(floor[2][1]['baseline']['items'])=={'s'}
+    assert floor[2][1]['baseline']['version']==3 and not floor[2][1].get('labels')
+    assert set(saved['baseline']['items'])=={'s','w'}
+    assert list(task_sets({'floor':['a']},{None:('old',saved)}))[0][2]==('old',saved)
+    assert list(task_sets({}, {None:('old',{})},'floor'))==[('floor',[],('old',{}))]
+
+
+def test_validate_export_checks_only_the_kind_on_each_task_plan(monkeypatch):
+    from lowlife import box_revisions
+    from types import SimpleNamespace as NS
+    import lowlife
+    eligible={'w':(None,'L1',dict(kind='wall')),'f':(None,'L1',dict(kind='floor'))}
+    monkeypatch.setattr(lowlife,'opening_tasks_ui',NS(managed_boxes=lambda *a:(eligible,{})),raising=False)
+    plan=NS(Name='Test')
+    info=dict(level_uid='L1',kind='wall',members=['w'],labels=[])
+    box_revisions.validate_plans(None,{},[(plan,info,{'w':dict(stale=False)})])
+    with pytest.raises(ValueError):
+        box_revisions.validate_plans(None,{},[(plan,dict(info,kind='floor'),{'w':dict(stale=False)})])
+
+
+def test_route_outlines_use_link_frame_and_keep_all_group_members(monkeypatch):
+    from lowlife import box_report
+    from types import SimpleNamespace as NS
+    import lowlife
+    import sys
+    options=NS(Options=NS,ViewDetailLevel=NS(Fine=1))
+    monkeypatch.setitem(sys.modules,'pyrevit.api',NS(DB=options))
+    def solids(route,opts):
+        assert opts.DetailLevel==1
+        points=[NS(X=route.Id+x,Y=y) for x,y in [(0,0),(2,0),(2,2),(0,2),(1,1)]]
+        return [NS(Edges=[NS(Tessellate=lambda:points)])]
+    monkeypatch.setattr(lowlife,'tray_boxes',NS(_solids=solids,mm=float,_id_int=int),raising=False)
+    doc=NS(GetElement=lambda k:NS(Id=int(k)))
+    link=NS(OfPoint=lambda p:NS(X=p.X+10,Y=p.Y+3))
+    errors=[]
+    data=dict(source_uid='1',source_uids=['1','2','missing'])
+    routes=box_report.route_outlines(doc,data,errors,'box',link)
+    assert set(routes)=={'1','2'}
+    assert set(routes['1'])=={(11,-3),(11,-5),(13,-3),(13,-5)}
+    assert len(errors)==1 and 'missing' in errors[0]
+    html=box_report.render('Test',[dict(name='floor',items=[dict(routes=routes)])],[])
+    assert 'Object.keys(r.routes' in html and 'class:\'route\'' in html
+
+
+def test_hidden_design_option_uses_projection_only_for_hidden_routes(monkeypatch):
+    import ast
+    import sys
+    from types import SimpleNamespace as NS
+    from pathlib import Path
+    from lowlife import box_report
+    source=(Path(__file__).parents[1]/'lib/lowlife/coordination_plans.py').read_text('utf8')
+    fn=next(n for n in ast.parse(source).body if getattr(n,'name',None)=='show_hidden_routes')
+    visible=NS(Id=1,UniqueId='main')
+    hidden=NS(Id=2,UniqueId='option')
+    collector=NS(WhereElementIsNotElementType=lambda:[visible])
+    scope=dict(FilteredElementCollector=lambda *a:collector,boxes=NS(_id_int=int),
+               route_lines=lambda doc,plan,outlines,color:list(outlines),PROJECTED_COLOR='teal')
+    exec(compile(ast.Module(body=[fn],type_ignores=[]),'plans','exec'),scope)
+    monkeypatch.setitem(sys.modules,'lowlife.opening_tasks_mep',NS(supported=lambda e:True))
+    monkeypatch.setattr(box_report,'route_outlines',lambda doc,d,w,n:{k:[] for k in d['source_uids']})
+    plan=NS(Id=42,Name='Coord')
+    doc=NS(Regenerate=lambda:None)
+    assert scope['show_hidden_routes'](doc,plan,[visible])==([],[])
+    assert scope['show_hidden_routes'](doc,plan,[visible,hidden])==(['option'],['option'])
