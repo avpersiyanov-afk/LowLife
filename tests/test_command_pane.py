@@ -15,8 +15,10 @@ from lowlife import panel_themes
 @pytest.fixture
 def commands(monkeypatch):
     monkeypatch.setitem(sys.modules, 'lowlife.dialogs', Mock())
-    for name in ('System.Windows', 'System.Windows.Controls', 'System.Windows.Input'):
+    for name in ('System.Windows', 'System.Windows.Controls', 'System.Windows.Input',
+                 'System.Windows.Media'):
         monkeypatch.setitem(sys.modules, name, Mock())
+    monkeypatch.delitem(sys.modules, 'lowlife.list_drag', raising=False)
     api = Mock(IDockablePaneProvider=object, IExternalEventHandler=object)
     monkeypatch.setitem(sys.modules, 'Autodesk.Revit.UI', api)
     for name in ('datum_filter_panel', 'ribbon_search'):
@@ -49,19 +51,23 @@ def test_removing_last_button_does_not_expand_next_custom_panel(commands):
     assert commands._group_key(second) == commands._group_key(shifted)
 
 
-def test_group_wraps_in_catalog_order_and_resizes_without_rebuilding(commands):
+@pytest.mark.parametrize('tag,enabled', [('MyPanel2', True), ('Tools', False)])
+def test_group_wraps_in_catalog_order_and_resizes_without_rebuilding(commands, tag, enabled):
     layout = MagicMock()
     size_changed = layout.SizeChanged
     commands.WrapPanel.return_value = layout
     pane = Mock()
     pane.button.side_effect = lambda entry, panel_title: entry
-    group = SimpleNamespace(Content=None, Tag='MyPanel2', Header=u'Вторая')
+    group = SimpleNamespace(Content=None, Tag=tag, Header=u'Вторая')
+    layout.AllowDrop = False
     entries = list(range(5))
     commands.Pane.populate(pane, group, entries)
     commands.Pane.populate(pane, group, entries)
     assert group.Content is layout
     assert [call.args[0] for call in layout.Children.Add.call_args_list] == entries
-    assert all(call.args[1] == group.Header for call in pane.button.call_args_list)
+    assert layout.AllowDrop is enabled
+    expected_title = group.Header if enabled else None
+    assert all(call.args[1] == expected_title for call in pane.button.call_args_list)
     layout.Children.Count = len(entries)
     resize = size_changed.__iadd__.call_args.args[0]
     for width, columns in [(280, 2), (430, 3), (190, 1)]:
@@ -135,6 +141,81 @@ def test_panel_manager_has_no_add_menu_and_normal_click_still_runs(commands):
     commands.ribbon_search.run_button.return_value = None
     commands.Launch(pane).Execute(app)
     commands.ribbon_search.run_button.assert_called_once_with(app, entry, from_pane=True)
+
+
+def test_drag_threshold_and_release_cancel_the_button_click(commands, monkeypatch):
+    drag_api = sys.modules['lowlife.list_drag']
+    monkeypatch.setattr(commands, 'Button', Mock)
+    drag_api.SystemParameters.MinimumHorizontalDragDistance = 5
+    drag_api.SystemParameters.MinimumVerticalDragDistance = 5
+    box, button = MagicMock(), Mock()
+    box.Children.IndexOf.return_value = 0
+    box.Children.__getitem__.return_value = button
+    down, move, up = box.PreviewMouseLeftButtonDown, box.PreviewMouseMove, box.PreviewMouseLeftButtonUp
+    drag = commands._ButtonDrag(Mock(), box, u'Моя')
+    press = down.__iadd__.call_args.args[0]
+    motion = move.__iadd__.call_args.args[0]
+    release = up.__iadd__.call_args.args[0]
+    event = Mock(OriginalSource=button, LeftButton=drag_api.MouseButtonState.Pressed)
+    event.GetPosition.return_value = SimpleNamespace(X=0, Y=0)
+    press(box, event)
+    event.GetPosition.return_value = SimpleNamespace(X=2, Y=3)
+    motion(box, event)
+    release(box, event)
+    event.GetPosition.return_value = SimpleNamespace(X=15, Y=0)
+    motion(box, event)
+    button.ReleaseMouseCapture.assert_not_called()
+    drag_api.DragDrop.DoDragDrop.assert_not_called()
+    press(box, event)
+    event.GetPosition.return_value = SimpleNamespace(X=15, Y=8)
+    motion(box, event)
+    button.ReleaseMouseCapture.assert_called_once_with()
+    drag_api.DragDrop.DoDragDrop.assert_called_once()
+    assert event.Handled and drag.source is None
+
+
+@pytest.mark.parametrize('width, expected_after', [(150, False), (300, True)])
+def test_insertion_marker_uses_row_or_column_and_clears_on_drop(commands, monkeypatch, width, expected_after):
+    class TestButton(Mock):
+        BorderThicknessProperty = object()
+
+    monkeypatch.setattr(commands, 'Button', TestButton)
+    pane = Mock(pending=None)
+    box = MagicMock(ActualWidth=width, ItemWidth=150)
+    buttons = [TestButton(ActualWidth=150, ActualHeight=40) for _ in range(3)]
+    box.Children.IndexOf.side_effect = buttons.index
+    box.Children.__getitem__.side_effect = buttons.__getitem__
+    drag = commands._ButtonDrag(pane, box, u'Моя')
+    event = Mock(OriginalSource=buttons[2])
+    event.GetPosition.return_value = SimpleNamespace(X=140, Y=5)
+    assert drag._action(box, event) is None
+    drag.source = ('button', 0)
+    drag.on_drag_over(box, event)
+    assert drag.marked is buttons[2]
+    drag.on_drop(box, event)
+    assert drag.marked is None
+    pane.launch.assert_called_once_with(buttons[0], None, 'move', u'Моя', (buttons[2].Tag, expected_after))
+    event.OriginalSource = buttons[0]
+    assert drag._action(box, event) is None
+
+
+def test_reorder_uses_external_event_and_keeps_scroll_position(commands, monkeypatch):
+    pane = commands.Pane.__new__(commands.Pane)
+    pane.active, pane.pending = True, None
+    pane.event, pane.render, pane.scroll = Mock(), Mock(), Mock(VerticalOffset=42)
+    pane.event.Raise.return_value = commands.ExternalEventRequest.Accepted
+    editor = Mock()
+    monkeypatch.setattr(lowlife, 'favorites_ui', editor, raising=False)
+    monkeypatch.setattr(commands.favorites, 'load', Mock())
+    first, last = Mock(), Mock()
+    pane.launch(first, None, 'move', u'Моя', (last.Tag, True))
+    pane.event.Raise.assert_called_once_with()
+    editor.move_on_panel.assert_not_called()
+    commands.Launch(pane).Execute(Mock())
+    editor.move_on_panel.assert_called_once_with(u'Моя', first.Tag, last.Tag, True)
+    commands.ribbon_search.run_button.assert_not_called()
+    pane.render.assert_called_once_with()
+    pane.scroll.ScrollToVerticalOffset.assert_called_once_with(42)
 
 
 def test_last_document_closed_schedules_restore_for_next_model(commands, monkeypatch):

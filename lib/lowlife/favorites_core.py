@@ -221,3 +221,24 @@ def move(items, index, step):
     if new != index:
         items.insert(new, items.pop(index))
     return new
+
+
+def move_to_gap(items, index, at):
+    """Insert at the gap numbered before the dragged item leaves the list."""
+    if at > index:
+        at -= 1
+    return move(items, index, at - index)
+
+
+def reorder_button(data, title, source, target, after):
+    """Resolve both buttons in the saved panel, including any hidden entries."""
+    panel = _panel_by_title(data, title)
+    if panel is None:
+        return False
+    buttons = panel[u"buttons"]
+    item = find_entry(buttons, source)
+    anchor = find_entry(buttons, target)
+    if item is None or anchor is None:
+        return False
+    index = buttons.index(item)
+    return move_to_gap(buttons, index, buttons.index(anchor) + int(after)) != index

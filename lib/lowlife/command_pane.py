@@ -10,6 +10,7 @@ import uuid
 from lowlife import datum_filter_panel as dock
 from lowlife import favorites, panel_themes as themes, ribbon_catalog, ribbon_search, ui_theme
 from lowlife.i18n import tr
+from lowlife.list_drag import ListDragDrop, _container
 from lowlife.param_autocomplete import active_doc
 from lowlife import favorites_core
 from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEvent,
@@ -18,6 +19,7 @@ from System.Windows import Thickness, TextWrapping, VerticalAlignment, Visibilit
 from System.Windows.Controls import (DockPanel, WrapPanel, Button, Expander, TextBlock,
                                      Image, ContextMenu, MenuItem)
 from System.Windows.Input import Key, Keyboard, ModifierKeys
+from System.Windows.Media import Brushes
 from lowlife.dialogs import Forms
 forms = Forms()
 
@@ -30,6 +32,65 @@ def _fit_commands(box, args):
     if args.WidthChanged and box.ActualWidth > 0:
         columns = max(1, min(box.Children.Count, int(box.ActualWidth / _MIN_COMMAND_WIDTH)))
         box.ItemWidth = box.ActualWidth / columns
+
+
+class _ButtonDrag(ListDragDrop):
+    """One drag source per custom group, so a drop cannot change another panel."""
+    FORMAT = u'LowLifePaneButton'
+
+    def __init__(self, pane, box, title):
+        ListDragDrop.__init__(self)
+        self.pane, self.title = pane, title
+        self.marked = None
+        box.AllowDrop = True
+        box.Background = Brushes.Transparent
+        box.DragLeave += self._clear
+        self._source(box, u'button', Button)
+        self._target(box)
+
+    def _clear(self, sender=None, args=None):
+        if self.marked is not None:
+            self.marked.ClearValue(Button.BorderThicknessProperty)
+            self.marked = None
+
+    def on_drag_over(self, sender, event):
+        if self.source is not None:
+            scroll = self.pane.scroll
+            y = event.GetPosition(scroll).Y
+            if y < 20:
+                scroll.LineUp()
+            elif y > scroll.ActualHeight - 20:
+                scroll.LineDown()
+        ListDragDrop.on_drag_over(self, sender, event)
+
+    def _action(self, box, event):
+        self._clear()
+        if self.source is None or self.pane.pending is not None:
+            return None
+        buttons = box.Children
+        index = self.source[1]
+        item = _container(box, event.OriginalSource, Button)
+        vertical = box.ActualWidth < 2 * box.ItemWidth
+        if item is None:
+            # Empty space after the last row's buttons.
+            item, after = buttons[buttons.Count - 1], True
+        else:
+            point = event.GetPosition(item)
+            after = (point.Y > item.ActualHeight / 2.0 if vertical
+                     else point.X > item.ActualWidth / 2.0)
+        at = buttons.IndexOf(item) + int(after)
+        if at in (index, index + 1):
+            return None
+        self.marked = item
+        if vertical:
+            item.BorderThickness = Thickness(0, 0, 0, 3) if after else Thickness(0, 3, 0, 0)
+        else:
+            item.BorderThickness = Thickness(0, 0, 3, 0) if after else Thickness(3, 0, 0, 0)
+        return self._drop, (buttons[index], item.Tag, after)
+
+    def _drop(self, button, target, after):
+        self._clear()
+        self.pane.launch(button, None, 'move', self.title, (target, after))
 
 
 class Commands(object):
@@ -52,11 +113,13 @@ class Launch(IExternalEventHandler):
         self.pane.pending = None
         if request is None or not self.pane.active:
             return
-        entry, action, panel_title = request
+        entry, action, panel_title, placement = request
         try:
             if action != 'run':
                 from lowlife import favorites_ui
-                if action == 'remove':
+                if action == 'move':
+                    saved = favorites_ui.move_on_panel(panel_title, entry, *placement)
+                elif action == 'remove':
                     saved = favorites_ui.remove_from_favorites(panel_title, entry)
                 else:
                     saved = favorites_ui.add_to_favorites(uiapp, entry)
@@ -224,6 +287,8 @@ class Pane(IDockablePaneProvider):
             panel_title = group.Header if favorites_core.is_slot(group.Tag) else None
             for entry in entries:
                 box.Children.Add(self.button(entry, panel_title))
+            if panel_title and len(entries) > 1:
+                _ButtonDrag(self, box, panel_title)
             group.Content = box
 
     def button(self, entry, panel_title=None):
@@ -275,10 +340,10 @@ class Pane(IDockablePaneProvider):
             button.ContextMenu = menu
         return button
 
-    def launch(self, sender, args, action='run', panel_title=None):
+    def launch(self, sender, args, action='run', panel_title=None, placement=None):
         if self.pending is not None:
             return
-        self.pending = (sender.Tag, action, panel_title)
+        self.pending = (sender.Tag, action, panel_title, placement)
         if self.event.Raise() != ExternalEventRequest.Accepted:
             self.pending = None
             forms.alert(tr(u'Revit занят. Повторите попытку.', u'Revit is busy. Try again.'))

@@ -99,6 +99,32 @@ def test_add_button_creates_panel_and_skips_duplicates():
     assert data == {u"panels": [{u"title": u"Мои", u"buttons": [_ref(u"SCS", u"A"), _ref(u"SCS", u"B")]}]}
 
 
+def test_reorder_by_reference_preserves_hidden_commands_and_other_panels():
+    a, b, c = [_ref(u'Tools', name) for name in ('A', 'B', 'C')]
+    missing = _ref(u'Other', u'Missing')
+    buttons = [a, missing, b, c]
+    data = {u'panels': [{u'title': u'Моя', u'buttons': buttons},
+                        {u'title': u'Другая', u'buttons': [a, b, c]}]}
+    assert fc.reorder_button(data, u'Моя', dict(a, title=u'А'), c, True)
+    assert buttons == [missing, b, c, a]
+    assert fc.reorder_button(data, u'Моя', a, b, False)
+    assert buttons == [missing, a, b, c]
+    assert data[u'panels'][1][u'buttons'] == [a, b, c]
+    assert not fc.reorder_button(data, u'Моя', a, b, False)
+    assert not fc.reorder_button(data, u'Моя', a, a, True)
+    assert not fc.reorder_button(data, u'Другая', missing, b, True)
+    assert not fc.reorder_button(data, u'Другая', b, missing, True)
+    assert not fc.reorder_button(data, u'Нет', a, b, True)
+    assert buttons == [missing, a, b, c]
+
+
+def test_move_to_gap_matches_list_editor_insertion_indices():
+    items = ['A', 'B', 'C']
+    assert fc.move_to_gap(items, 0, 3) == 2 and items == ['B', 'C', 'A']
+    assert fc.move_to_gap(items, 2, 0) == 0 and items == ['A', 'B', 'C']
+    assert fc.move_to_gap(items, 1, 2) == 1 and items == ['A', 'B', 'C']
+
+
 def test_move():
     items = [1, 2, 3]
     assert fc.move(items, 0, -1) == 0 and items == [1, 2, 3]
