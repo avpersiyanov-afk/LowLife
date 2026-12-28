@@ -2,6 +2,20 @@
 
 # A model snapshot in JSON — «Model → JSON» / «JSON → model»
 
+## Compare two AR revisions
+
+1. Open the original RVT and run **Tools → AR level snapshot**. If links are loaded, choose **Open model**. Save the JSON under a new name.
+2. Open the updated revision of the same project with the same worksets open. Run **Check AR changes**, choose the open model and select the first JSON.
+3. A new JSON and matching HTML report appear beside the original. The first snapshot is preserved. You can close the first RVT before opening the second. Neither command modifies the model.
+
+Select a level, category and change type. Click a row to zoom in. Red outlines show previous positions, green shows new positions and orange marks changes within unchanged plan bounds. XYZ shows door or window insertion points or points along the wall axis in millimetres from the internal origin. Where a floor plan is unavailable, the report uses snapshot bounds.
+
+The comparison covers walls, doors, windows and room names on every level, excluding links. It matches elements by UniqueId. Recreated elements appear as removed and added. Level transfers appear on both levels. This report requires JSON from **AR level snapshot**. The general-purpose **Model → JSON** format is described below.
+
+The Rooms category shows the previous and current built-in Name values. Room numbers provide context. Changing only a number or bounds does not count as a rename. Rooms without bounds appear in the list without a marker. If the original snapshot lacks room names, the report displays a warning. Take a new snapshot of the original RVT to check renames.
+
+## General-purpose snapshot
+
 Two buttons on the `ToolsSchedules` («Schedules») panel, the `General` theme of the `_Themes.panel` switcher. The logic is in `lib/lowlife/json_snapshot.py`, the settings in `lib/lowlife/json_snapshot_settings.py`.
 
 The idea: export the part of the model you need to JSON, hand the file over for analysis (for example to Claude — including a cloud session that has no access to Revit), get a corrected file back and load the edits back in. The model changes **only** through the load button — after a preview and in one transaction.

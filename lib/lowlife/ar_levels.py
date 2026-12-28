@@ -23,17 +23,16 @@ from lowlife.settings_core import JsonStore, _read_file, _write_file_atomically
 from lowlife.geometry import get_element_level
 
 STORE = JsonStore("LowLifeARLevels_settings.json", share=False)
-CATEGORIES = ('OST_Walls', 'OST_Doors', 'OST_Windows', 'OST_Ceilings',
+CATEGORIES = core.POSITION_CATEGORIES + ('OST_Ceilings',
               'OST_Floors', 'OST_Rooms', 'OST_Columns', 'OST_StructuralColumns',
               'OST_Roofs', 'OST_Stairs', 'OST_GenericModel', 'OST_Furniture')
 COLORS = {'added': (0, 155, 75), 'removed': (225, 40, 35), 'changed': (225, 128, 0)}
 
 
-def _capture(link, source, levels, categories, selected_ids=None):
+def _capture(model, transform, name, source, levels, categories, selected_ids=None):
     from lowlife import ar_plan, room_explication_settings
     number_param = (room_explication_settings.get_settings_silent().get('room_number_param') or u"").strip()
-    model = link.GetLinkDocument()
-    transform = link.GetTotalTransform()
+    whole_model = source[0] == 'model'
     selected_ids = sorted(levels if selected_ids is None else selected_ids)
     rows = dict((uid, {}) for uid in selected_ids)
     types = {}
@@ -42,17 +41,23 @@ def _capture(link, source, levels, categories, selected_ids=None):
         elements = DB.FilteredElementCollector(model).OfCategory(bic).WhereElementIsNotElementType()
         for el in elements:
             level = get_element_level(model, el)
-            if not level or level.UniqueId not in levels:
+            uid = level.UniqueId if level and level.UniqueId in levels else 'unassigned'
+            if not whole_model and uid not in levels:
                 continue
             box = _transform_bbox(el.get_BoundingBox(None), transform)
-            if box is None:
-                continue  # Unplaced rooms have no position to annotate.
+            name_only = whole_model and category == 'OST_Rooms'
+            if box is None and not name_only:
+                continue
+            row = dict(id=id_value(el.Id), category=el.Category.Name,
+                       box=xyz_mm(box.Min) + xyz_mm(box.Max) if box is not None else None)
+            rows.setdefault(uid, {})[el.UniqueId] = row
+            if name_only:
+                row.update(ar_plan.room_fields(el, number_param, keep_parking_name=True), room=True)
+                continue
             tid = id_value(el.GetTypeId())
             if tid not in types:
                 types[tid] = safe_name(model.GetElement(el.GetTypeId()))
-            row = dict(box=xyz_mm(box.Min) + xyz_mm(box.Max), location=location_record(el),
-                       category=el.Category.Name, type=types[tid],
-                       type_id=tid, id=id_value(el.Id))
+            row.update(location=location_record(el), type=types[tid], type_id=tid)
             for field in ('Flipped', 'FacingFlipped', 'HandFlipped'):
                 if hasattr(el, field):
                     row[field] = bool(getattr(el, field))
@@ -61,15 +66,24 @@ def _capture(link, source, levels, categories, selected_ids=None):
                            area=round(el.Area * MM_IN_FOOT ** 2))
             else:
                 row['name'] = safe_name(el)
-            rows[level.UniqueId][el.UniqueId] = row
+            if whole_model and category == 'OST_Walls' and (row['location'] or {}).get('shape'):
+                row['location']['mid_mm'] = xyz_mm(el.Location.Curve.Evaluate(0.5, True))
+            if whole_model and not row['location'] and isinstance(el, DB.FamilyInstance):
+                # Curtain wall inserts can have a transform but no LocationPoint.
+                point = family_section._instance_point(el)
+                if point is not None:
+                    row['location'] = dict(point_mm=xyz_mm(point))
     level_z = dict((uid, xyz_mm(transform.OfPoint(DB.XYZ(0, 0, lv.ProjectElevation)))[2])
                    for uid, lv in levels.items())
     frame = [xyz_mm(transform.OfPoint(point)) for point in
              (DB.XYZ.Zero, DB.XYZ.BasisX, DB.XYZ.BasisY, DB.XYZ.BasisZ)]
-    return dict(room_number_param=number_param,
-                level_names=dict((uid, safe_name(lv)) for uid, lv in levels.items()),
+    names = dict((uid, safe_name(lv)) for uid, lv in levels.items())
+    if 'unassigned' in rows:
+        names['unassigned'] = tr(u"Без уровня", u"No level")
+        selected_ids = sorted(rows)
+    return dict(room_number_param=number_param, level_names=names,
                 level_z_mm=level_z, link_frame_mm=frame,
-                link_name=safe_name(link), schema=1, categories=sorted(categories), source=source, levels=selected_ids, rows=rows,
+                link_name=name, schema=1, categories=sorted(categories), source=source, levels=selected_ids, rows=rows,
                 time=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
 
@@ -231,7 +245,98 @@ def run_command(doc, uidoc, compare, config_mode):
         forms.alert(tr(u"Не удалось обработать снимок АР.\n{}", u"Unable to process AR snapshot.\n{}").format(exc), title=title)
 
 
+def _source(model, key):
+    closed = []
+    if model.IsWorkshared:
+        worksets = DB.FilteredWorksetCollector(model).OfKind(DB.WorksetKind.UserWorkset)
+        closed = sorted(w.Name for w in worksets if not w.IsOpen)
+    return [key, model.ProjectInformation.UniqueId, closed]
+
+
+def _open_html(path, snapshot=None):
+    message = tr(u"Открыть отчёт HTML?\n{}", u"Open HTML report?\n{}").format(path)
+    if snapshot:
+        message += u"\n\nJSON\n" + snapshot
+    if forms.alert(message, yes=True, no=True):
+        try:
+            os.startfile(path)
+        except OSError as exc:
+            forms.alert(u"{}\n{}".format(path, exc))
+
+
+def _run_model(doc, compare):
+    """Compare revisions in internal coordinates, independent of RVT filename."""
+    from lowlife import ar_plan, ar_levels_html
+    source = _source(doc, 'model')
+    folder = _settings().get('ar_folder') or u""
+    if compare:
+        previous = forms.pick_file(file_ext='json', init_dir=folder, title=tr(
+            u"Исходный JSON команды «Снимок уровней АР»", u"Original JSON from AR level snapshot"))
+        if not previous:
+            return
+        before = _read_file(previous, strict=True)
+        if before.get('source') != source:
+            forms.alert(tr(u"Выберите снимок открытой модели из команды «Снимок уровней АР». "
+                           u"Проверьте, что это тот же проект и открыты те же рабочие наборы.",
+                           u"Choose an open-model JSON from AR level snapshot. "
+                           u"Check that the project and open worksets match."))
+            return
+        folder = os.path.dirname(previous)
+    now = datetime.now()
+    stamp = now.strftime('%Y-%m-%d_%H-%M-%S_') + ('%06d' % now.microsecond)
+    filename = u"LowLife_AR_{}.json".format(stamp)
+    if compare:
+        path = os.path.join(folder, filename)
+    else:
+        path = forms.save_file(file_ext='json', init_dir=folder, default_name=filename,
+                               title=tr(u"Снимок АР · стены, двери, окна и названия помещений",
+                                        u"AR snapshot · walls, doors, windows and room names"))
+        if not path:
+            return
+    html_path = os.path.splitext(path)[0] + '.html'
+    if os.path.exists(path) or (compare and os.path.exists(html_path)):
+        forms.alert(tr(u"Файл уже существует. Выберите новое имя.", u"File already exists. Choose a new name."))
+        return
+    levels = dict((lv.UniqueId, lv) for lv in level_views.document_levels(doc))
+    transform = DB.Transform.Identity
+    with forms.WarningBar(title=tr(u"Сбор данных АР…", u"Reading AR data…")):
+        current = _capture(doc, transform, doc.Title, source, levels, core.MODEL_CATEGORIES)
+    if compare:
+        before, aligned = core.model_comparison(before, current)
+        changes = core.differences(before, aligned)
+    if not _write_file_atomically(path, current):
+        forms.alert(tr(u"Не удалось сохранить снимок АР.\n{}", u"Could not save AR snapshot.\n{}").format(path))
+        return
+    if not compare:
+        forms.alert(tr(u"Снимок сохранён. Элементов: {}\n{}", u"Snapshot saved. Elements: {}\n{}").format(
+            sum(map(len, current['rows'].values())), path))
+        return
+    affected = set(changes).union(core.level_differences(before, aligned))
+    try:
+        with forms.WarningBar(title=tr(u"Чтение планов АР…", u"Reading AR floor plans…")):
+            plans = ar_plan.collect(doc, transform, affected, current['room_number_param'])
+            ar_levels_html.save(html_path, before, aligned, changes, plans)
+    except Exception as exc:
+        script.get_logger().error("AR HTML failed", exc_info=True)
+        forms.alert(tr(u"Новый снимок сохранён в {}. Не удалось создать HTML.\n{}",
+                       u"New snapshot saved to {}. Could not create HTML.\n{}").format(path, exc))
+        return
+    _open_html(html_path, path)
+
+
 def run(doc, uidoc, compare):
+    links = dict((u"{} [{}]".format(safe_name(x), id_value(x.Id)), x) for x in loaded_links(doc))
+    active = tr(u"Открытая модель · стены, двери, окна и названия помещений · все уровни",
+                u"Open model · walls, doors, windows and room names · all levels")
+    choice = SelectFromList.show([active] + sorted(links),
+                                 title=tr(u"Источник данных АР", u"AR source")) if links else active
+    if not choice:
+        return
+    if choice == active:
+        return _run_model(doc, compare)
+    link = links[choice]
+    model = link.GetLinkDocument()
+    transform = link.GetTotalTransform()
     saved = _settings()
     config = (saved.get('ar_folder'), saved.get('ar_categories'))
     if not all(config) or not os.path.isdir(config[0]):
@@ -239,15 +344,6 @@ def run(doc, uidoc, compare):
     if not config:
         return
     folder, categories = config
-    links = dict((u"{} [{}]".format(safe_name(x), id_value(x.Id)), x) for x in loaded_links(doc))
-    if not links:
-        forms.alert(tr(u"Нет загруженных связей АР.", u"No loaded AR links."))
-        return
-    choice = SelectFromList.show(sorted(links), title=tr(u"Выберите связь АР", u"Select an AR link"))
-    if not choice:
-        return
-    link = links[choice]
-    model = link.GetLinkDocument()
     path_name = doc.PathName
     if doc.IsWorkshared:
         central = doc.GetWorksharingCentralModelPath()
@@ -256,11 +352,7 @@ def run(doc, uidoc, compare):
     host = document_key(doc.Title, path_name)
     key = u"|".join((host, doc.ProjectInformation.UniqueId, link.UniqueId))
     prefix = 'LowLife_AR_' + hashlib.sha256(key.encode('utf-8')).hexdigest()[:24] + '_'
-    closed = []
-    if model.IsWorkshared:
-        worksets = DB.FilteredWorksetCollector(model).OfKind(DB.WorksetKind.UserWorkset)
-        closed = sorted(w.Name for w in worksets if not w.IsOpen)
-    source = [key, model.ProjectInformation.UniqueId, closed]
+    source = _source(model, key)
     previous = core.latest(folder, prefix)
     before = _read_file(previous, strict=True) if previous and compare else None
     available = level_views.document_levels(model)
@@ -283,7 +375,8 @@ def run(doc, uidoc, compare):
     now = datetime.utcnow()
     path = os.path.join(folder, prefix + now.strftime('%Y%m%d%H%M%S') + ('%06d' % now.microsecond) + '.json')
     with forms.WarningBar(title=tr(u"Сбор данных АР…", u"Reading AR data…")):
-        current = _capture(link, source, levels, categories, before['levels'] if before else None)
+        current = _capture(model, transform, safe_name(link), source, levels, categories,
+                           before['levels'] if before else None)
     changes = core.differences(before, current) if compare else {}
     level_changes = core.level_differences(before, current) if compare else []
     link_moved = bool(compare and 'link_frame_mm' in before
@@ -313,7 +406,7 @@ def run(doc, uidoc, compare):
         try:
             from lowlife import ar_plan
             with forms.WarningBar(title=tr(u"Чтение планов АР…", u"Reading AR floor plans…")):
-                plans = ar_plan.collect(link, set(changes).union(level_changes), current.get('room_number_param'))
+                plans = ar_plan.collect(model, transform, set(changes).union(level_changes), current.get('room_number_param'))
                 if analyze:
                     from lowlife import ar_impact
                     impact = ar_impact.analyze(doc, link, changes, before, current)
@@ -323,11 +416,7 @@ def run(doc, uidoc, compare):
             forms.alert(tr(u"Не удалось сохранить HTML. Исходный снимок сохранён без изменений.\n{}",
                            u"Could not save HTML. Baseline unchanged.\n{}").format(exc))
             return
-        if forms.alert(tr(u"Открыть отчёт HTML?\n{}", u"Open HTML report?\n{}").format(html_path), yes=True, no=True):
-            try:
-                os.startfile(html_path)
-            except OSError as exc:
-                forms.alert(u"{}\n{}".format(html_path, exc))
+        _open_html(html_path)
         if impact and impact['rows']:
             out = script.get_output()
             targets = sorted(set((r['linkId'], r['id']) for r in impact['rows']))
