@@ -122,7 +122,7 @@ def filter_dropdown(choices, options, query):
         choices.ScrollIntoView(choices.SelectedItem or matches[0])
 
 
-def show_dropdown(options, title=u"LowLife", prompt=None, default=u"", show_list=False):
+def show_dropdown(options, title=u"LowLife", prompt=None, default=u"", show_list=False, owner=None):
     """Выбор с поиском (show_list — видимый список) или ввод текста (options=None)."""
     from System.Windows import (
         HorizontalAlignment, SizeToContent, Thickness, Window, WindowStartupLocation, TextWrapping
@@ -137,7 +137,10 @@ def show_dropdown(options, title=u"LowLife", prompt=None, default=u"", show_list
     window.Width = 460
     window.SizeToContent = SizeToContent.Height
     window.WindowStartupLocation = WindowStartupLocation.CenterOwner
-    WindowInteropHelper(window).Owner = HOST_APP.uiapp.MainWindowHandle
+    if owner is None:
+        WindowInteropHelper(window).Owner = HOST_APP.uiapp.MainWindowHandle
+    else:
+        window.Owner = owner
     body = StackPanel()
     body.Margin = Thickness(16)
     window.Content = body
