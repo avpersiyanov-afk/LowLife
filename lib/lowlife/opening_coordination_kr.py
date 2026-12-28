@@ -22,10 +22,10 @@ def revision_state(record,receipt,releases=None):
     return ('changed' if state in ('new','changed') else 'error'),old
 
 
-def _draw(doc,plan,entries):
+def _draw(doc,plan,entries,contours):
     from pyrevit import DB
     from lowlife import detector_access, equipment_tags, tag_layout as tags, tray_boxes as b
-    from lowlife.coordination_plans import plan_legend
+    from lowlife.coordination_plans import plan_legend, ROUTE_COLOR, route_lines
     from lowlife.ar_task_annotations import TextAnnotation
     from lowlife.opening_tasks_neighbors import envelope_loop
     palette=dict(clear=(38,105,185),changed=(231,109,0),removed=(210,37,43),
@@ -34,6 +34,8 @@ def _draw(doc,plan,entries):
     annotation=TextAnnotation({},doc.GetDefaultElementTypeId(DB.ElementTypeGroup.TextNoteType))
     created=[]
     labels=[]
+    palette['route']=ROUTE_COLOR
+    created.extend(route_lines(doc, plan, contours, ROUTE_COLOR))
     for record,link,inst,state,previous,caption in entries:
         for key,g in [('old',previous), (state,record['geometry'])]:
             if not g:
@@ -63,6 +65,7 @@ def _draw(doc,plan,entries):
         note,center,rect=labels[placed.key]
         annotation.place(note,frame,(placed.tag_rect[0],placed.tag_rect[3]),frame.depth(center),placed)
     plan_legend(doc,plan,created,palette,[
+        ('route',tr(u'Контур коммуникации ВИС',u'Linked MEP route outline')),
         ('new',tr(u'Новое задание',u'New task')),
         ('changed',tr(u'Изменённое задание',u'Changed task')),
         ('old',tr(u'Прежний контур',u'Previous outline')),
@@ -128,25 +131,27 @@ def build(doc,settings,incoming,releases=None):
                 warnings.append(tr(u'{} · Бокс связи отсутствует или отличается от выпуска. Показан выданный контур.',
                                    u'{} · Missing or changed linked box. Showing issued footprint.').format(caption))
                 caption+=u' · !'
-        by_level.setdefault(level.UniqueId,[]).append((record,link,inst,state,previous,caption))
+        by_level.setdefault(level.UniqueId,{}).setdefault(g['kind'],[]).append((record,link,inst,state,previous,caption))
     existing={}
     for plan in DB.FilteredElementCollector(doc).OfClass(DB.ViewPlan):
         if plan.IsTemplate:
             continue
         info=store.read(plan) or {}
         if info.get('role')=='kr_vis_plan' and info.get('owner_uid')==plan.UniqueId and info.get('project')==project:
-            existing[info['level_uid']]=(plan,info)
+            existing.setdefault(info['level_uid'],{})[info.get('kind')]=(plan,info)
     pages=[]
     output=[]
     cache={}
     template=level_views_settings.level_template()
     typ=level_views._plan_types(doc)[DB.ViewFamily.FloorPlan]
-    for uid,entries in sorted(by_level.items()):
+    sets=((uid,kind,entries,found) for uid,grouped in sorted(by_level.items())
+          for kind,entries,found in boxes.coordination_sets(grouped,existing.get(uid,{})))
+    for uid,kind,entries,found in sets:
         level=doc.GetElement(uid)
-        plan,saved=existing.get(uid,(None,{}))
+        plan,saved=found or (None,{})
         if plan is None:
             plan=DB.ViewPlan.Create(doc,typ.Id,level.Id)
-        name=boxes.box_plan_name(settings,u'КР-ВИС',level_views.level_values(level,template),False)
+        name=boxes.box_plan_name(settings,u'КР-ВИС',level_views.level_values(level,template),False,kind)
         if saved.get('requested_name')!=name and plan.Name!=name:
             plan.Name=views.unique_name(doc,name)
         for key in saved.get('labels',[]):
@@ -155,11 +160,13 @@ def build(doc,settings,incoming,releases=None):
                 doc.Delete(e.Id)
         views.configure(doc,plan,[],structures=True,cache=cache,source_ids=set(e[1].UniqueId for e in entries))
         plan.Scale=50
-        for cid in [DB.ElementId(DB.BuiltInCategory.OST_Lines)]+[row[2].Category.Id for row in entries if row[2] is not None]:
-            if plan.CanCategoryBeHidden(cid):
-                plan.SetCategoryHidden(cid,False)
+        # Linked box categories would expose both kinds. Draw the issued outlines only.
+        cid=DB.ElementId(DB.BuiltInCategory.OST_Lines)
+        if plan.CanCategoryBeHidden(cid):
+            plan.SetCategoryHidden(cid,False)
         lower,upper=[0.0],[b.ft(1200)]
         items=[]
+        contours={}
         hosts=[]
         for record,link,inst,state,previous,caption in entries:
             g=record['geometry']
@@ -170,14 +177,21 @@ def build(doc,settings,incoming,releases=None):
             hosts.append((dict(host_link_uid='',host_uid=g['host_uid']),g))
             item=dict(pos=caption,id=int(b._id_int(inst.Id)) if inst else record['task_id'],state=state,
                       shape=box_report.outline(g),size=g['size_mm'],z=g['center_mm'][2],note=link.Name)
+            if state!='removed':
+                item['routes']=box_report.route_outlines(link.GetLinkDocument(),record,warnings,
+                                                         caption,link.GetTotalTransform())
+                for route_id,hull in item['routes'].items():
+                    contours[(link.UniqueId,route_id)]=hull
             if previous:
                 item['old']=box_report.outline(previous)
             items.append(item)
         views.set_plan_range(plan,level,max(upper)+b.ft(350),max(upper)+b.ft(50),min(lower)-b.ft(100))
         doc.Regenerate()
-        labels=_draw(doc,plan,entries)
+        labels=_draw(doc,plan,entries,contours) if entries else []
         store.write(plan,dict(role='kr_vis_plan',owner_uid=plan.UniqueId,project=project,schema=1,
-                              level_uid=uid,labels=labels,requested_name=name))
+                              level_uid=uid,kind=kind,labels=labels,requested_name=name))
+        if not entries:
+            continue
         rings,missed=box_report.context(hosts,{'':b._Source(doc)})
         pages.append(dict(name=plan.Name,items=items,rings=rings))
         output.append(plan)

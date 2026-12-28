@@ -66,7 +66,9 @@ If a location is taken, the command tries another. If no alternative is found, t
 
 ### Actions after placement
 
-Each floor has a coordination plan with colored guidance and a clean task plan with structures, boxes and tags. Set a separate name mask for each. The interactive HTML report supports level selection, search by position or ID, click to focus and wheel zoom.
+Wall and slab openings have separate coordination plans and HTML pages per floor. Roofs share the slab plan. Only populated types get new plans. The previous mixed view is reused on refresh. Use {Конструкция} in both name masks or the tool appends «Стены» or «Перекрытия». Each coordination view displays the actual source routes in purple, including every member of a shared box. If Revit hides a route, such as a member of an alternative design option, a teal projection shows its footprint until the next refresh. The matching clean DWG task view excludes routes and recommendations.
+
+Placement skips free route ends buried in the host. A connected fitting does not count as a free end. Each original route axis is checked against the placed box. After EIR grouping and ZNP sizing, intersecting final volumes on the same host and level are merged until no overlap remains. The tool encloses the enlarged boxes without adding ZNP again. Touching faces and projection-only overlaps stay separate. Rotations on curved walls are included. For distinct level mappings at one structural elevation, the support under the merged center determines the plan. The wall check includes return walls trimmed at the face of a straight vertical host. The interactive HTML report supports level selection, search by position or ID, click to focus and wheel zoom.
 
 Reopen the command and select an action. To move boxes, preselect original boxes or choose levels with no preselection.
 

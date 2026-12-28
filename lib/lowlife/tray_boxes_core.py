@@ -540,7 +540,33 @@ COORD_MASK = source_text(u'LowLife - Координация - {Режим} - {У
 TASK_MASK = source_text(u'LowLife - Задания - {Режим} - {Уровень}')
 
 
-def box_plan_name(settings, mode, tokens, task):
+def wall_join_envelope(g, limits):
+    """Cover both wall faces even for short MEP segments. Probe 0.5 mm past a joined face."""
+    x = g['x_dir']
+    normal = (-x[1], x[0], 0)
+    offset = _dot(g['center_mm'], normal)
+    low, high = limits
+    w, d, h = g['size_mm']
+    if offset + d/2.0 <= low or offset - d/2.0 >= high:
+        return None
+    shift = (low+high)/2.0-offset
+    return dict(g, center_mm=[v+shift*n for v,n in zip(g['center_mm'], normal)],
+                size_mm=[w, high-low+1.0, h])
+
+
+def coordination_sets(grouped, existing):
+    """Reuse the legacy mixed view once. Refresh vacated views without creating empty ones."""
+    legacy = existing.get(None)
+    for kind in (WALL, FLOOR):
+        rows = grouped.get(kind, [])
+        found = existing.get(kind)
+        if not found and legacy and (rows or not grouped):
+            found, legacy = legacy, None
+        if rows or found:
+            yield kind, rows, found
+
+
+def box_plan_name(settings, mode, tokens, task, kind=None):
     from lowlife import level_views_core as masks
     from lowlife.opening_tasks_names import safe_name
     key, default = ('box_task_mask', TASK_MASK) if task else ('box_coord_mask', COORD_MASK)
@@ -549,6 +575,11 @@ def box_plan_name(settings, mode, tokens, task):
     values[source_text(u'Режим')] = mode
     values[source_text(u'Получатель')] = settings.get('opening_recipient', '')
     values[source_text(u'Дисциплина')] = settings.get('coord_discipline') or settings.get('opening_discipline', '')
+    if kind:
+        token = source_text(u'Конструкция')
+        values[token] = source_text(u'Стены') if kind == WALL else source_text(u'Перекрытия')
+        if not any(match.group(1).strip() == token for match in masks._TOKEN_RE.finditer(mask)):
+            mask += u' - {' + token + u'}'
     if masks.validate_mask(mask, sorted(values)):
         raise ValueError(tr(u'Проверьте маску имени вида «{}».', u'Check view name mask “{}”.').format(mask))
     name = masks.apply_mask(mask, values)

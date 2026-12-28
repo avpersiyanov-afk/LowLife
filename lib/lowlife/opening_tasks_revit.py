@@ -90,6 +90,9 @@ def place(doc, routes, source, symbol, settings, workset, progress=None):
 
 
 def prepare_drafts(doc, elements, settings):
+    from lowlife.opening_tasks_neighbors import route_warnings
+    options = Options()
+    options.DetailLevel = ViewDetailLevel.Fine
     drafts = []
     model=store.model_id(doc)
     issued=store.registry(doc)['tasks']
@@ -112,6 +115,10 @@ def prepare_drafts(doc, elements, settings):
         target=store.model_id(host)
         if data['host_model'] not in (target,host.ProjectInformation.UniqueId):
             raise ValueError(tr(u'Связь заменена: пересоздайте задание',u'Target link was replaced; regenerate the draft'))
+        if data.get('route_stamp'):
+            issues = route_warnings(inst, data, options)
+            if issues:
+                raise ValueError(u'ID {} · {}'.format(boxes._id_int(inst.Id), u' '.join(issues)))
         # Preserve the source key used by existing receipts. Reissue to the exact host.
         data=dict(data,host_model=target)
         if data['task_id'] not in issued:

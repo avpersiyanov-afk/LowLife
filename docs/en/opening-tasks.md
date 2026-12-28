@@ -61,7 +61,7 @@ Do not duplicate a model with its identifiers for another project.
 ## VIS
 
 Select neighboring straight pipes, cable trays, ducts and conduits together. Overlapping footprints after insulation and EIR are grouped transitively within one host, link instance and level. Mixed groups and rotated slab footprints are supported. Apply ZNP once to the combined envelope. In auto mode,
-a 363 × 156 mm EIR envelope becomes a 463 × 256 mm opening.
+a 363 × 156 mm EIR envelope becomes a 463 × 256 mm opening. Overlapping final volumes on the same host and level are then merged repeatedly without reapplying ZNP. Projection-only overlaps stay separate. Different plan mappings at one structural elevation are resolved again at the merged center. Rotated boxes on a curved wall can merge, but the native opening on a curved wall still requires manual review.
 
 The report lists all source IDs. The 3D preview shows all member routes.
 Select the whole group to update it and retain the original task GUID.
@@ -281,7 +281,7 @@ VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edg
 
 ## Reissuing a correction and reviewing it in KR
 
-1. Place boxes and review the coordination plans and interactive HTML. Moving clashing boxes and checking KR rules are independent actions. Check routing after any move. Repeating placement recalculates boxes from their routes.
+1. Place boxes and review the coordination plans and interactive HTML. VIS and KR have separate wall and slab coordination plans per level. The {Конструкция} token controls where the type appears in the name. Wall and slab DWG task plans also use separate views and a configurable task mask. Clean views exclude routes. VIS coordination plans show source routes in purple. Routes hidden by Revit, including alternative design options, appear as teal projections refreshed with the view. KR displays their projected outlines from the loaded links. Refresh after reloading links. Moving clashing boxes and checking KR rules are independent actions. Check routing after any move. Repeating placement recalculates boxes from their routes.
 2. After review, freeze and export the selected clean task plans. Each plan retains its latest baseline only after the package passes DWG export checks. DWGs are reference copies for the project lead and for a second screen. Issue tasks separately and synchronize the VIS model.
 3. After routing changes, repeat placement on affected levels. Before freezing again, use **Issue task revision**. The interactive report compares new, moved and changed openings with the last DWG export. Dashed outlines show previous footprints and ΔXYZ shows displacement in millimetres. An initial baseline is required.
 4. Preserve box and task identity. Explicitly withdraw obsolete tasks if replacing a host or route creates a new box. Review the counts and plans, confirm and pick a folder. VIS issues changes to KR and exports only affected clean task plans with a legend. Failed export rolls back both publication and baseline changes. A route change away from the crossing need not change the issued opening. Synchronize the model.

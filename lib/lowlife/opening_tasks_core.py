@@ -246,6 +246,11 @@ class MoveTargets(object):
                         other['host_uid']==g['host_uid'])
                 yield other,same
 
+    def overlapping_positions(self, g):
+        """Actual final envelopes on this host, not just overlapping plan projections."""
+        return sorted(other['position'] for other,same in self._others(g,0)
+                      if same and _intersects(g,other,include_height=True))
+
     def blocker(self, g, rules=None):
         gap = rules.minimum_gap if rules else 0
         for other,same in self._others(g,gap):
@@ -267,30 +272,36 @@ class MoveTargets(object):
                 yield l-gap,b-gap,r+gap,t+gap
 
 
-def pipe_groups(geometries, rotate_floors=False):
-    """Connected EIR footprints of any MEP routes, before ZNP. Keep legacy grouping by default."""
+def pipe_groups(geometries, rotate_floors=False, volumes=False):
+    """Connected EIR footprints, or true 3D intersections for already sized boxes."""
     from lowlife.parking_marks_core import group_boxes
     buckets = {}
     for i,g in enumerate(geometries):
         axes = _host_axes(g)
-        rotated = rotate_floors and g['kind'] == 'floor'
+        rotated = volumes or (rotate_floors and g['kind'] == 'floor')
         orientation = None if rotated else tuple(round(v,7) for v in axes[0])
-        key = (g['host_model'],g['host_uid'],g.get('level_uid'),g['kind'],orientation)
+        key = (g['host_model'],g['host_uid'],None if volumes else g.get('level_uid'),g['kind'],orientation)
         spans = _host_ranges(g, ((1,0,0),(0,1,0),(0,0,1)) if rotated else axes)
-        a,b = spans[0],spans[2 if g['kind']=='wall' else 1]
+        a,b = spans[0],spans[2 if g['kind']=='wall' and not volumes else 1]
         buckets.setdefault(key,[]).append((i,(a[0],b[0],a[1],b[1])))
     groups = []
     for key, items in buckets.items():
         def intersects(i, j):
-            return _intersects(geometries[items[i][0]], geometries[items[j][0]])
+            first, second = geometries[items[i][0]], geometries[items[j][0]]
+            if volumes and first.get('level_uid') != second.get('level_uid'):
+                # Different mapped plans can share an exact structural elevation.
+                z1,z2 = first.get('elevation_mm'),second.get('elevation_mm')
+                if z1 is None or z2 is None or abs(z1-z2)>1e-6:
+                    return False
+            return _intersects(first,second,include_height=volumes)
         for indices in group_boxes([rect for _,rect in items],tol=-1e-6,
-                                   intersects=intersects if key[-1] is None else None):
+                                   intersects=intersects if volumes or key[-1] is None else None):
             groups.append([items[j][0] for j in indices])
     return sorted(groups)
 
 
-def merge_geometry(geometries, rotate_floors=False):
-    """Bound a group in the first member's axes. Only placement may reorient floor footprints."""
+def merge_geometry(geometries, rotate_floors=False, rotate_walls=False):
+    """Bound a group in the first member's axes. Only placement may reorient footprints."""
     first = geometries[0]
     validate_geometry(first)
     axis = first['x_dir']
@@ -300,7 +311,8 @@ def merge_geometry(geometries, rotate_floors=False):
         validate_geometry(g)
         if any(g[k] != first[k] for k in ('host_uid', 'host_model', 'kind')):
             raise ValueError(tr(u'Объединять можно только задания одной конструкции',u'Merge requires a single host'))
-        if not (rotate_floors and first['kind']=='floor') and any(abs(a-b)>1e-6 for a,b in zip(g['x_dir'], axis)):
+        rotate = rotate_floors if first['kind']=='floor' else rotate_walls
+        if not rotate and any(abs(a-b)>1e-6 for a,b in zip(g['x_dir'], axis)):
             raise ValueError(tr(u'Для объединения нужна одинаковая ориентация',u'Merge requires matching orientation'))
         ranges.append(_host_ranges(g,axes))
     lo = [min(r[i][0] for r in ranges) for i in range(3)]

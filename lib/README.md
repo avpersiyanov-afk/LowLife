@@ -3509,7 +3509,7 @@ ID категории приводится к Python `int` перед сериа
 - `coordination_plans.refresh` проверяет соседние конструкции через `opening_tasks_neighbors.check_sources`, обновляет собственные планы по роли `coord_plan` и уровню. `PositionLabels` расширяет `TextAnnotation` для `equipment_tags.run`. При отсутствии подходящей марки остаётся выноска с текстом.
 - Для ВИС и ручной расстановки `PositionLabels.strict_layout` включает `tag_layout.layout(strict=True)`. Функция `_clear_layout` учитывает проекции всех боксов и измеренные в Revit размеры марок и пояснений. Она ищет свободную колонку и при необходимости перестраивает мешающие подписи вместе. Для поиска пересечений используется `slab_marks_core.BoxGrid`. Метод `TextAnnotation.center_leaders` задаёт привязку выноски к середине текста.
 - `tray_boxes_settings.BoxSettings` наполняет список `box_plan_tag` при открытии формы через `find_box_types` и `equipment_tags.tag_types_for_category`. Обе команды хранят подпись `tag_type_label` в своих настройках. Пустая строка включает автоматический подбор по позиции. `tray_boxes_core.accept_plan_tag` проверяет результат выбранной марки отдельно для каждого экземпляра.
-- `tray_boxes_core.Positions` резервирует позиции после фиксации бокса. `position_prefix` использует шаблон уровня. `plan_members` собирает уникальные боксы затронутых этажей. `placement_groups` использует `pipe_groups` и `merge_geometry` до ЗНП.
+- `tray_boxes_core.Positions` резервирует позиции после фиксации бокса. `position_prefix` использует шаблон уровня. `plan_members` собирает уникальные боксы затронутых этажей. `placement_groups` использует `pipe_groups` и `merge_geometry` для сечений до ЗНП, затем для итоговых объёмов до устранения пересечений. В `BoxPlacer.place` передаётся готовый бокс.
 - `run(doc, routes, symbol, settings, progress, workset, link=None, draft=None)` возвращает `Result` с созданными, обновлёнными, оставленными без изменений боксами и ошибками. `BoxPlacer.apply_geometry` проверяет параметры размеров экземпляра или типа. Ручной режим записывает через `opening_tasks_storage` привязку с ролью `coordination` и позицию, а в текстовый параметр экземпляра — позицию. `coordination_key` сопоставляет оригинал с участком, конструкцией и экземпляром связи. Роль `draft`, выдача и реестр остаются в ВИС.
 - `tray_boxes_settings.py` сохраняет параметры команды отдельно в `LowLifeTrayBoxes_settings.json`. Выбор модели `box_source_model` допускает `SOURCE_HOST`, `SOURCE_ALL` или имя файла загруженной связи.
 
@@ -3723,8 +3723,8 @@ Only plan-owned labels and detail curves are replaced on refresh.
 See [scope and limitations](../docs/en/tray-opening-boxes.md).
 `opening_tasks_core.pipe_groups` projects EIR rectangles to the host face and uses
 `parking_marks_core.group_boxes` for connected components. `merge_geometry` supplies
-the envelope before ZNP. Placement opts into `rotate_floors` to test both sets of
-rectangle axes before grouping and to project the group into its first member's frame.
+the envelope before ZNP. After sizing, repeat with `volumes=True` to enclose intersecting solids without applying ZNP twice. Placement opts into `rotate_floors` to test both sets of
+rectangle axes before grouping and to project the group into its first member's frame. Only final sizing enables `rotate_walls`. Where level mappings differ at the same structural elevation, `Resolver.resolve` probes the merged center.
 Explicit merging of issued tasks keeps the original orientation check. `source_ids` reads legacy source_uid and grouped source_uids.
 `opening_levels_core.level_pairs` parses per-model exact level overrides before mask matching.
 `opening_tasks_settings.py` / `opening_tasks_ui.py` — scoped settings and three role windows.
@@ -4403,7 +4403,7 @@ engineering_checks.eligible и current_requirement отбирают утверж
 
 ### Планы заданий и корректировки
 
-- `coordination_plans.refresh` обновляет пару поэтажных планов. Действия `place`, `kr` и `move` используют общие проверки, `opening_tasks_neighbors.proposed_move` и резервирование целей. Перенос выполняется только по явной команде.
+- `coordination_plans.refresh` обновляет раздельные пары планов координации и заданий для стен и перекрытий. `box_revisions.task_sets` разделяет состав предыдущей фиксации при переходе с общего плана. Координационные планы ВИС передают исходные элементы в `opening_tasks_visibility.configure`. Для проекций коммуникаций из связей КР и в HTML используйте `box_report.route_outlines`. Для обоих режимов и КР используйте `tray_boxes_core.coordination_sets` и `box_plan_name` с видом конструкции. `opening_tasks_neighbors.joined_walls` проверяет примыкания по граням стены, `route_warnings` проверяет каждую ось и свободные концы. `MoveTargets.overlapping_positions` находит наложения итоговых габаритов на одной конструкции. Действия `place`, `kr` и `move` используют общие проверки, `opening_tasks_neighbors.proposed_move` и резервирование целей. Перенос выполняется только по явной команде.
 - `box_report` готовит интерактивный план через `documentation_html.render_template`, `ar_plan._sections` и общую навигацию `plan_navigation.js`. Используйте `outline` для проекции бокса в SVG.
 - `box_revisions` сравнивает состав плана с последней фиксацией, включая геометрию сетей. `view_export.export_task_dwgs` собирает проверенный комплект через штатный экспорт видов. Фиксация хранится на плане и независима от реестра выдач.
 - `opening_coordination_kr` оформляет сводные планы из `opening_tasks_revit.incoming`. Для сравнения объединённых позиций используйте `opening_tasks_core.received_task`. Состояние приёма остаётся в реестре КР.

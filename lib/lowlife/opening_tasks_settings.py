@@ -45,9 +45,9 @@ def make(role, doc=None):
         fields = common
     if role=='KR':
         fields.append(sc.TextField('box_coord_mask',u'',tr(u'Маска координационного плана',u'Coordination plan name mask'),
-                          default=trays.tray_boxes_core.COORD_MASK,
+                          default=trays.tray_boxes_core.COORD_MASK+u' - {Конструкция}',
                           hint=tr(u'Поля маски — {}',u'Mask fields — {}').format(
-                              u'{Режим}, {Получатель}, {Уровень}, {Этаж}, {Корпус}, {Отметка}, {Комментарий}')))
+                              u'{Режим}, {Конструкция}, {Получатель}, {Уровень}, {Этаж}, {Корпус}, {Отметка}, {Комментарий}')))
     hints={
         'box_hosts':N_(u'Выберите стены, перекрытия и кровли выбранной модели. Через наклонную кровлю или плиту пока поддерживается вертикальная коммуникация.'),
         'box_width_param':N_(u'Параметр ширины семейства бокса: в стене — вдоль стены, в перекрытии — вдоль ширины инженерного элемента.'),

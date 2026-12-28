@@ -229,6 +229,7 @@ class _Source(object):
         self._solids = {}
         self._horizontal = {}
         self._wall_openings = {}
+        self._wall_faces = {}
         self.kr = link is not None and core.is_architecture_or_structure_model(doc.Title, structural_only=True)
         self._host_indexes = {}
         self._host_queries = {}
@@ -248,6 +249,16 @@ class _Source(object):
         if key not in self._solids:
             self._solids[key] = _solids(element, options, strict=True) if strict else _solids(element, options)
         return self._solids[key]
+
+    def wall_faces(self, wall, axis, options):
+        """Normal limits of a straight wall in the source document, independent of location line."""
+        key = (wall.UniqueId, tuple(axis))
+        if key not in self._wall_faces:
+            normal = XYZ(-axis[1], axis[0], 0)
+            values = [mm(p.DotProduct(normal)) for s in self.solids(wall, options)
+                      for edge in s.Edges for p in edge.Tessellate()]
+            self._wall_faces[key] = (min(values), max(values)) if values else None
+        return self._wall_faces[key]
 
     def wall_openings(self, wall, axis, options):
         """Actual door heads and native rectangular cuts in model coordinates."""
@@ -534,8 +545,34 @@ def _clipped_passage(route, crossing, source, options, extra, depth_extra):
                             orientation, extra, depth_extra)
 
 
+def open_end_inside(route, host, source, options, near):
+    """Distinguish a free end embedded in the host from a joint with a fitting."""
+    from lowlife.loi_fill import point_in_solid
+    axis = route.Location.Curve
+    for i, sign in ((0,-1), (1,1)):
+        tip = axis.GetEndPoint(i)
+        step = axis.Direction.Multiply(sign * ft(1))
+        if not near(tip.Subtract(step)):
+            continue
+        if any(c.Origin.DistanceTo(tip) < ft(1) and c.IsConnected
+               for c in route.ConnectorManager.Connectors):
+            continue
+        inside = [source.to_local(tip.Add(step.Multiply(side))) for side in (-1,1)]
+        if any(all(point_in_solid(s, p, ft(.01)) for p in inside)
+               for s in source.solids(host, options)):
+            return tr(u'Свободный конец трассы ID {} внутри конструкции. Сквозной проход не подтверждён.',
+                      u'Free end of route ID {} inside the host. Through passage unconfirmed.').format(
+                          _id_int(route.Id))
+
+
 def passage(route, crossing, settings, source, options):
     """Common VIS sizing. Only manual coordination can use a non-cuttable envelope."""
+    if getattr(route, 'element', None) is not None:
+        warning = open_end_inside(route, crossing.host, source, options,
+                                  lambda p: min(p.DistanceTo(_xyz(q)) for q in
+                                                (crossing.start, crossing.end)) < ft(1.1))
+        if warning:
+            raise ValueError(warning)
     manual = settings.get('_coordination', False)
     direction = _t(route.Location.Curve.Direction)
     depth = ft(settings.get('depth_extra_mm') or 0)
@@ -568,12 +605,12 @@ def passage(route, crossing, settings, source, options):
     return box, projected
 
 
-def placement_box(route, crossing, settings, source, options, prepared=None):
+def placement_box(route, crossing, settings, source, options, prepared=None, enlarged=False):
     box, projected = prepared or passage(route, crossing, settings, source, options)
     direction = _t(route.Location.Curve.Direction)
     depth = ft(settings.get('depth_extra_mm') or 0)
     mode = settings.get('opening_increase', 'none')
-    if mode != 'none':
+    if not enlarged and mode != 'none':
         amount = (core.recommended_increase_mm(mm(max(core.opening_sides(box))))
                   if mode == 'auto' else float(mode))
         box = core.enlarge_opening(box, ft(amount))
@@ -856,7 +893,7 @@ class BoxPlacer(object):
                                 u'Family did not apply the requested dimensions'))
 
     def place(self, group, source, options, draft):
-        members, crossing, prepared, level, info = group
+        members, crossing, box, level, info = group
         route = members[0]
         from lowlife.opening_levels import assign_level
         from lowlife.opening_tasks_storage import write
@@ -865,7 +902,6 @@ class BoxPlacer(object):
         filters = len(self.result.filter_errors)
         count = len(self.existing)
         try:
-            box = placement_box(route, crossing, self.settings, source, options, prepared)
             warning, check_error = check_opening(box,crossing.host,source,options,level)
             if not in_scope(box, self.settings):
                 return
@@ -926,6 +962,11 @@ class BoxPlacer(object):
                 data['source_uids'] = uids
             if _id_int(crossing.host.Category.Id) == int(BuiltInCategory.OST_Roofs):
                 data['host_category'] = 'roof'
+            if data.get('route_stamp'):
+                from lowlife.opening_tasks_neighbors import route_warnings
+                issues = route_warnings(inst, data, options)
+                if issues:
+                    raise ValueError(u' '.join(issues))
             if self.manual:
                 name = self._position_field(inst)
                 if (not name or not set_string_param(inst, name, position)
@@ -989,8 +1030,8 @@ def enlarge_created(doc, result, symbol, settings, increase_mm):
 
 
 def placement_groups(routes, src, categories, options, settings, resolver, result, progress=None):
-    """Group overlapping route footprints per level, host and link before ZNP."""
-    passages, groups = [], []
+    """Group EIR footprints, apply ZNP once, then close overlaps of the final volumes."""
+    passages = []
     for index, route in enumerate(routes):
         if progress:
             progress(index)
@@ -1009,22 +1050,50 @@ def placement_groups(routes, src, categories, options, settings, resolver, resul
             except Exception as ex:
                 result.failed.append((route, crossing, unicode(ex)))
     passages.sort(key=lambda item:item[0].UniqueId)
-    shapes = []
-    for route, crossing, (box, projected), level, info in passages:
-        shapes.append(dict(kind=box.kind, host_model=src.link.UniqueId if src.link is not None else 'local',
-                           level_uid=level.UniqueId, host_uid=crossing.host.UniqueId, x_dir=box.x_dir,
-                           center_mm=[mm(v) for v in box.center],
-                           size_mm=[mm(v) for v in (box.width, box.depth, box.height)]))
-    for indices in tasks.pipe_groups(shapes, rotate_floors=True):
-        route, crossing, (box, projected), level, info = passages[indices[0]]
-        if len(indices) > 1:
-            merged = tasks.merge_geometry([shapes[i] for i in indices], rotate_floors=True)
-            w, d, h = [ft(v) for v in merged['size_mm']]
-            box = core.Box(box.kind, tuple(ft(v) for v in merged['center_mm']),
-                           merged['x_dir'], w, d, h, box.thickness)
-            projected = any(passages[i][2][1] for i in indices)
-        groups.append(([passages[i][0] for i in indices], crossing, (box, projected), level, info))
-    return groups
+    groups = [([route], crossing, prepared, level, info)
+              for route, crossing, prepared, level, info in passages]
+    enlarged = False
+    while groups:
+        shapes = []
+        for members, crossing, (box, projected), level, info in groups:
+            shapes.append(dict(kind=box.kind, host_model=src.link.UniqueId if src.link is not None else 'local',
+                               level_uid=level.UniqueId, elevation_mm=info.get('elevation_mm'),
+                               host_uid=crossing.host.UniqueId, x_dir=box.x_dir,
+                               center_mm=[mm(v) for v in box.center],
+                               size_mm=[mm(v) for v in (box.width, box.depth, box.height)]))
+        batches = tasks.pipe_groups(shapes, rotate_floors=True, volumes=enlarged)
+        if enlarged and len(batches) == len(groups):
+            break
+        combined = []
+        for indices in batches:
+            first = groups[indices[0]]
+            if enlarged and len(indices) == 1:
+                combined.append(first)
+                continue
+            _, crossing, (box, projected), level, info = first
+            members = [r for i in indices for r in groups[i][0]]
+            try:
+                if len(indices) > 1:
+                    merged = tasks.merge_geometry([shapes[i] for i in indices], rotate_floors=True,
+                                                  rotate_walls=enlarged)
+                    w, d, h = [ft(v) for v in merged['size_mm']]
+                    box = core.Box(box.kind, tuple(ft(v) for v in merged['center_mm']),
+                                   merged['x_dir'], w, d, h, box.thickness)
+                    projected = any(groups[i][2][1] for i in indices)
+                    if any(groups[i][3].UniqueId != level.UniqueId for i in indices):
+                        probe = Crossing(box.kind, box.center, box.center, crossing.host,
+                                         crossing.link, crossing.wall_dir)
+                        level, info = resolver.resolve(probe)
+                box = placement_box(members[0], crossing, settings, src, options,
+                                    (box, projected), enlarged=enlarged)
+                combined.append((members, crossing, (box, projected), level, info))
+            except Exception as ex:
+                result.failed.extend((member, crossing, unicode(ex)) for member in members)
+        # A new rectangular envelope can reach another box even if neither input did.
+        groups = combined
+        enlarged = True
+    return [(members, crossing, box, level, info)
+            for members, crossing, (box, projected), level, info in groups]
 
 
 def run(doc, routes, symbol, settings, progress=None, workset=None, link=None, draft=None):

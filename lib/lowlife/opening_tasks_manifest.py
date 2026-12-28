@@ -2,7 +2,7 @@
 """Authoritative ribbon entry points and role-specific opening task actions."""
 from lowlife.i18n import N_, tr
 
-VERSION=29
+VERSION=30
 INTERFACES={'VIS':'VISInterface','KR':'KRInterface','AR':'ARInterface'}
 INSTALL_DISCIPLINES={u'ОВиК':'VIS',u'ВК':'VIS',u'ЭОМ':'VIS',u'СС':'VIS',u'АК':'VIS',u'КР':'KR',u'АР':'AR'}
 COMMON=('highlight','refresh','settings','journal_setup','journal_open','journal_status','parts_refresh',
@@ -91,8 +91,8 @@ def action_hint(action):
     return {
         'box_revision':tr(u'Сравнить с предыдущей выгрузкой. После подтверждения выдать изменения КР и обновить DWG затронутых планов.',
                           u'Compare with the last export. Confirm to issue changes to KR and export affected task plans.'),
-        'vis_plans':tr(u'Обновить планы выданных заданий из загруженных связей ВИС. Проёмы создаются при приёме.',
-                       u'Refresh issued tasks from loaded VIS links. Accept tasks to cut openings.'),
+        'vis_plans':tr(u'Обновить отдельные планы стен и перекрытий по заданиям из загруженных связей ВИС. Проёмы создаются при приёме.',
+                       u'Refresh separate wall and slab plans from issued tasks in loaded VIS links. Accept tasks to cut openings.'),
         'summary':tr(u'Все выдачи объекта в текущей модели и загруженных связях, решения и переписка.',
                      u'All project releases, decisions and discussion from this model and its loaded links.'),
         'comment':tr(u'Написать по выбранным заданиям без изменения решения. История видна под таблицей.',
