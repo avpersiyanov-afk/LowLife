@@ -34,10 +34,17 @@ if config_mode:
 
 from lowlife.engineering_revit import profile_settings
 settings = profile_settings(doc,'TrayOpeningBoxes',tray_boxes_settings.get_settings_silent())
+settings = dict(settings, _coordination=True)
+try:
+    if not opening_tasks_ui.manual_action(settings):
+        script.exit()
+except OperationCanceledException:
+    script.exit()
+except Exception as exc:
+    forms.alert(u"{}".format(exc), title=TITLE, exitscript=True)
 tray_boxes_settings.require(settings, ["box_host_filter_param"])
 
 
-settings = dict(settings, _coordination=True)
 if not tray_boxes.sources(doc, settings):
     forms.alert(tr(u"Выбранная связь не загружена. Проверьте настройки (Shift+клик).",
                    u"The selected link is unloaded. Check settings (Shift+click)."),
@@ -97,7 +104,7 @@ if result.filter_errors:
     output.print_md(tr(u"### Не заполнен фильтр по конструкции", u"### Host filter was not filled"))
     for inst, error in result.filter_errors:
         output.print_md(u"- {}: {}".format(output.linkify(inst.Id), error))
-if result.touched:
+if result.touched or result.failed:
     lines.append(opening_tasks_ui.report_coordination(output, result))
 if not (result.entries or result.existing or result.failed):
     lines.append(tr(u"В выбранной области пересечений не найдено.", u"No crossings in the selected scope."))

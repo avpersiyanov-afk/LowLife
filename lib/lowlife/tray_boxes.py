@@ -620,9 +620,30 @@ def fit_vertical_host(box,crossing,source,options,direction,depth_extra,projecte
 # Расстановка
 # ------------------------------------------------------------
 
+def check_opening(box, host, source, options, level):
+    warning, check_error = None, None
+    if box.kind == core.WALL:
+        try:
+            openings, missing = source.wall_openings(host, box.x_dir, options)
+            if missing:
+                check_error = tr(u'Не определены границы дверей с ID {}.',
+                                 u'Unknown door cut boundaries for IDs {}.').format(
+                                     u', '.join(unicode(i) for i in missing))
+            warning = core.opening_alignment_warning(
+                box, (op for op in openings if op[3] > level.ProjectElevation), ft(1000))
+        except Exception as ex:
+            check_error = tr(u'Не удалось проверить проёмы стены — {}',
+                             u'Could not verify wall openings — {}').format(ex)
+    return warning, check_error
+
+
 class Result(object):
     def __init__(self):
         self.plans = []
+        self.task_plans = []
+        self.shifted = []
+        self.pages = []
+        self.action = "place"
         self.entries = []
         self.by_box = {}
         self.text_labels = 0
@@ -845,19 +866,7 @@ class BoxPlacer(object):
         count = len(self.existing)
         try:
             box = placement_box(route, crossing, self.settings, source, options, prepared)
-            warning, check_error = None, None
-            if box.kind == core.WALL:
-                try:
-                    openings, missing = source.wall_openings(crossing.host, box.x_dir, options)
-                    if missing:
-                        check_error = tr(u'Не определены границы дверей с ID {}.',
-                                         u'Unknown door cut boundaries for IDs {}.').format(
-                                             u', '.join(unicode(i) for i in missing))
-                    warning = core.opening_alignment_warning(
-                        box, (op for op in openings if op[3] > level.ProjectElevation), ft(1000))
-                except Exception as ex:
-                    check_error = tr(u'Не удалось проверить проёмы стены — {}',
-                                     u'Could not verify wall openings — {}').format(ex)
+            warning, check_error = check_opening(box,crossing.host,source,options,level)
             if not in_scope(box, self.settings):
                 return
             origin = _xyz(box.origin(self.at_bottom))
@@ -902,6 +911,12 @@ class BoxPlacer(object):
                         host_uid=crossing.host.UniqueId, host_link_uid=link_uid, kind=crossing.kind,
                         origin_bottom=self.at_bottom, size_params=[name for _, name in self.params],
                         level=info, coord_position=position)
+            if all(getattr(r,'element',None) is not None for r in members):
+                from lowlife.box_revisions import route_stamp
+                data['route_stamp'] = route_stamp(members)
+            if data.get('box_move'):
+                review_note(inst, data, self.settings, False)
+                data.pop('box_move')
             for name, message in (('opening_warning', warning), ('opening_check_error', check_error)):
                 if message:
                     data[name] = message
@@ -1050,3 +1065,29 @@ def run(doc, routes, symbol, settings, progress=None, workset=None, link=None, d
         from lowlife import coordination_plans
         coordination_plans.refresh(doc, placer, srcs, options)
     return placer.result
+
+
+def review_note(inst, data, settings, add):
+    """Remove only the marker we actually appended, never the user's text."""
+    info = data['box_move']
+    used = [v for k,v in settings.items() if k.endswith('_param')] + [data.get('position_param')]
+    available = [p for p in inst.Parameters if p.StorageType == StorageType.String
+                 and not p.IsReadOnly and p.Definition.Name not in used]
+    if add:
+        name = core.position_parameter([p.Definition.Name for p in available],u'примечание')
+        param = next((p for p in available if p.Definition.Name == name),None)
+        if param is None:
+            param = next((p for p in available if _id_int(p.Id)==int(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)),None)
+    else:
+        param = next((p for p in available if _id_int(p.Id)==info.get('field_id')),None)
+    if param is None:
+        return
+    text = param.AsString() or u''
+    if add:
+        label = tr(u'Проверить', u'Review')
+        if label not in text:
+            suffix = (u' · ' if text else u'') + label
+            if param.Set(text+suffix):
+                info.update(suffix=suffix,field_id=int(_id_int(param.Id)))
+    elif info.get('suffix') and text.endswith(info['suffix']):
+        param.Set(text[:-len(info['suffix'])])

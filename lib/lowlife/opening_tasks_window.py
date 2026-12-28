@@ -123,6 +123,17 @@ class Handler(IExternalEventHandler):
                 flow.delete_boxes_from_list(uidoc,rows)
                 w.refresh()
                 return
+            if action=='vis_plans':
+                from lowlife import opening_coordination_kr
+                opening_coordination_kr.run(uidoc,settings)
+                w.refresh()
+                return
+            if action in ('box_kr','box_move','box_fix'):
+                if action=='box_move':
+                    settings_form.require(settings,['opening_json_param','opening_status_param'])
+                flow.after_placement(settings,action,rows)
+                w.refresh()
+                return
             if action=='neighbors':
                 from lowlife.opening_tasks_neighbors import run
                 run(uidoc)
@@ -176,6 +187,9 @@ class Handler(IExternalEventHandler):
             elif action=='place':
                 settings_form.require(settings,['opening_json_param','opening_status_param','box_width_param','box_depth_param','box_height_param'])
                 flow.place(settings)
+            elif action=='box_revision':
+                settings_form.require(settings,['opening_discipline','opening_json_param','opening_status_param'])
+                flow.after_placement(settings,action)
             elif action=='confirm':
                 settings_form.require(settings,['opening_json_param'])
                 if not rows:
@@ -555,7 +569,7 @@ class TaskWindow(forms.WPFWindow):
                            remark_group_state=group_states[group['id']] if group else '')
                 row['comment']=group['comment'] if group else receipt.get('comment','') if receipt else ''
                 if receipt:
-                    prior=next((t for t in receipt.get('issued_tasks',[]) if api.core.task_key(t)==api.core.task_key(r)),None)
+                    prior=api.core.received_task(receipt,r)
                     if prior:
                         row['previous_sizes']=self.sizes(prior['geometry']['size_mm'])
                 self.rows.append(row)
@@ -647,14 +661,13 @@ class TaskWindow(forms.WPFWindow):
             level=host_doc.GetElement(host.LevelId) if host is not None else None
         kind=geometry['kind'] if geometry else data.get('kind','') if data else ''
         discipline=r.get('discipline','') if r else settings.get('opening_discipline','')
-        number=(u'{}-ОТВ-{:05d}'.format(discipline,r['task_number']) if r and r.get('task_number') else
-                u'{}-{}'.format(discipline,tid[:8]))
+        number=api.core.task_label(discipline,(r or {}).get('task_number'),u'{}-{}'.format(discipline,tid[:8]))
         displacement=u'—'
         if inst and r and data:
             if current_geometry is not None:
                 try:
                     current=current_geometry['center_mm']
-                    displacement=u' / '.join(u'{:+.1f}'.format(float(a-b)) for a,b in zip(current,r['geometry']['center_mm']))
+                    displacement=api.core.displacement(current,r['geometry']['center_mm'])
                 except Exception:
                     pass
         return dict(remark_group_id='',remark_number='',remark_state='',remark_group_state='',task_id=tid,uid=uid,status=status,record=r,key=browser.row_key(r,tid),displacement=displacement,
@@ -668,7 +681,7 @@ class TaskWindow(forms.WPFWindow):
                     attention=missing or raw_status not in (u'Выдано',u'Отозвано'))
 
     def sizes(self,values):
-        return u' × '.join(u'{:.0f}'.format(float(v)) for v in values)
+        return api.core.dimensions(values)
 
     def open_row(self,sender,event):
         node=event.OriginalSource

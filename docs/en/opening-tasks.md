@@ -277,7 +277,16 @@ Slanted wall cutting remains unsupported. Re-place and reissue changed drafts.
 
 ## Opening alignment check
 
-VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edge gap on the same wall. The full box including EIR and ZNP must fit above the opening within its width. This check never moves the box. Misaligned boxes appear red on the plan. The report shows **Not aligned above the opening** and the opening ID. The note and green outline indicate the proposed move. KR link walls and slabs receive additional clearance checks. The report repeats the guidance. VIS checks for other proposed boxes on this plan and other refreshed plans in the model. See [shared placement rules](tray-opening-boxes.md).
+VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edge gap on the same wall. The full box including EIR and ZNP must fit above the opening within its width. This check never moves the box. Misaligned boxes appear red on the plan. The report shows **Not aligned above the opening** and the opening ID. The note and green outline indicate the proposed move. Run additional clearance checks on KR walls and slabs separately. The report repeats the guidance. VIS checks for other proposed boxes on this plan and other refreshed plans in the model. See [shared placement rules](tray-opening-boxes.md).
+
+## Reissuing a correction and reviewing it in KR
+
+1. Place boxes and review the coordination plans and interactive HTML. Moving clashing boxes and checking KR rules are independent actions. Check routing after any move. Repeating placement recalculates boxes from their routes.
+2. After review, freeze and export the selected clean task plans. Each plan retains its latest baseline only after the package passes DWG export checks. DWGs are reference copies for the project lead and for a second screen. Issue tasks separately and synchronize the VIS model.
+3. After routing changes, repeat placement on affected levels. Before freezing again, use **Issue task revision**. The interactive report compares new, moved and changed openings with the last DWG export. Dashed outlines show previous footprints and ΔXYZ shows displacement in millimetres. An initial baseline is required.
+4. Preserve box and task identity. Explicitly withdraw obsolete tasks if replacing a host or route creates a new box. Review the counts and plans, confirm and pick a folder. VIS issues changes to KR and exports only affected clean task plans with a legend. Failed export rolls back both publication and baseline changes. A route change away from the crossing need not change the issued opening. Synchronize the model.
+5. In KR, reload existing VIS links. Coordinate all VIS disciplines to refresh level plans for issued tasks addressed to this project and KR model. The legend shows new outlines in green, changed in orange, previous in purple, withdrawn in red and accepted in blue. Each component of a merged opening is compared separately. Before acceptance the comparison uses VIS issue history.
+6. Compare the issued outlines with linked boxes. An exclamation mark warns of a missing or changed box. Resolve discrepancies with VIS. Accept tasks and process withdrawals separately. Refreshing coordination plans does not cut openings. DWG import is unnecessary.
 
 ## Coordination plans on placement
 

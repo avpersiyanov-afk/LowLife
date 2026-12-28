@@ -2,13 +2,17 @@
 """Authoritative ribbon entry points and role-specific opening task actions."""
 from lowlife.i18n import N_, tr
 
-VERSION=27
+VERSION=29
 INTERFACES={'VIS':'VISInterface','KR':'KRInterface','AR':'ARInterface'}
 INSTALL_DISCIPLINES={u'ОВиК':'VIS',u'ВК':'VIS',u'ЭОМ':'VIS',u'СС':'VIS',u'АК':'VIS',u'КР':'KR',u'АР':'AR'}
 COMMON=('highlight','refresh','settings','journal_setup','journal_open','journal_status','parts_refresh',
         'comment','summary','project_code')
 ACTIONS={
     'VIS': (
+        ('box_kr',N_(u'Проверить правила КР')),
+        ('box_move',N_(u'Сместить конфликтные боксы')),
+        ('box_fix',N_(u'Зафиксировать и выгрузить DWG')),
+        ('box_revision',N_(u'Выдать ревизию задания')),
         ('place',N_(u'Расставить боксы')),
         ('issue',N_(u'Выдать задания ВИС-КР')),
         ('place_ar',N_(u'Боксы для АР')),
@@ -39,6 +43,7 @@ ACTIONS={
         ('reject',N_(u'Замечание группе')),
         ('remove',N_(u'Отработать отзыв')),
         ('structures',N_(u'Вид конструкций')),
+        ('vis_plans',N_(u'Координация всех ВИС')),
         ('kr_plans',N_(u'Планы плит')),
         ('kr_sections',N_(u'Разрезы стен')),
     ),
@@ -47,10 +52,10 @@ ACTIONS={
 
 # Ordered workflow groups; action identities and role permissions stay unchanged.
 ACTION_GROUPS={
-    'VIS': ((N_(u'Задания КР'),('place','issue','confirm')),
+    'VIS': ((N_(u'Задания КР'),('place','box_kr','box_move','box_revision','box_fix','issue','confirm')),
             (N_(u'Задания АР'),('place_ar','issue_ar','confirm_ar')),
             (N_(u'Контроль'),('remark_show','highlight','focus','control','neighbors','delete_boxes','change_part','withdraw'))),
-    'KR': ((N_(u'Принятие'),('show','agree','accept','merge','reject','remove')),
+    'KR': ((N_(u'Принятие'),('vis_plans','show','agree','accept','merge','reject','remove')),
            (N_(u'Виды'),('highlight','structures','kr_plans','kr_sections'))),
     'AR': ((N_(u'Принятие'),('highlight','ar_show','ar_agree','ar_accept','ar_merge','ar_reject','ar_remove')),),
 }
@@ -84,6 +89,10 @@ def action_hint(action):
         return tr(u'Согласовать текущую ревизию без создания проёма. Для вырезания используйте «Принять».',
                   u'Agree to this revision without cutting an opening. Use Accept to cut it.')
     return {
+        'box_revision':tr(u'Сравнить с предыдущей выгрузкой. После подтверждения выдать изменения КР и обновить DWG затронутых планов.',
+                          u'Compare with the last export. Confirm to issue changes to KR and export affected task plans.'),
+        'vis_plans':tr(u'Обновить планы выданных заданий из загруженных связей ВИС. Проёмы создаются при приёме.',
+                       u'Refresh issued tasks from loaded VIS links. Accept tasks to cut openings.'),
         'summary':tr(u'Все выдачи объекта в текущей модели и загруженных связях, решения и переписка.',
                      u'All project releases, decisions and discussion from this model and its loaded links.'),
         'comment':tr(u'Написать по выбранным заданиям без изменения решения. История видна под таблицей.',

@@ -75,6 +75,17 @@ def _create_export_folder(folder, formats):
     return targets, used
 
 
+def _reserve_stem(name, invalid_chars, used):
+    stem = _file_stem(name, invalid_chars)
+    base = stem
+    suffix = 2
+    while stem.lower() in used:
+        stem = u"{} ({})".format(base, suffix)
+        suffix += 1
+    used.add(stem.lower())
+    return stem
+
+
 def _export_view(doc, view, folder, stem, format_name, options, inspector=None):
     from pyrevit import DB
     from System.Collections.Generic import List
@@ -260,13 +271,7 @@ def run(doc, config_mode=False):
             planned.append((option, key))
         for option, key in planned:
             targets, used = groups[key]
-            stem = _file_stem(option.file_name, invalid_chars)
-            base = stem
-            suffix = 2
-            while stem.lower() in used:
-                stem = u"{} ({})".format(base, suffix)
-                suffix += 1
-            used.add(stem.lower())
+            stem = _reserve_stem(option.file_name, invalid_chars, used)
             results = []
             for format_name, export_options in options:
                 try:
@@ -294,3 +299,24 @@ def run(doc, config_mode=False):
         except Exception as exc:
             forms.alert(tr(u"Не удалось открыть папку экспорта «{}».\n{}",
                            u"Could not open export folder “{}”.\n{}").format(folder, exc), title=title)
+
+
+def export_task_dwgs(doc, plans, package):
+    """Stage a complete set. Never replace an earlier DWG or publish a partial set."""
+    from System.IO import Path
+    from pyrevit import DB
+    invalid=set(unicode(c) for c in Path.GetInvalidFileNameChars())
+    work=tempfile.mkdtemp(prefix=u'.ll-dwg-',dir=os.path.dirname(package))
+    try:
+        targets,used=_create_export_folder(work,['DWG'])
+        options=settings.export_options(doc,DB,'DWG',None)
+        try:
+            inspector=view_export_check.DwgInspector()
+            for plan in plans:
+                stem=_reserve_stem(plan.Name,invalid,used)
+                _export_view(doc,plan,targets['DWG'],stem,'DWG',options,inspector)
+        finally:
+            options.Dispose()
+        os.rename(targets['DWG'],package)
+    finally:
+        shutil.rmtree(work,ignore_errors=True)

@@ -64,6 +64,16 @@ Occupied or unverifiable candidates are skipped. If no suitable target is found,
 
 If a location is taken, the command tries another. If no alternative is found, the note and report identify the box that reserved the location. Refreshing a plan replaces its proposals. Both commands honor saved targets from other coordination plans in the same model. Rerun placement once on each relevant level for plans created before this check was added.
 
+### Actions after placement
+
+Each floor has a coordination plan with colored guidance and a clean task plan with structures, boxes and tags. Set a separate name mask for each. The interactive HTML report supports level selection, search by position or ID, click to focus and wheel zoom.
+
+Reopen the command and select an action. To move boxes, preselect original boxes or choose levels with no preselection.
+
+- Moving clashing boxes requires an overlap with a neighboring wall or slab and a verified free location. Wall and slab boxes are eligible. Misaligned boxes above openings stay in place. Moved boxes appear orange with the reason and displacement. A review marker is appended to the available note or instance comments field. Verify the routes, which remain in place.
+- Checking KR rules updates guidance without moving boxes. Repeat after any moves as needed.
+- Freeze and export DWG and issue task revision use clean task plans. Revisions export affected levels only. Legends explain positions on task plans and colors on coordination plans. See the [correction workflow](opening-tasks.md). Manual placement does not issue VIS tasks.
+
 ### Additional checks in structural links
 
 Walls and slabs in links with a separate **KR** or **КР** model title token use the supplied structural openings presentation dated 9 Dec 2025, slides 4–17, regardless of material.

@@ -50,11 +50,9 @@ def host_geometry(inst, data, source):
     return result
 
 
-def place(doc, routes, source, symbol, settings, workset, progress=None):
-    """Updates own drafts by source/host identity, never touches issued snapshots."""
+def draft_writer(doc, source, settings, registry):
     recipient = settings.get('opening_recipient','KR')
     core.validate_recipient(recipient)
-    registry = store.registry(doc)
     issued_tasks = registry['tasks']
     source_id = store.model_id(doc)
     target_id = store.model_id(source.GetLinkDocument())
@@ -78,6 +76,13 @@ def place(doc, routes, source, symbol, settings, workset, progress=None):
                         issued.get('level') != data['level'] or issued.get('object_part', '') != data['object_part']))
         visible_issue(inst, settings, issued, changed)
 
+    return draft
+
+
+def place(doc, routes, source, symbol, settings, workset, progress=None):
+    """Updates own drafts by source/host identity, never touches issued snapshots."""
+    registry = store.registry(doc)
+    draft = draft_writer(doc,source,settings,registry)
     result = boxes.run(doc, routes, symbol, settings, progress, workset, source, draft)
     from lowlife.opening_tasks_views import sync_selection_filters
     sync_selection_filters(doc, settings, registry)
@@ -173,7 +178,7 @@ def retract(doc, task_ids, settings):
     return changes
 
 
-def incoming(doc, project, recipient='KR', histories=None, unloaded=None):
+def incoming(doc, project, recipient='KR', histories=None, unloaded=None, releases=None):
     """Only issued registry snapshots; NEVER the live linked box geometry."""
     core.validate_recipient(recipient)
     records = {}
@@ -194,6 +199,13 @@ def incoming(doc, project, recipient='KR', histories=None, unloaded=None):
         if histories is not None:
             from lowlife.opening_tasks_review import events
             histories.update(events(registry,project,'VIS'))
+        if releases is not None:
+            for issue in registry.get('issues', []):
+                for prior in issue['tasks']:
+                    if (prior['project']==project and prior.get('recipient','KR')==recipient
+                            and prior['source_model'] in (source,linked.ProjectInformation.UniqueId)
+                            and prior['geometry']['host_model']==target and prior['status']=='issued'):
+                        releases.setdefault(core.task_key(prior),{})[prior['revision']]=prior
         for record in registry['tasks'].values():
             if (record['project'] != project or record.get('recipient','KR') != recipient or
                     record['source_model'] not in (source,linked.ProjectInformation.UniqueId)):

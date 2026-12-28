@@ -5,7 +5,7 @@ try:
 except NameError:
     unicode = str
 
-from lowlife import opening_tasks_review as review
+from lowlife import opening_tasks_core as core, opening_tasks_review as review
 from lowlife import text_search
 from lowlife.i18n import tr
 
@@ -124,7 +124,7 @@ def show(doc,project):
             values=[]
             for row in grouped[group['Index']][1]:
                 t=row['record']
-                fields=[u'{}-ОТВ-{:05d}'.format(t['discipline'],t['task_number']) if t.get('task_number') else t['task_id'],
+                fields=[core.task_label(t['discipline'],t.get('task_number'),t['task_id']),
                         t.get('recipient','KR'),unicode(t['revision']),row['result'],row['next_action'],
                         t['author'],t['issued_at'],row['source'],row['target'],row['discussion'],t['task_id']]
                 if self.query.Text and not text_search.matches(u' '.join(fields)+u' '+review.history_text(row['history']),self.query.Text):

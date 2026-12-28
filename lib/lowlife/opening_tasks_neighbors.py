@@ -378,7 +378,7 @@ class MoveRoutes(object):
         return not hits and not errors
 
 
-def proposed_move(inst, data, sources, options, level, hits, rules, route_sources, reasons, targets):
+def proposed_move(inst, data, sources, options, level, hits, rules, route_sources, reasons, targets, moving=False):
     """Check translated logical solids only. Never edit the family or its routes."""
     from lowlife.loi_fill import point_in_solid
     source = sources[data['host_link_uid']]
@@ -412,6 +412,9 @@ def proposed_move(inst, data, sources, options, level, hits, rules, route_source
     bodies = source.solids(host, options)
     half_u, half_v = [max(0, side/2.0-0.1) for side in core.opening_sides(box)]
 
+    verify_depth = moving and (box.kind == core.WALL or not source.horizontal_host(host,options))
+    crossing = boxes.Crossing(box.kind,None,None,host,source.link) if verify_depth else None
+
     def accept(delta):
         center = [a+b for a,b in zip(box.center, delta)]
         if cuts:
@@ -434,6 +437,14 @@ def proposed_move(inst, data, sources, options, level, hits, rules, route_source
         conflicts, errors = check_sources(inst, data, sources, options, delta, frames)
         if conflicts or errors or not routes.clear(delta):
             return False
+        if verify_depth:
+            normal = (-u[1],u[0],0) if box.kind == core.WALL else (0,0,1)
+            footprint = core.Box(box.kind,tuple(boxes.ft(c) for c in center),u,
+                                 boxes.ft(width),boxes.ft(depth),boxes.ft(height),boxes.ft(box.thickness))
+            fit = boxes.fit_vertical_host(footprint,crossing,source,options,normal,0,projected=True)
+            drift = abs(core._dot(fit.center,normal)-core._dot(footprint.center,normal))
+            if drift+fit.thickness/2 > footprint.thickness/2+boxes.ft(.01):
+                return False
         targets.reserve(candidate)
         return True
 

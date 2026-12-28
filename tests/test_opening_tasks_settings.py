@@ -21,7 +21,7 @@ def test_first_run_requires_project_names_instead_of_embedding_them(tmp_path,mon
 
 def test_kr_settings_do_not_require_a_box_family_or_json_binding():
     kr=settings.make('KR')
-    assert {f.key for f in kr.fields}=={'opening_project_param','opening_json_param'}
+    assert {f.key for f in kr.fields}=={'opening_project_param','opening_json_param','box_coord_mask'}
     assert {f.key for f in kr.fields if f.required}==set()
 
 

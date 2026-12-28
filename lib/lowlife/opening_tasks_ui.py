@@ -217,11 +217,14 @@ def report_boxes(out, result):
 
 
 def report_coordination(out, result):
-    if not result.touched:
+    if not result.touched and not getattr(result,'failed',None):
         return u''
     if result.plans:
         out.print_table([[out.linkify(plan.Id), plan.Name] for plan in result.plans],
                         columns=[tr(u'Вид',u'View'),tr(u'Координационный план',u'Coordination plan')])
+    if getattr(result,'task_plans',None):
+        out.print_table([[out.linkify(p.Id),p.Name] for p in result.task_plans],
+                        columns=[tr(u'Вид',u'View'),tr(u'План заданий',u'Task plan')])
     if result.conflicts:
         out.print_table([[out.linkify(inst.Id), link.Name if link else tr(u'модель'),
                           u', '.join(unicode(boxes._id_int(e.Id)) for e in elements)]
@@ -244,8 +247,25 @@ def report_coordination(out, result):
             result.opening_conflicts)
     if result.text_labels:
         text += tr(u' Подписей с текстовой выноской — {}.', u' Text labels with leaders — {}.').format(result.text_labels)
+    if getattr(result,'shifted',None):
+        text += tr(u' Смещено — {}. Проверьте трассы.',u' Moved — {}. Check routes.').format(len(result.shifted))
+    if hasattr(result,'pages'):
+        try:
+            from lowlife import box_report
+            pages,warnings=box_report.pages_for(result)
+            path=box_report.show(revit.doc.Title,pages,warnings)
+            out.print_md(u'HTML · '+path)
+        except Exception as exc:
+            text += tr(u' Не удалось открыть HTML — {}',u' Could not open HTML — {}').format(exc)
     out.print_md(text)
     return text
+
+
+def preview_issue(doc,drafts,settings):
+    _,changes=core.issue(store.registry(doc),drafts,settings['opening_project'],
+                         settings['opening_discipline'],doc.Application.Username,api.now(),
+                         settings.get('opening_recipient','KR'))
+    return changes
 
 
 def publish(settings, elements=None):
@@ -263,8 +283,7 @@ def publish(settings, elements=None):
                 record.get('level')!=draft.get('level') or record.get('object_part','')!=draft.get('object_part',''))))
         from lowlife.opening_tasks_views import sync_selection_filters
         sync_selection_filters(doc,settings,registry)
-    _registry, changes = core.issue(store.registry(doc),drafts,settings['opening_project'],
-                                    settings['opening_discipline'],doc.Application.Username,api.now(),settings.get('opening_recipient','KR'))
+    changes = preview_issue(doc,drafts,settings)
     if not changes:
         forms.alert(tr(u'Изменений относительно последней выдачи нет.',u'No changes since the last issue.'))
         return
@@ -526,3 +545,90 @@ def change_building_from_table(uidoc, rows, settings, value=None):
     with revit.Transaction(tr(u'Изменить номер корпуса боксов',u'Change box building number')):
         api.change_building(uidoc.Document,elements,value,settings)
     parts.select(settings['opening_project'],'VIS',store.model_id(uidoc.Document),value)
+
+
+def manual_action(settings):
+    from lowlife.opening_tasks_manifest import actions
+    options = OrderedDict([(tr(u'Расставить боксы',u'Place boxes'),'place')])
+    for key,label in actions('VIS'):
+        if key in ('box_kr','box_move','box_revision','box_fix'):
+            options[tr(label)] = key
+    action = choose(options,tr(u'Боксы и планы',u'Boxes and plans'))
+    if action and action!='place':
+        after_placement(settings,action)
+    return action=='place'
+
+
+def managed_boxes(doc, settings):
+    """Original positioned boxes and floors for manual or recipient-specific actions."""
+    from pyrevit import DB
+    manual = settings.get('_coordination',False)
+    eligible = {}
+    floors = {}
+    for inst in DB.FilteredElementCollector(doc).OfClass(DB.FamilyInstance):
+        data = store.read(inst)
+        if not data or data.get('owner_uid')!=inst.UniqueId:
+            continue
+        if data.get('role')!=('coordination' if manual else 'draft'):
+            continue
+        if not manual and data.get('recipient','KR')!=settings['opening_recipient']:
+            continue
+        uid = (data.get('level') or {}).get('box_level_uid')
+        if not uid or not data.get('coord_position'):
+            continue
+        level = doc.GetElement(uid)
+        if level is None:
+            continue
+        eligible[inst.UniqueId]=(inst,uid,data)
+        floors[level.Name]=uid
+    return eligible,floors
+
+
+def after_placement(settings, action, rows=None):
+    """Separate operations, restricted to original managed boxes and their floors."""
+    from pyrevit import DB
+    from lowlife import coordination_plans, box_revisions
+    doc = revit.doc
+    manual = settings.get('_coordination',False)
+    if action in ('box_revision','box_fix'):
+        box_revisions.run(doc,settings,action)
+        return
+    selected = set(row['uid'] for row in (rows or []) if row.get('uid'))
+    if not selected:
+        selected = set(doc.GetElement(eid).UniqueId for eid in revit.uidoc.Selection.GetElementIds())
+    eligible,floors = managed_boxes(doc,settings)
+    if not eligible or (selected and not selected.intersection(eligible)):
+        raise ValueError(tr(u'Выберите исходные боксы этой команды или снимите выделение для выбора этажей.',
+                            u'Select original boxes of this command or clear selection to choose levels.'))
+    if selected:
+        chosen=selected.intersection(eligible)
+        levels=set(eligible[k][1] for k in chosen)
+    else:
+        levels=set(choose(floors,tr(u'Этажи для обработки',u'Levels to process'),True,sort_key=lambda x:x))
+        if not levels:
+            return
+        chosen=set(k for k in eligible if eligible[k][1] in levels)
+    moving=action=='box_move'
+    if moving and not manual:
+        part=settings.get('opening_object_part','')
+        chosen=set(k for k in chosen if eligible[k][2].get('object_part','') in ('',part))
+        levels=set(eligible[k][1] for k in chosen)
+        if not chosen:
+            raise ValueError(tr(u'Нет боксов выбранного корпуса.',u'No boxes for this building.'))
+    if moving and not forms.alert(tr(
+            u'Проверить для переноса боксов — {}. Переместятся только боксы с пересечением стены или плиты. Коммуникации останутся на месте и могут выйти за габарит бокса. Продолжить?',
+            u'Check {} boxes for moves? Only clashes with walls or slabs trigger moves. Routes stay in place and may fall outside the moved boxes. Continue?').format(len(chosen)),yes=True,no=True):
+        return
+    opts=DB.Options()
+    opts.DetailLevel=DB.ViewDetailLevel.Fine
+    if manual and not settings.get('coord_discipline'):
+        settings=dict(settings,opening_discipline=cfg.make('VIS',doc).get_settings_silent().get('opening_discipline',''))
+    with revit.Transaction(tr(u'Перенос боксов',u'Move boxes') if moving else tr(u'Проверка правил КР',u'Check KR rules')):
+        placer=boxes.BoxPlacer(doc,eligible[next(iter(chosen))][0].Symbol,settings)
+        placer.result.touched.update(levels)
+        sources=boxes.sources(doc,settings) if manual else []
+        coordination_plans.refresh(doc,placer,sources,opts,'move' if moving else 'kr',chosen)
+        if moving and not manual:
+            from lowlife.opening_tasks_views import sync_selection_filters
+            sync_selection_filters(doc,settings)
+    forms.alert(report_coordination(script.get_output(),placer.result))
