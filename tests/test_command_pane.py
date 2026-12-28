@@ -84,6 +84,74 @@ def test_last_document_closed_schedules_restore_for_next_model(commands, monkeyp
     panel_themes.restore_on_idle.assert_called_once_with(pane.uiapp)
 
 
+def test_reload_replaces_only_content_and_keeps_one_host(commands, monkeypatch):
+    domain = commands.dock.AppDomain.CurrentDomain
+    app = Mock()
+    original = SimpleNamespace(active=True, pending=None, page=Mock(), event=Mock())
+    commands.dock.install.return_value = original
+    assert commands.install(app) is original
+    factory = Mock(side_effect=[Mock(), Mock()])
+    monkeypatch.setattr(commands, 'Pane', factory)
+    previous = original
+    for index in range(2):
+        previous.pending = None
+        commands.dock.install.return_value = previous
+        current = commands.install(app, reload=True)
+        assert current.host is original.page
+        assert current.active and not previous.active
+        current.restore.assert_called_once_with(previous)
+        domain.SetData.assert_called_with(commands.Commands.state_key, current)
+        previous.event.Dispose.assert_called_once_with()
+        assert current.subscribe.call_count == (1 if index == 0 else 0)
+        previous = current
+
+
+def test_failed_reload_keeps_previous_view_and_event(commands, monkeypatch):
+    previous = SimpleNamespace(active=True, pending=None, page=Mock(), event=Mock())
+    content = previous.page.Content
+    commands.dock.install.return_value = previous
+    fresh = Mock()
+    monkeypatch.setattr(commands, 'Pane', Mock(return_value=fresh))
+    commands.dock.AppDomain.CurrentDomain.SetData.side_effect = RuntimeError('publish')
+    with pytest.raises(RuntimeError):
+        commands.install(Mock(), reload=True)
+    assert previous.active
+    assert previous.page.Content is content
+    previous.event.Dispose.assert_not_called()
+    fresh.event.Dispose.assert_called_once_with()
+
+
+def test_reload_preserves_search_theme_and_unfiltered_groups(commands):
+    previous = Mock(active=True, filtered=True, expanded={'Tools'}, theme='SCS')
+    previous.search.Text = u'Длина'
+    previous.only_theme.IsChecked = True
+    current = Mock()
+    commands.Pane.restore(current, previous)
+    assert current.expanded == {'Tools'}
+    assert current.theme == 'SCS' and current.only_theme.IsChecked
+    assert current.search.Text == u'Длина'
+    assert current.entries is previous.entries
+    current.update_model.assert_called_once_with()
+
+
+def test_reload_waits_for_pending_launch_and_skips_same_generation(commands):
+    previous = Mock(pending=object())
+    commands.dock.install.return_value = previous
+    assert commands.install(Mock(), reload=True) is previous
+    previous.pending = None
+    previous.generation = commands.Pane.generation
+    assert commands.install(Mock(), reload=True) is previous
+    previous.event.Dispose.assert_not_called()
+
+
+def test_model_events_reach_only_the_current_view(commands, monkeypatch):
+    current = Mock()
+    monkeypatch.setattr(panel_themes, 'active_window', Mock(side_effect=[None, current]))
+    commands._update_current('app', 'hidden')
+    commands._update_current('app', 'visible')
+    current.update_model.assert_called_once_with('app', 'visible')
+
+
 @pytest.mark.parametrize('failure', [None, 'hidden', 'empty', 'blank', 'render', 'missing'])
 def test_reload_checks_old_provider_before_hiding_ribbon(commands, monkeypatch, failure):
     app = Mock()

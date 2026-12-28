@@ -133,7 +133,7 @@ except Exception:
 try:
     from lowlife import command_pane as _commands
     from pyrevit import HOST_APP as _commands_host
-    _commands.install(_commands_host.uiapp)
+    _commands.install(_commands_host.uiapp, reload=True)
 except Exception as exc:
     _crumb(u'окно LowLife: {}'.format(exc))
 
