@@ -57,6 +57,23 @@ def test_stack_expanded_and_empty_panel_skipped(tmpdir):
     ]
 
 
+def test_skud_panel_starts_with_five_access_point_commands():
+    buttons = ribbon_catalog.list_buttons()
+    skud = [b for b in buttons if b["panel"] == "SKUD"]
+    assert [b["button"] for b in skud[:5]] == [
+        "BuildSecurityCircuits", "MarkSecurityDevices", "CircuitNoteToGeneric",
+        "BuildSecuritySchematic", "InspectSecurity",
+    ]
+    assert [b["title"] for b in skud[:5]] == [
+        u"Цепи СКУД", u"Маркировка устройств СКУД", u"Примечания цепей",
+        u"Схема СКУД", u"Диагностика СКУД",
+    ]
+    assert skud[0]["title_en"] == u"ACS circuits"
+    assert len({b["button"] for b in skud}) == len(skud)
+    assert any(b["panel"] == "CircuitsSKUD" and b["button"] == "BuildCircuitsSKUD"
+               for b in buttons)
+
+
 def test_real_extension_lists_feedback_button():
     panels = dict(ribbon_catalog.list_panels())
     assert u"О программе" in panels[u"LowLife"]

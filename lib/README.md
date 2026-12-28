@@ -4205,9 +4205,18 @@ LowLife. Снежинки рисует WPF (до 8 кадров/с), разме�
   Файлы acdbiso.lin и acdbiso.pat берутся из ACADInterop текущей версии Revit.
   Для каждого вызова DWG функция `_export_view` устанавливает `MergedViews=True`
   в параметрах экспорта, сохраняя остальные свойства конфигурации. Публикуется
-  только непустой DWG с ожидаемым именем. Сопутствующий одноимённый PCP остаётся
-  во временной папке до очистки. При других дополнительных файлах или подпапках
-  экспорт позиции завершается с ошибкой, чтобы исключить потерю зависимостей.
+  только файл с ожидаемым именем после `view_export_check.check_staged`:
+  PDF открывается встроенной PyPDF2 (одна страница, поток содержимого);
+  DWG проверяется на AC1027 и при наличии AutoCAD Core Console —
+  `dwg_export_check.inspect_dwg` читает таблицы слоёв, блоков и определений
+  подложек из временной копии. Сопутствующий одноимённый PCP остаётся
+  во временной папке до очистки; прочие лишние результаты блокируют публикацию.
+  `good_export_dwg.profile_layer_names` использует общую таблицу профиля;
+  неизвестные слои — предупреждение, Xref — ошибка. При отсутствии AutoCAD
+  глубокая проверка явно не подтверждена. `CheckedFile.final_path` проверяет
+  наличие и неизменность размера/mtime при итоговой сверке пар.
+  `view_export._report_exports` показывает результат каждого текущего файла
+  и комплектность пар. [Протокол и тесты](../docs/view-export-verification.md).
   При включённом открытии папки после успешного экспорта открывается папка
   комплекта, а для нескольких комплектов — папка дня.
   `view_export_settings.FormatChoice` добавляет выбор PDF, DWG или обоих форматов
@@ -4345,3 +4354,12 @@ engineering_checks.eligible и current_requirement отбирают утверж
 - `starter_library.prepare(doc)` запускает установку всех комплектов в одной группе транзакций. `starter_setup.provision` добавляет ресурсы, специфичные для проекта. Использует `room_explication_key.create`, `wire_catalog.apply_entries`, `loi_check._get_or_create_schedule`, `cable_tray.find_cable_tray_types` и `dwg_transfer.create_drafting_view`. Отдельный модуль связывает ресурсы с профилем проекта и отвечает за повторный запуск. `params.set_schematic_address` дополняет `set_param_any` синхронизацией штатной марки встроенного УГО, если марку не правили вручную.
 - `tools/check_starter_full.py`, `tools/check_starter_workflows.py` и `tools/check_starter_more.py` проверяют подготовку и рабочие сценарии в изолированных документах Revit 2024. `tools/check_starter_interfaces.py` содержит сценарии для `check_starter_more.py`. Функция `starter_library.parameter_file` выбирает ФОП для команд СКС и СКУД. `starter_catalog.rack_layout` создаёт профиль условного фасада по портам базовых розеток. [Охват](../docs/starter-checks.md).
 - `starter_library.create_project(app, folder=None)` создаёт метрический RVT при запуске без открытого документа. `starter_setup.symbol_lists` привязывает реестр 36 встроенных обозначений к девяти группам только при пустом реестре. `ugo_revit.catalog/build/save` и `ugo_core.validate` обслуживают и обычную легенду, и чертёжный вид для группы с признаком `drafting`. Без исходной легенды Revit в новом проекте LL использует `dwg_transfer.create_drafting_view`.
+
+## skud_security — цепи Security и группы УГО
+
+- `skud_security.run` — пять команд СКУД. `plan_connections` проверяет свободные разъёмы, `connect` назначает цепь на конкретный порт через `electrical_circuits.create_circuit(ports=...)`. `assigned` отбирает цепи по ID контроллера и типу системы. `marking` готовит изменения для просмотра. `notes` использует штатный параметр через `circuit_builtins.circuit_notes`.
+- `skud_security_settings.configure` — редактирование ролей и проводников в общих настройках СКУД. `security_rules` хранит строки в порядке полей `skud_security_core.Rule`, без ElementId. Поиск по списку с возвратом значения словаря вынесен в `select_list.choose`.
+- `skud_security_core` — выбор правила типа и семейства, план цепей, соседние номера, адреса и примечания. `skud_security_layout` — блоки в миллиметрах, связи и объединение рамок. Оба модуля работают без Revit. `controller_note` формирует подпись на русском независимо от языка интерфейса. Для ранее созданной английской рамки шаблон определяется по тексту в сохранённой сигнатуре помещения.
+- `skud_security_drawing` — группировка устройств по примечанию и помещению, проверка типов, установка групп и марок на чертёжном виде.
+- `skud_security_sync` — снимки групп и марок по виду и контроллеру через `json_entity`. `frame_plan` планирует изменения для отдельных помещений. `refresh_existing` применяется после успешного подключения и маркировки.
+- `skud_security_diagnostics.inspect` — проверка настроек, устройств, адресов и схем без транзакций. [Настройка](../docs/skud-security.md).

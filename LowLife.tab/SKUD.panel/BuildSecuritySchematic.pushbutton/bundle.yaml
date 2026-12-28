@@ -1,0 +1,6 @@
+title: "Схема\nСКУД"
+title_en: "ACS\nschematic"
+tooltip: >
+  Создаёт или обновляет рамки выбранного контроллера на чертёжном виде. Сохраняет неизменённые и защищённые группы. Shift+клик — настройки.
+tooltip_en: >
+  Create or refresh the selected controller’s frames on a drafting view. Keeps unchanged and protected groups. Shift+click for settings.

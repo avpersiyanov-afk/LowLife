@@ -33,7 +33,8 @@ from lowlife.email_ai_core import AIError, Cancelled
 from lowlife.email_ai_proc import TIMEOUT_SECONDS, command_line, work_dir
 
 
-def run_process(exe_path, args, stdin_text, name, tick=None, timeout_seconds=TIMEOUT_SECONDS):
+def run_process(exe_path, args, stdin_text, name, tick=None, timeout_seconds=TIMEOUT_SECONDS,
+                working_directory=None):
     """
     Запускает программу, отдаёт stdin_text в stdin (UTF-8 без BOM — не
     аргументом: у Windows лимит длины командной строки ~32k символов, а
@@ -42,7 +43,7 @@ def run_process(exe_path, args, stdin_text, name, tick=None, timeout_seconds=TIM
     """
     info = ProcessStartInfo()
     info.FileName, info.Arguments = command_line(exe_path, args)
-    info.WorkingDirectory = work_dir()
+    info.WorkingDirectory = working_directory or work_dir()
     info.UseShellExecute = False
     info.CreateNoWindow = True
     info.RedirectStandardInput = True

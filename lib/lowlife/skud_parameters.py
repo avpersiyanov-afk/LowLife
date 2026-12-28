@@ -18,6 +18,7 @@ from lowlife.scs_parameters import (
 CAT_MARKERS = [BuiltInCategory.OST_GenericModel]
 
 CAT_DEVICES_ONLY = [
+    BuiltInCategory.OST_SecurityDevices,
     BuiltInCategory.OST_CommunicationDevices,
     BuiltInCategory.OST_ElectricalFixtures,
     BuiltInCategory.OST_DataDevices,
@@ -32,10 +33,14 @@ CAT_CIRCUITS = [BuiltInCategory.OST_ElectricalCircuit]
 # (ключ настроек, подпись, список ли значений через запятую, категории,
 #  instance/type, тип данных для справки, источник)
 PARAM_SPECS = [
+    ("package_param", N_(u"Параметр комплекта"),
+        False, CAT_CIRCUITS, INSTANCE, TEXT, FOP),
+    ("room_param_name", N_(u"Помещение устройства и контроллера"),
+        False, CAT_DEVICES_AND_CONTROLLERS, INSTANCE, TEXT, FOP),
     ("device_address_param", N_(u"Адрес устройства"),
         False, CAT_DEVICES_AND_CONTROLLERS, INSTANCE, TEXT, FOP),
     ("designation_param", N_(u"Обозначение (тип устройства)"),
-        False, CAT_DEVICES_ONLY, TYPE, TEXT, FOP),
+        False, CAT_DEVICES_AND_CONTROLLERS, TYPE, TEXT, FOP),
     ("controller_marking_param", N_(u"Маркировка контроллера"),
         False, CAT_CONTROLLERS, INSTANCE, TEXT, FOP),
     ("addr_param_name", N_(u"Адрес узла трассы"),
@@ -61,5 +66,5 @@ PARAM_SPECS = [
     ("device_marking_param", N_(u"Марка устройства"),
         False, CAT_DEVICES_ONLY, INSTANCE, TEXT, FOP),
     ("schematic_address_param", N_(u"Адрес устройства (схема)"),
-        False, CAT_MARKERS, INSTANCE, TEXT, FOP),
+        False, CAT_MARKERS + [BuiltInCategory.OST_DetailComponents], INSTANCE, TEXT, FOP),
 ]

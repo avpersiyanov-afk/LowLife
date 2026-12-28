@@ -39,6 +39,15 @@ def _builtin(el, bip):
         return None
 
 
+def circuit_notes(circuit):
+    return param_to_text(_builtin(circuit, BuiltInParameter.RBS_ELEC_CIRCUIT_NOTES_PARAM)) or u""
+
+
+def set_circuit_notes(circuit, value):
+    p = _builtin(circuit, BuiltInParameter.RBS_ELEC_CIRCUIT_NOTES_PARAM)
+    return p is not None and not p.IsReadOnly and p.Set(value)
+
+
 def circuit_panel_name(circuit):
     """Имя панели, к которой подключена цепь, или u""."""
     p = _builtin(circuit, BuiltInParameter.RBS_ELEC_CIRCUIT_PANEL_PARAM)
@@ -95,11 +104,11 @@ def wire_type_param_name(doc, row_id):
     return DEFAULT_KEY_PARAM_NAME
 
 
-def set_circuit_wire_type(doc, circuit, row_id):
+def set_circuit_wire_type(doc, circuit, row_id, key_param_name=None):
     """«Проводник» цепи = строка справочника кабелей row_id. True — записано."""
     if row_id is None or row_id == ElementId.InvalidElementId:
         return False
-    return set_element_id_param(circuit, wire_type_param_name(doc, row_id), row_id)
+    return set_element_id_param(circuit, key_param_name or wire_type_param_name(doc, row_id), row_id)
 
 
 def panel_name(panel):

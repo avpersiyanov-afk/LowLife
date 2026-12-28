@@ -46,6 +46,14 @@ def _set_table(options, kind, rows, db):
         table.Dispose()
 
 
+def profile_layer_names():
+    """Layer and cut-layer names from the same profile used by the exporter."""
+    rows = _read_file(_TABLES, strict=True).get("layers")
+    if not rows:
+        raise ValueError("Good_Export layer table is missing")
+    return set(name.lower() for row in rows for name in (row[4], row[6]) if name)
+
+
 def dwg_options(db):
     """Return disposable options. Resolve ISO resources beside the running Revit API."""
     import clr

@@ -171,9 +171,11 @@ def _try_create(doc, ids, system_type, system_type_name):
     return system, None
 
 
-def create_circuit(doc, panel_el, device_els, system_type_name):
+def create_circuit(doc, panel_el, device_els, system_type_name, ports=None):
     """
     Создаёт электрическую цепь из устройств и подключает её к панели.
+    ports — конкретные разъёмы в порядке device_els. Вызывающая транзакция
+    должна быть отменена при любой ошибке частичного подключения.
 
     system_type_name — либо имя типа строкой (тогда резолвится через
     resolve_system_type, как раньше), либо уже готовый ElectricalSystemType
@@ -206,7 +208,27 @@ def create_circuit(doc, panel_el, device_els, system_type_name):
     # только источником — из-за этого цепь на плане/в спецификации
     # выглядит замкнутой ("кольцевой": панель одновременно и источник, и
     # потребитель).
-    system, create_error = _try_create(doc, device_ids, system_type, system_type_name)
+    if ports is not None:
+        from Autodesk.Revit.DB import ConnectorSet
+        if not ports or len(ports) != len(device_ids) or any(
+                port.Owner.Id != device_ids[i] or port.ElectricalSystemType != system_type
+                for i, port in enumerate(ports)):
+            return None, tr(u"Неверный коннектор цепи.", u"Wrong circuit connector.")
+        try:
+            system = ElectricalSystem.Create(ports[0], system_type)
+            if system is None:
+                return None, tr(u"Revit не создал цепь")
+            if len(ports) > 1:
+                # AddToCircuit(ElementSet) may steal connector 1 from an
+                # existing lock circuit even when connector 2 is unused.
+                extra = ConnectorSet()
+                for port in ports[1:]:
+                    extra.Insert(port)
+                system.Add(extra)
+        except Exception as exc:
+            return None, tr(u"не удалось создать цепь типа «{}»: {}").format(system_type_name, exc)
+    else:
+        system, create_error = _try_create(doc, device_ids, system_type, system_type_name)
     panel_forced_into_elements = False
 
     if system is None:

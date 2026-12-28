@@ -47,6 +47,19 @@ SETTINGS_FILE_NAME = "LowLifeSKUD_settings.json"
 # (ключ, подпись в окне, пояснение простым языком, значение по умолчанию,
 #  список ли это через запятую, обязательное ли поле, многострочное ли поле)
 TEXT_FIELDS = [
+    ("package_param", N_(u"[Security] Параметр комплекта"),
+        N_(u"Текстовый параметр электрической цепи."), u"", False, True, False),
+    ("room_param_name", N_(u"[Security] Помещение устройства и контроллера"),
+        N_(u"Общее значение объединяет блоки схемы в рамку."), u"", False, True, False),
+    ("security_schedule", N_(u"[Security] Ключевая спецификация проводников"),
+        N_(u"Можно оставить пустым, если в проекте один справочник цепей."), u"", False, False, False),
+    ("security_text", N_(u"[Security] Тип текста схемы"),
+        N_(u"Пусто — тип текста по умолчанию."), u"", False, False, False),
+    ("security_frame", N_(u"[Security] Стиль рамки"), u"", u"", False, False, False),
+    ("security_power", N_(u"[Security] Стиль питания"), u"", u"", False, False, False),
+    ("security_monitor", N_(u"[Security] Стиль контроля"), u"", u"", False, False, False),
+    ("security_control", N_(u"[Security] Стиль управления"), u"", u"", False, False, False),
+    ("security_data", N_(u"[Security] Стиль передачи данных"), u"", u"", False, False, False),
     # --- контроллеры и цепи (AssignCircuitsAndCables) ---
     ("controller_workset_keyword", N_(u"[Контроллеры] Ключевое слово рабочего набора контроллеров"),
         N_(u"Слово в названии рабочего набора, где лежат контроллеры СКУД (например «СКУД») — по нему "
@@ -565,7 +578,7 @@ def require(settings, keys):
         )
 
 
-def show_settings_form(doc, values, keys=None):
+def show_settings_form(doc, values, keys=None, save_only=False):
     """
     Модальное окно редактирования настроек СКУД: выбор типов для вставки
     (узел маршрута/стояк) + текстовые параметры.
@@ -971,7 +984,7 @@ def show_settings_form(doc, values, keys=None):
     cancel_btn.Margin = Thickness(0, 0, 8, 0)
 
     ok_btn = Button()
-    ok_btn.Content = tr(u"Сохранить и запустить")
+    ok_btn.Content = tr(u"Сохранить") if save_only else tr(u"Сохранить и запустить")
     ok_btn.Padding = Thickness(10, 4, 10, 4)
     ok_btn.FontWeight = FontWeights.Bold
 
@@ -1020,7 +1033,7 @@ def show_settings_form(doc, values, keys=None):
     return result["values"]
 
 
-def get_settings_interactive(doc, keys=None):
+def get_settings_interactive(doc, keys=None, save_only=False):
     """
     Показывает окно настроек, сохраняет введённые значения и возвращает
     полный актуальный словарь настроек. Возвращает None, если пользователь
@@ -1033,7 +1046,7 @@ def get_settings_interactive(doc, keys=None):
     """
     while True:
         saved = load_saved_values()
-        edited = show_settings_form(doc, saved, keys=keys)
+        edited = show_settings_form(doc, saved, keys=keys, save_only=save_only)
 
         if edited == settings_transfer.RELOAD:
             # настройки загружены из файла и уже записаны — открываем заново
