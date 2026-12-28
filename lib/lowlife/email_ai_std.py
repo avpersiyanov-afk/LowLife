@@ -49,7 +49,8 @@ def _wait(thread, tick, timeout_seconds, on_cancel, on_timeout):
             on_timeout()
 
 
-def run_process(exe_path, args, stdin_text, name, tick=None, timeout_seconds=TIMEOUT_SECONDS):
+def run_process(exe_path, args, stdin_text, name, tick=None, timeout_seconds=TIMEOUT_SECONDS,
+                working_directory=None):
     """
     Запускает программу, отдаёт stdin_text в stdin (UTF-8 — не аргументом:
     у Windows лимит длины командной строки ~32k символов, а пачка писем
@@ -63,7 +64,7 @@ def run_process(exe_path, args, stdin_text, name, tick=None, timeout_seconds=TIM
         cmd = [exe_path] + list(args)
         flags = 0
     try:
-        proc = subprocess.Popen(cmd, cwd=work_dir(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(cmd, cwd=working_directory or work_dir(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, creationflags=flags)
     except Exception as ex:
         raise AIError(tr(u"Не удалось запустить {}:\n{}\n\n{}").format(name, exe_path, ex), fatal=True)

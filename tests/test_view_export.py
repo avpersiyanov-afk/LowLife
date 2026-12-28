@@ -9,6 +9,33 @@ import pytest
 
 from lowlife import view_export_settings as settings
 from lowlife.view_export import _export_view, _file_stem, run
+from lowlife.view_export_check import CheckedFile
+from lowlife._vendor.PyPDF2 import PdfFileWriter
+from lowlife._vendor.PyPDF2.generic import ArrayObject, DecodedStreamObject, NameObject
+
+
+# Only the version signature is synthetic; it is NOT a native DWG fixture.
+_DWG = b"AC1027" + b"\x00" * 64
+
+
+def _write_pdf(path, pages=1, content=True):
+    writer = PdfFileWriter()
+    for _ in range(pages):
+        page = writer.addBlankPage(100, 100)
+        if content:
+            stream = DecodedStreamObject()
+            stream.setData(b"0 0 m 10 10 l S\n" if content is True else content)
+            page[NameObject("/Contents")] = writer._addObject(stream)
+    with path.open("wb") as stream:
+        writer.write(stream)
+
+
+def _fake_checked_export(doc, view, folder, stem, fmt, options, inspector=None):
+    """Orchestration tests mock export but still make an owned final artifact."""
+    path = Path(folder) / (stem + "." + fmt.lower())
+    path.write_bytes(b"mock")
+    stat = path.stat()
+    return CheckedFile(path.name, (stat.st_size, stat.st_mtime), "mock check")
 
 
 class _ElementIds(list):
@@ -21,6 +48,7 @@ class _ElementIds(list):
 
 @pytest.fixture
 def revit_api(monkeypatch):
+    monkeypatch.setattr("lowlife.dwg_export_check.find_core_console", lambda: None)
     monkeypatch.setitem(sys.modules, "pyrevit", SimpleNamespace(DB=SimpleNamespace(ElementId=int)))
     monkeypatch.setitem(sys.modules, "System.Collections.Generic", SimpleNamespace(List=_ElementIds))
 
@@ -115,7 +143,15 @@ def test_open_folder_once_after_successful_exports(monkeypatch, export_ui, outco
     export_ui.switch.show.return_value = "Листы"
     export_ui.picker.show.side_effect = lambda groups, **kwargs: [
         row.item for row in groups["Все листы"]]
-    export = Mock(side_effect=outcomes)
+    remaining = iter(outcomes)
+
+    def simulate(*args, **kwargs):
+        error = next(remaining)
+        if error is not None:
+            raise error
+        return _fake_checked_export(*args, **kwargs)
+
+    export = Mock(side_effect=simulate)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
 
     run(export_ui.doc)
@@ -124,7 +160,8 @@ def test_open_folder_once_after_successful_exports(monkeypatch, export_ui, outco
     export_ui.picker.show.assert_called_once()
     export_ui.forms.pick_folder.assert_not_called()
     export_ui.forms.alert.assert_not_called()
-    assert export_ui.output.print_table.called == any(outcomes)
+    rows = export_ui.output.print_table.call_args.kwargs["table_data"]
+    assert sum(row[3] == "Ошибка" for row in rows) == sum(x is not None for x in outcomes)
     assert all(call.args[2] == str(export_ui.batch / "DWG") for call in export.call_args_list)
     if should_open:
         export_ui.open_path.assert_called_once_with(str(export_ui.batch))
@@ -156,7 +193,7 @@ def test_format_in_list_overrides_default_only_for_this_run(
         return [items["К1"][0].item] if mode == "Листы" else items[:1]
 
     ui.picker.show.side_effect = pick
-    export = Mock()
+    export = Mock(side_effect=_fake_checked_export)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
     ui.picker.show.assert_called_once()
@@ -212,7 +249,7 @@ def test_sheet_filter_checks_only_the_chosen_kit_and_shares_selection(monkeypatc
         return [row.item for row in groups["Все листы"] if row.state]
 
     ui.picker.show.side_effect = pick
-    export = Mock()
+    export = Mock(side_effect=_fake_checked_export)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
     assert [call.args[3] for call in export.call_args_list] == ["2_План", "10_Схема"]
@@ -256,7 +293,7 @@ def test_first_run_saves_once_for_all_models_and_groups_by_day(
     win.ShowDialog.side_effect = lambda: settings._STORE.write(ui.config)
     editor = Mock(return_value=win)
     monkeypatch.setattr(settings, "_settings_window", editor)
-    export = Mock()
+    export = Mock(side_effect=_fake_checked_export)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
     ui.clock.now.return_value = second_run
@@ -284,7 +321,7 @@ def test_split_by_kit_and_keep_names_independent(monkeypatch, export_ui, mode):
         for kit in [" К1 ", "К2/А", "", None, "К1"]]
     ui.picker.show.side_effect = lambda items, **kwargs: (
         [row.item for row in items["Все листы"]] if mode == "Листы" else items)
-    export = Mock()
+    export = Mock(side_effect=_fake_checked_export)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
     day = ui.batch.parent
@@ -300,7 +337,7 @@ def test_legacy_single_model_settings_apply_to_another_model(monkeypatch, export
     ui = export_ui
     assert settings._STORE.write({"old.rvt": ui.config})
     ui.switch.show.return_value = "Экспорт текущего"
-    export = Mock()
+    export = Mock(side_effect=_fake_checked_export)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
     export.assert_called_once()
@@ -465,14 +502,20 @@ def test_current_uses_builtin_dwg_and_named_pdf_with_matching_free_names(export_
             assert opts is pdf and opts.Combine is True
             filename = opts.FileName + ".pdf"
         assert ids == [20]
-        (Path(folder) / filename).write_bytes(b"new")
+        path = Path(folder) / filename
+        if filename.endswith(".dwg"):
+            path.write_bytes(_DWG)
+        else:
+            _write_pdf(path)
         return True
 
     ui.doc.Export = export
     run(ui.doc)
     assert old.read_bytes() == b"old"
-    for fmt in ["DWG", "PDF"]:
-        assert (ui.batch / fmt / (stem + " (2)." + fmt.lower())).read_bytes() == b"new"
+    assert (ui.batch / "DWG" / (stem + " (2).dwg")).read_bytes() == _DWG
+    assert (ui.batch / "PDF" / (stem + " (2).pdf")).read_bytes().startswith(b"%PDF-")
+    rows = ui.output.print_table.call_args.kwargs["table_data"]
+    assert [row[3] for row in rows] == ["Не полностью проверен", "Проверен", "Пара комплектна"]
     ui.clock.now.assert_called_once()
     ui.db.BaseExportOptions.GetPredefinedSetupNames.assert_not_called()
     ui.db.DWGExportOptions.GetPredefinedOptions.assert_not_called()
@@ -503,7 +546,7 @@ def test_invalid_export_root_stops_before_writing_files(monkeypatch, export_ui):
     ui.switch.show.return_value = "Экспорт текущего"
     root = Path(ui.config["folder"])
     root.write_bytes(b"existing file")
-    export = Mock()
+    export = Mock(side_effect=_fake_checked_export)
     monkeypatch.setattr("lowlife.view_export._export_view", export)
     run(ui.doc)
     export.assert_not_called()
@@ -520,7 +563,7 @@ def test_exports_pdf_using_view_name_and_selected_options(tmp_path, revit_api):
         assert ids == [42]
         assert received_options is options
         assert options.FileName == "План"
-        (Path(folder) / (options.FileName + ".pdf")).write_bytes(b"PDF")
+        _write_pdf(Path(folder) / (options.FileName + ".pdf"))
         return True
 
     _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=42),
@@ -550,14 +593,15 @@ def test_dwg_batch_ignores_old_setup_and_embeds_links(export_ui, saved):
         assert options is opts and options.MergedViews is True
         assert options.LayerMapping == "custom"
         assert ids == [int(stem.split("_")[0])]
-        (Path(folder) / (stem + ".DWG")).write_bytes(b"merged")
+        (Path(folder) / (stem + ".DWG")).write_bytes(_DWG)
         (Path(folder) / (stem + ".pcp")).write_bytes(b"plot settings")
         return True
 
     ui.doc.Export = export
     run(ui.doc)
     ui.forms.alert.assert_not_called()
-    ui.output.print_table.assert_not_called()
+    rows = ui.output.print_table.call_args.kwargs["table_data"]
+    assert len(rows) == 2 and all(r[3] == "Не полностью проверен" for r in rows)
     ui.open_path.assert_called_once_with(str(ui.batch))
     assert old.read_bytes() == b"existing"
     assert {p.name for p in root.iterdir()} == {"linked.dwg", "1_План.DWG", "2_План.DWG"}
@@ -579,16 +623,16 @@ def test_failed_host_does_not_block_next_view_or_publish_its_reference(export_ui
         if ids == [1]:
             (Path(folder) / "link.dwg").write_bytes(b"ref")
         else:
-            (Path(folder) / (stem + ".dwg")).write_bytes(b"main")
+            (Path(folder) / (stem + ".dwg")).write_bytes(_DWG)
         return True
 
     ui.doc.Export = export
     run(ui.doc)
     root = ui.batch / "DWG"
     assert [p.name for p in root.iterdir()] == ["Вид 2.dwg"]
-    assert (root / "Вид 2.dwg").read_bytes() == b"main"
-    failures = ui.output.print_table.call_args.kwargs["table_data"]
-    assert [row[:2] for row in failures] == [["Вид 1", "DWG"]]
+    assert (root / "Вид 2.dwg").read_bytes() == _DWG
+    rows = ui.output.print_table.call_args.kwargs["table_data"]
+    assert [row[:2] for row in rows if row[3] == "Ошибка"] == [["Вид 1", "DWG"]]
     ui.open_path.assert_called_once_with(str(ui.batch))
 
 
@@ -598,7 +642,7 @@ def test_failed_or_dependent_dwg_is_not_published(tmp_path, revit_api, monkeypat
     def export(folder, stem, ids, options):
         work = Path(folder)
         if problem != "reference_only":
-            data = b"" if problem == "empty" else b"main"
+            data = b"" if problem == "empty" else _DWG
             (work / (stem + ".dwg")).write_bytes(data)
         if problem in ("reference_only", "extra_dwg"):
             (work / "linked.dwg").write_bytes(b"ref")
@@ -648,10 +692,14 @@ def test_single_file_collision_keeps_existing_main(tmp_path, revit_api, fmt):
     existing.write_bytes(b"existing")
 
     def export(folder, *args):
-        (Path(folder) / existing.name).write_bytes(b"new")
+        path = Path(folder) / existing.name
+        if fmt == "DWG":
+            path.write_bytes(_DWG)
+        else:
+            _write_pdf(path)
         return True
 
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="Имя уже занято"):
         _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=7),
                      str(tmp_path), "План", fmt, SimpleNamespace())
     assert list(tmp_path.iterdir()) == [existing]
@@ -685,3 +733,222 @@ def test_unusable_output_folder_never_calls_revit_export(tmp_path, revit_api):
 def test_view_name_is_safe_for_windows_file_output():
     assert _file_stem("План: этаж 1. ", {":"}) == "План_ этаж 1"
     assert _file_stem("NUL.1", set()) == "_NUL.1"
+
+
+def _run_both(monkeypatch, ui, sheets, export):
+    monkeypatch.setitem(sys.modules, "System.Windows", Mock())
+    controls = Mock()
+    controls.RadioButton.side_effect = SimpleNamespace
+    monkeypatch.setitem(sys.modules, "System.Windows.Controls", controls)
+    ui.switch.show.return_value = "Листы"
+    ui.db.PDFExportOptions = Mock()
+    ui.config.update(formats=["DWG", "PDF"], setups={}, open_folder=True)
+    assert settings._STORE.write(ui.config)
+    ui.collector.return_value.OfClass.return_value = sheets
+    ui.picker.show.side_effect = lambda groups, **kw: [r.item for r in groups["Все листы"]]
+    ui.doc.Export = export
+    run(ui.doc)
+    ui.forms.alert.assert_not_called()
+    return ui.output.print_table.call_args.kwargs["table_data"]
+
+
+def test_postcheck_full_run_with_core_and_cyrillic_names(monkeypatch, export_ui):
+    """Full button flow: options -> files -> real PDF parser -> native adapter
+    protocol substitute -> final file/pair reporting, without a Revit process.
+    """
+    from lowlife import dwg_export_check, email_ai_net
+    ui = export_ui
+    sheet = ui.db.ViewSheet
+    sheets = [sheet(Id=1, SheetNumber="01", Name="План/1", kit="К1"),
+              sheet(Id=2, SheetNumber="01", Name="План/1", kit="К2")]
+    old = ui.batch / "DWG" / "01_План_1.dwg"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+    calls = []
+
+    def core(executable, args, stdin, name, timeout_seconds, working_directory):
+        root = Path(working_directory)
+        assert args == ["/i", str(root / "drawing.dwg"), "/s", str(root / "check.scr"), "/readonly"]
+        assert executable == "accoreconsole.exe" and not stdin and timeout_seconds == 60
+        assert (root / "drawing.dwg").read_bytes() == _DWG
+        calls.append(root)
+        (root / "report.txt").write_bytes(
+            "LLDWG1-UTF8\nL\t0\nL\tS-FNDN\nL\tСтены\nE\t3\nEND\n".encode("utf-8"))
+        return 0, "native substitute", ""
+
+    monkeypatch.setattr(dwg_export_check, "find_core_console", lambda: "accoreconsole.exe")
+    monkeypatch.setattr(email_ai_net, "run_process", core)
+
+    def export(folder, *args):
+        if len(args) == 3:
+            stem, ids, opts = args
+            assert opts.MergedViews
+            (Path(folder) / (stem + ".DWG")).write_bytes(_DWG)
+            (Path(folder) / (stem + ".pcp")).write_bytes(b"plot")
+        else:
+            ids, opts = args
+            assert opts.Combine
+            _write_pdf(Path(folder) / (opts.FileName + ".pdf"))
+        return True
+
+    rows = _run_both(monkeypatch, ui, sheets, export)
+    assert old.read_bytes() == b"old"
+    assert len(set(calls)) == 2 and not any(root.exists() for root in calls)
+    assert [row[3] for row in rows] == ["Проверен", "Проверен", "Пара комплектна"] * 2
+    for kit, stem in [("К1", "01_План_1 (2)"), ("К2", "01_План_1")]:
+        root = ui.batch.parent / kit
+        assert (root / "DWG" / (stem + ".DWG")).read_bytes() == _DWG
+        assert (root / "PDF" / (stem + ".pdf")).read_bytes().startswith(b"%PDF-")
+        assert not list(root.rglob("*.pcp"))
+        assert not list(root.rglob(".ll-*"))
+    ui.open_path.assert_called_once_with(str(ui.batch.parent))
+
+
+@pytest.mark.parametrize("problem", ["wrong_pdf_name", "zero_pdf", "multiple_pages",
+                                    "bad_pdf", "extra_pdf", "xref", "layer_warning",
+                                    "no_console", "core_error"])
+def test_postcheck_current_batch_pairs_and_errors(monkeypatch, export_ui, problem):
+    from lowlife import dwg_export_check
+    ui = export_ui
+    sheets = [ui.db.ViewSheet(Id=1, SheetNumber="01", Name="План"),
+              ui.db.ViewSheet(Id=2, SheetNumber="02", Name="План")]
+    old = ui.batch / "PDF" / "01_План.pdf"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old PDF must not satisfy new pair")
+    monkeypatch.setattr(dwg_export_check, "find_core_console",
+                        lambda: None if problem == "no_console" else "accoreconsole.exe")
+
+    def core(path, executable):
+        if Path(path).name.startswith("01_"):
+            if problem == "xref":
+                return ["0", "S-FNDN"], ["BLOCK: linked"], 1
+            if problem == "layer_warning":
+                return ["0", "S-FNDN-NPLT", "Новый слой"], [], 1
+            if problem == "core_error":
+                raise IOError("Incomplete DWG report")
+        return ["0", "S-FNDN"], [], 1
+
+    monkeypatch.setattr(dwg_export_check, "inspect_dwg", core)
+
+    def export(folder, *args):
+        if len(args) == 3:
+            stem, ids, _ = args
+            (Path(folder) / (stem + ".dwg")).write_bytes(_DWG)
+        else:
+            ids, opts = args
+            path = Path(folder) / (opts.FileName + ".pdf")
+            if ids == [1]:
+                if problem == "wrong_pdf_name":
+                    _write_pdf(path.with_name("wrong.pdf"))
+                    return True
+                if problem == "zero_pdf":
+                    path.write_bytes(b"")
+                    return True
+                if problem == "multiple_pages":
+                    _write_pdf(path, pages=2)
+                    return True
+                if problem == "bad_pdf":
+                    path.write_bytes(b"%PDF-1.4\ncorrupt")
+                    return True
+                if problem == "extra_pdf":
+                    _write_pdf(path.with_name("extra.pdf"))
+            _write_pdf(path)
+        return True
+
+    rows = _run_both(monkeypatch, ui, sheets, export)
+    assert old.read_bytes() == b"old PDF must not satisfy new pair"
+    pdf_bad = problem in ("wrong_pdf_name", "zero_pdf", "multiple_pages", "bad_pdf", "extra_pdf")
+    dwg_bad = problem in ("xref", "core_error")
+    assert (ui.batch / "PDF" / "01_План (2).pdf").exists() is not pdf_bad
+    assert (ui.batch / "DWG" / "01_План (2).dwg").exists() is not dwg_bad
+    assert rows[2][3] == ("Неполная пара" if pdf_bad or dwg_bad else "Пара комплектна")
+    assert rows[5][3] == "Пара комплектна"
+    assert rows[1][3] == ("Ошибка" if pdf_bad else "Проверен")
+    expected = ("Ошибка" if dwg_bad else "Предупреждение" if problem == "layer_warning"
+                else "Не полностью проверен" if problem == "no_console" else "Проверен")
+    assert rows[0][3] == expected
+    if problem == "layer_warning":
+        assert "Новый слой" in rows[0][4] and "S-FNDN-NPLT" not in rows[0][4]
+    assert (ui.batch / "DWG" / "02_План.dwg").exists()
+    assert (ui.batch / "PDF" / "02_План.pdf").exists()
+    assert not list(ui.batch.rglob(".ll-*"))
+    assert not list(ui.batch.rglob("wrong.pdf"))
+    assert not list(ui.batch.rglob("extra.pdf"))
+
+
+def test_pair_final_check_detects_file_missing_after_publication(monkeypatch, export_ui):
+    ui = export_ui
+    sheet = ui.db.ViewSheet(Id=1, SheetNumber="1", Name="План")
+
+    def export(folder, *args):
+        if len(args) == 3:
+            stem, _, _ = args
+            (Path(folder) / (stem + ".dwg")).write_bytes(_DWG)
+        else:
+            _, opts = args
+            # Simulate another process removing the already published DWG.
+            (ui.batch / "DWG" / "1_План.dwg").unlink()
+            _write_pdf(Path(folder) / (opts.FileName + ".pdf"))
+        return True
+
+    rows = _run_both(monkeypatch, ui, [sheet], export)
+    assert [row[3] for row in rows] == ["Ошибка", "Проверен", "Неполная пара"]
+    assert "отсутствует" in rows[0][4]
+
+
+def test_empty_page_is_warning_not_a_certified_visual_check(tmp_path, revit_api):
+    def export(folder, ids, opts):
+        _write_pdf(Path(folder) / (opts.FileName + ".pdf"), content=False)
+        return True
+
+    checked = _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=42),
+                           str(tmp_path), "План", "PDF", SimpleNamespace())
+    assert checked.warnings and not checked.unchecked
+    assert checked.final_path(str(tmp_path)).endswith("План.pdf")
+
+
+@pytest.mark.parametrize("data, empty", [
+    (b" \n% comment without a newline", True),
+    (b"0 0 m 10 10 l S\n% trailing comment", False),
+    (b"   \r\n\t", True),
+])
+def test_pdf_content_handles_comments_at_end_of_stream(tmp_path, data, empty):
+    from lowlife.view_export_check import check_staged
+    _write_pdf(tmp_path / "test.pdf", content=data)
+    assert bool(check_staged(str(tmp_path), "test", "PDF").warnings) is empty
+
+
+@pytest.mark.parametrize("problem", [None, "encrypted", "broken_second_stream"])
+def test_pdf_checks_all_streams_and_rejects_encryption(tmp_path, problem):
+    from lowlife.view_export_check import check_staged
+    writer = PdfFileWriter()
+    page = writer.addBlankPage(200, 200)
+    parts = ArrayObject()
+    for data in (b"0 0 m 10 10 l S\n", b"% comment"):
+        part = DecodedStreamObject()
+        part.setData(data)
+        parts.append(writer._addObject(part.flateEncode()))
+    if problem == "broken_second_stream":
+        parts[1] = NameObject("/NotAStream")
+    page[NameObject("/Contents")] = parts
+    if problem == "encrypted":
+        writer.encrypt("test")
+    with (tmp_path / "test.pdf").open("wb") as stream:
+        writer.write(stream)
+    if problem:
+        with pytest.raises(IOError, match="PDF"):
+            check_staged(str(tmp_path), "test", "PDF")
+    else:
+        assert not check_staged(str(tmp_path), "test", "PDF").warnings
+
+
+@pytest.mark.parametrize("data", [b"invalid", b"AC1027", b"AC1032" + b"\x00" * 64])
+def test_invalid_or_wrong_version_dwg_blocked_without_console(tmp_path, revit_api, data):
+    def export(folder, stem, ids, opts):
+        (Path(folder) / (stem + ".dwg")).write_bytes(data)
+        return True
+
+    with pytest.raises(OSError, match="AC1027"):
+        _export_view(SimpleNamespace(Export=export), SimpleNamespace(Id=42),
+                     str(tmp_path), "План", "DWG", SimpleNamespace())
+    assert not list(tmp_path.iterdir())
