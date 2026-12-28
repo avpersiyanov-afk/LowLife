@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Vector underlays from existing floor plans in a loaded AR link."""
+"""Vector underlays from existing floor plans in an AR document."""
 from Autodesk.Revit import DB
 from System.Collections.Generic import List
 from lowlife.element_ids import id_value
@@ -10,7 +10,8 @@ from lowlife import ar_levels_core as core
 from lowlife.room_explication import _text_param
 from lowlife.loi_fill import get_element_solids
 
-CATS = (DB.BuiltInCategory.OST_Walls, DB.BuiltInCategory.OST_Doors, DB.BuiltInCategory.OST_Rooms)
+CATS = (DB.BuiltInCategory.OST_Walls, DB.BuiltInCategory.OST_Doors,
+        DB.BuiltInCategory.OST_Windows, DB.BuiltInCategory.OST_Rooms)
 
 
 def _priority(view):
@@ -54,8 +55,10 @@ def _sections(el, plane, transform):
     return sections
 
 
-def room_fields(room, number_param):
-    name = core.room_name(_text_param(room, DB.BuiltInParameter.ROOM_NAME))
+def room_fields(room, number_param, keep_parking_name=False):
+    name = _text_param(room, DB.BuiltInParameter.ROOM_NAME)
+    if not keep_parking_name:
+        name = core.room_name(name)
     number = _text_param(room, name=number_param) if number_param else _number(room)
     return dict(name=name, number=number.strip())
 
@@ -68,7 +71,7 @@ def _read_plan(model, view, transform, number_param):
     plane = DB.Plane.CreateByNormalAndOrigin(DB.XYZ.BasisZ, DB.XYZ(0, 0, z))
     opts = DB.Options()
     opts.View = view
-    walls, doors, rooms = [], [], []
+    walls, openings, rooms = [], [], []
     skipped = 0
     categories = DB.ElementMulticategoryFilter(List[DB.BuiltInCategory](list(CATS)))
     elements = DB.FilteredElementCollector(model, view.Id).WherePasses(categories)
@@ -98,17 +101,18 @@ def _read_plan(model, view, transform, number_param):
                     if not paths:
                         raise
                 if paths:
-                    doors.append(paths)
+                    openings.append(paths)
                 else:
                     skipped += 1
         except Exception:
             skipped += 1
-    if walls or doors or rooms:
-        return dict(view=safe_name(view), walls=walls, doors=doors, rooms=rooms, skipped=skipped)
+    if walls or openings or rooms:
+        return dict(view=safe_name(view), walls=walls, openings=openings, rooms=rooms, skipped=skipped)
 
 
-def collect(link, level_ids, number_param):
-    model = link.GetLinkDocument()
+def collect(model, transform, level_ids, number_param):
+    if not level_ids:
+        return {}
     selected = {}
     for view in DB.FilteredElementCollector(model).OfClass(DB.ViewPlan):
         if view.IsTemplate or view.ViewType != DB.ViewType.FloorPlan or not view.GenLevel:
@@ -122,7 +126,7 @@ def collect(link, level_ids, number_param):
     plans = {}
     for uid, (_, view) in selected.items():
         try:
-            plans[uid] = _read_plan(model, view, link.GetTotalTransform(), number_param)
+            plans[uid] = _read_plan(model, view, transform, number_param)
         except Exception:
             from pyrevit import script
             script.get_logger().warning("AR underlay failed: %s", view.Id, exc_info=True)
