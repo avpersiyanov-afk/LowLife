@@ -3763,6 +3763,20 @@ uses the shared params.read_project_parameter reader and its own parameter setti
 
 ### opening_levels.py / opening_levels_core.py
 
+`issue_stage` classifies VIS-local wall centres against project zero and KR slab
+levels with the first-floor exception. `opening_tasks_ui.choose_stage` counts
+boxes or plans. `box_revisions.stage_plans` scopes snapshots and keeps the
+other stage intact during freeze. `export_plans` uses `hide_excluded` in a
+rolled-back transaction group for mixed plans and delegates to `export_task_dwgs`.
+
+`opening_tasks_ui.place_drafts` serves both the VIS window and the Tools shortcut.
+`tray_boxes.scope_bounds` aligns the crossing test with the Revit scope edges.
+The automatic stage filter uses the merged opening, including ZNP.
+`snapshot_item` records issued VIS geometry in the same transaction as the release.
+`issued_plans` reads that history by building and level instead of using DWG as
+a revision baseline. `opening_tasks_revit.linked_geometry` also handles older
+issues in recipient coordinates. Only the revision command advances KR revisions.
+
 Shared box-level resolver for VIS/KR/AR tasks and tray boxes. Pierced floor level
 or downward solid intersection with floors/foundations from the same selected source.
 Assigned source level names are parsed by the existing shared mask from

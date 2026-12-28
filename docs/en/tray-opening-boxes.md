@@ -1,21 +1,19 @@
 [Русский](../tray-opening-boxes.md) | **English**
 
-# Create intersection boxes
+# Place boxes
 
-Use this Tools command to place temporary boxes in the active model for manual handover of coordination views. Review and share the views yourself. This command does not cut openings, issue tasks or change issue statuses. Use [VIS](opening-tasks.md) for exchanges with KR and AR.
+This Tools command runs the first step of [VIS–KR issue](opening-tasks.md). It creates or updates the same drafts, positions and tagged plans as VIS. Use VIS to check and issue tasks. The first issue sets revision 1. Use **Issue task revision** for subsequent changes.
 
 ## Setup
 
 Open **Shift + click** settings. Load a level-based or work-plane-based family. The default search looks for «бокс» in the family name and «временный» in the type name. Set the insertion point to center or bottom center. Check width, depth and height parameter names. The tool writes instance dimensions or creates and reuses sized types.
 
-Specify a text instance parameter for the host filter. Walls receive «стена» and floors and roofs receive «перекрытие». Check the report for write failures. In a workshared model the default workset search uses «боксы». Clear the field to use the active workset.
-
-Search this model, all instances of one loaded link or this model and all loaded links. Choose walls, floors and roofs, or both groups.
+The host classification parameter is optional. Configure the task status and description fields in VIS. Choose a KR link when placing drafts.
 
 ## Placement
 
 1. Review the EIR clearance and ZNP increase on the example diagram. Actual sizes come from the selected routes.
-2. Choose the entire project, one or more scope boxes or manual selection. Scope boxes filter by the final opening center. Manual mode accepts preselected elements and their local tags.
+2. Choose automatic placement throughout the model, below zero or at and above zero. Alternatively, select routes or one or more scope boxes. Scope boxes limit placement by crossing centre. The first stage includes first-floor slabs.
 3. Select straight cable trays, ducts, pipes and conduits in the active model. Duct and pipe insulation is included. Curved and flexible runs and fittings are excluded.
 4. Choose a family type and workset if several match. New boxes receive the Revit username, date and time in Comments. Review the pyRevit report with links to routes and boxes before sharing your view.
 
@@ -92,9 +90,9 @@ the model title. Visible categories include walls, floors, architectural and
 structural columns, beams, foundations and roofs. These additional links do
 not expand the placement or clash detection scope.
 
-- Set the discipline in settings or leave it blank to use the VIS discipline. Set the exact position text parameter name or leave it blank to find a unique writable instance text field whose name ends in the words «Позиция» and «Текст». A failed position write rolls back that box.
+- Set the discipline for positions in VIS settings.
 - Numbering is independent for each discipline, floor and host kind. The first wall boxes on floor 2 are **СС-2.С.1** and **СС-2.С.2**. The first floor box is **СС-2.П.1**. Roofs share the floor sequence. Existing positions stay stable within their sequence. New numbers follow the highest occupied number.
-- Open the floor plans from the report. Both commands refresh their own plans on affected levels, including previously placed boxes and corresponding structures. VIS plans are separate by recipient. Placement creates floor plans only.
+- Open the plans from the report. Both entry points refresh the same VIS–KR plans on affected levels, including existing boxes and corresponding structures.
 - Red indicates an overlap, misalignment or clearance conflict. Touching alone does not count. Blue means clear, orange indicates an incomplete check or an item to review. See the report for the model and neighboring element IDs.
 - Under **Shift + click → Coordination plans → Box tag type**, leave **Automatic by position** to match the exact position or select a loaded family and type. An explicit tag displays its own fields, such as type name or comments. The box position parameter is preserved.
 - The list uses the saved box category and includes multi-category tags. After changing the box family, save the settings and reopen them. VIS has its own tag choice.
@@ -106,4 +104,4 @@ Coordination plans use wireframe with heavier colored box outlines. The scale is
 
 The tool updates its own box for the same route, host and link instance, preserving identity. It checks the position, orientation, level and dimensions. Levels come from the host or, for walls, a support below the crossing in the same source. Failed changes roll back per crossing.
 
-Unlinked legacy boxes, copies and VIS boxes at the crossing are reported and left untouched. If routes are replaced or removed or a crossing disappears, review obsolete boxes manually. The tool does not delete them.
+VIS drafts with saved source and host identities are updated in place. Check legacy unlinked boxes and copies manually.

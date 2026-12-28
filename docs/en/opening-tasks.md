@@ -35,26 +35,14 @@ Missing optional issue fields produce a warning. The release remains in JSON and
 ## Separate AR exchange
 
 The VIS action is “Issue VIS-KR tasks”; the KR action is “Accept KR tasks”.
-For architecture, use “Drafts for AR”, select the AR model link, then select
-the new drafts and choose “Issue VIS-AR tasks”. Save VIS and reload its link
-in AR. Open the separate AR interface, configure the same project code and
-use “Accept AR tasks”. AR also supports showing hosts, merging compatible
-tasks, comments and withdrawal processing. Save AR, reload its link in VIS
-and use “Confirm AR results”.
-
-The VIS table has a recipient column and filter. AR has independent settings,
-receipts and decision history. Only released tasks addressed to the current
-recipient model are received. Legacy drafts default to KR; create new AR
-drafts rather than readdressing an issued KR task. Direct rectangular wall/floor
-openings are supported; automatic finish cutting from linked KR openings is
-a separate workflow and is not implemented by this action.
+VIS currently issues tasks to KR only. Existing AR tasks remain in the model. The AR receiver interface remains available.
 
 ## Setup
 
 Shift-click each command. Set the same project code, and a writable text instance
 parameter for box JSON (required for VIS, optional for KR). VIS also sets its discipline, box family, size parameters,
 host filter parameter, EIR clearance and optional ZNP increase. Names are project
-settings, never hardcoded. These settings are separate from the original tray tool.
+settings. Both entry points use the same VIS settings.
 VIS must link KR; KR must link VIS. Tasks target the actual model and host identity.
 Do not duplicate a model with its identifiers for another project.
 
@@ -270,20 +258,30 @@ Inclined VIS passages project the actual connector section frame along the route
 onto both host faces and include drift through host thickness. Round sections use
 elliptical projection bounds; rectangular sections include roll. Oval profiles use
 a conservative rectangular envelope. Insulation precedes EIR and ZNP clearances.
-Boxes and native openings remain rectangular and aligned to the host. For manual handover use
-[Create intersection boxes](tray-opening-boxes.md) for slanted walls or inclined routes through pitched roofs.
-Slanted wall cutting remains unsupported. Re-place and reissue changed drafts.
+Boxes and native openings remain rectangular. Slanted wall cutting remains unsupported. Repeat placement and use Issue task revision to review changes.
 
 
 ## Opening alignment check
 
 VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edge gap on the same wall. The full box including EIR and ZNP must fit above the opening within its width. This check never moves the box. Misaligned boxes appear red on the plan. The report shows **Not aligned above the opening** and the opening ID. The note and green outline indicate the proposed move. Run additional clearance checks on KR walls and slabs separately. The report repeats the guidance. VIS checks for other proposed boxes on this plan and other refreshed plans in the model. See [shared placement rules](tray-opening-boxes.md).
 
+## Two-stage VIS–KR issue
+
+Use **Place boxes** from Tools or from VIS. Both create the same drafts. Choose a building and search the entire model, either stage, selected routes or one or more scope boxes. Stage selection uses the final merged opening. Scope boxes limit crossings by centre, including rotation and height. Choose the KR link and review the results. Refresh the VIS list, select the building and drafts, click **Issue VIS-KR tasks** and choose the stage. Each new task starts at revision 1. The initial issue command skips previously issued tasks.
+
+- **Issue below 0** includes wall boxes centred below VIS project zero, slabs on KR levels below zero and all first-floor slabs.
+- **Issue above 0** includes wall boxes centred at or above project zero and the remaining slabs.
+- **Both stages** includes all selected tasks.
+
+Use the VIS project base point for zero. A centre 2.575 m above a floor at −2.350 m belongs to stage two (+0.225 m). Slab levels use the KR elevation transformed into VIS coordinates. The level mask identifies the first floor. Matching a different AR plan elevation keeps the box in place.
+
+Choose the same stage when freezing DWGs and issuing a revision. The dialog counts plans for these actions. A mixed plan counts towards both stages. The export temporarily hides boxes and marks from the other stage and retains its previous snapshot. For a task that crosses zero, choose **Both stages** to review both positions.
+
 ## Reissuing a correction and reviewing it in KR
 
 1. Place boxes and review the coordination plans and interactive HTML. VIS and KR have separate wall and slab coordination plans per level. The {Конструкция} token controls where the type appears in the name. Wall and slab DWG task plans also use separate views and a configurable task mask. Clean views exclude routes. VIS coordination plans show source routes in purple. Routes hidden by Revit, including alternative design options, appear as teal projections refreshed with the view. KR displays their projected outlines from the loaded links. Refresh after reloading links. Moving clashing boxes and checking KR rules are independent actions. Check routing after any move. Repeating placement recalculates boxes from their routes.
-2. After review, freeze and export the selected clean task plans. Each plan retains its latest baseline only after the package passes DWG export checks. DWGs are reference copies for the project lead and for a second screen. Issue tasks separately and synchronize the VIS model.
-3. After routing changes, repeat placement on affected levels. Before freezing again, use **Issue task revision**. The interactive report compares new, moved and changed openings with the last DWG export. Dashed outlines show previous footprints and ΔXYZ shows displacement in millimetres. An initial baseline is required.
+2. Issue the reviewed tasks and synchronize VIS. Use **Freeze and export DWG** for a reference copy. Exporting a DWG leaves the issue history unchanged.
+3. After routing changes, repeat placement and review. Use **Issue task revision** for the selected building and stage. The report compares openings with the last confirmed KR issue, even without a DWG. Confirm to issue changes and export affected task plans. Changed openings advance one revision. New ones start at 1. Cancelling or failing export keeps the previous revision numbers.
 4. Preserve box and task identity. Explicitly withdraw obsolete tasks if replacing a host or route creates a new box. Review the counts and plans, confirm and pick a folder. VIS issues changes to KR and exports only affected clean task plans with a legend. Failed export rolls back both publication and baseline changes. A route change away from the crossing need not change the issued opening. Synchronize the model.
 5. In KR, reload existing VIS links. Coordinate all VIS disciplines to refresh level plans for issued tasks addressed to this project and KR model. The legend shows new outlines in green, changed in orange, previous in purple, withdrawn in red and accepted in blue. Each component of a merged opening is compared separately. Before acceptance the comparison uses VIS issue history.
 6. Compare the issued outlines with linked boxes. An exclamation mark warns of a missing or changed box. Resolve discrepancies with VIS. Accept tasks and process withdrawals separately. Refreshing coordination plans does not cut openings. DWG import is unnecessary.
@@ -299,7 +297,7 @@ beams, foundations and roofs. The task host link remains visible even with
 a custom name. No links are loaded automatically. The recipient still determines
 which tasks appear. Context links do not change clash checks or issue routing.
 
-VIS shares placement and route grouping with [Create intersection boxes](tray-opening-boxes.md). VIS retains drafts for subsequent issue. A coordination position is separate from task number and status. Repeating placement does not publish a revision.
+VIS shares placement and route grouping with [Place boxes](tray-opening-boxes.md). VIS retains drafts for subsequent issue. A coordination position is separate from task number and status. Repeating placement does not publish a revision.
 
 VIS refreshes a floor plan for each affected level and recipient, showing structures and labeled boxes. In **Settings → Coordination plans → Box tag type**, select a loaded tag or keep **Automatic by position**. The selected type displays its own fields. If it is unavailable or empty, VIS adds a position text leader and a warning. VIS saves the choice independently and applies it on the next placement. Red indicates overlap with a neighboring wall, slab or roof in the checked links. Blue means clear and orange means an incomplete check. The report lists plan links and neighboring element IDs. Status-based 3D views remain a separate command.
 
@@ -361,7 +359,7 @@ by that fallback. Successful primary mappings are preserved.
 VIS wall/floor classification is optional and separate from issue status. It is
 not inherited automatically from shared defaults; unavailable fields are skipped
 without placement warnings. Valid explicitly configured classification fields
-still receive wall/floor values. The legacy tray button keeps strict validation.
+still receive wall/floor values. Both entry points share this check.
 
 
 The identity fallback ignores a recognized trailing auxiliary annotation, e.g.

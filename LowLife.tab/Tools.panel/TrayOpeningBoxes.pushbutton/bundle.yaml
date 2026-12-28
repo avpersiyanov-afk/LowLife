@@ -1,16 +1,10 @@
-title: "Создать боксы\nна пересечениях"
-title_en: "Create intersection\nboxes"
+title: "Расставить\nбоксы"
+title_en: "Place\nboxes"
 tooltip: |
-  Расставляет боксы для ручной передачи координационных видов без выдачи заданий ВИС.
-  Выберите прямые лотки, трубы, воздуховоды или кабельные трубы, области видимости или весь проект.
-  Учитывает изоляцию, запасы EIR и ЗНП, наклонные стены, перекрытия и кровли в модели и связях.
-  Обновляет позиции и планы по этажам с марками. Красным выделяет боксы, задевающие соседние конструкции.
-
-  Shift+клик — семейство, параметры, рабочий набор, запасы и модели для поиска.
+  Создаёт и обновляет черновики ВИС–КР, позиции и планы с марками.
+  Выберите этап, всю модель, коммуникации вручную или скопбоксы.
+  Для выдачи и ревизий откройте ВИС. Shift+клик — настройки ВИС.
 tooltip_en: |
-  Places boxes for manual coordination view handover without issuing VIS tasks.
-  Select straight trays, pipes, ducts or conduits, scope boxes or the entire project.
-  Accounts for insulation, EIR and ZNP allowances, slanted walls, floors and roofs in this model and links.
-  Updates positions and labeled floor plans. Red boxes overlap neighboring structures.
-
-  Shift+click — family, parameters, workset, allowances and models to check.
+  Create or update VIS–KR drafts, positions and tagged plans.
+  Choose a stage, the whole model, individual routes or scope boxes.
+  Open VIS to issue or revise tasks. Shift+click for VIS settings.

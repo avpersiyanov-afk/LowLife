@@ -87,9 +87,7 @@ class Handler(IExternalEventHandler):
             settings=cfg.for_document(settings_form.get_settings_silent(),w.document)
             settings['_skipped_issue_fields']=set()
             settings['opening_object_part']=w.object_part
-            settings['opening_recipient']=w.role if w.role in ('KR','AR') else ('AR' if action.endswith('_ar') else 'KR')
-            if action in ('place_ar','issue_ar','confirm_ar'):
-                action=action[:-3]
+            settings['opening_recipient']='AR' if w.role=='AR' else 'KR'
             if w.role=='AR' and action.startswith('ar_'):
                 action=action[3:]
             if action=='project_code':
@@ -185,8 +183,7 @@ class Handler(IExternalEventHandler):
                 from lowlife.opening_tasks_views import run
                 run()
             elif action=='place':
-                settings_form.require(settings,['opening_json_param','opening_status_param','box_width_param','box_depth_param','box_height_param'])
-                flow.place(settings)
+                flow.place_drafts(settings_form,settings)
             elif action=='box_revision':
                 settings_form.require(settings,['opening_discipline','opening_json_param','opening_status_param'])
                 flow.after_placement(settings,action)
@@ -332,9 +329,11 @@ class TaskWindow(forms.WPFWindow):
         self.heading.ToolTip=tr(u'Обмен: сохраните/синхронизируйте свою модель, обновите связь смежника в Revit, затем нажмите «Обновить обмен». Данные показаны по последней загруженной версии связи.',u'Exchange: save/synchronize your model, reload the other discipline link in Revit, then click Refresh exchange. Results reflect the last loaded link version.')
         self.exchange_text=tr(u'Сохраните или синхронизируйте модель. После обновления RVT-связи нажмите «Обновить обмен».',
                               u'Save or synchronize the model. After reloading the RVT link, click Refresh exchange.')
+        from System.Windows import Visibility
         if role!='VIS':
-            from System.Windows import Visibility
             self.part_choice.Visibility=Visibility.Collapsed
+        else:
+            self.recipient_filter.Visibility=Visibility.Collapsed
         self.filter_controls=[('remark_number',self.remark_filter,tr(u'Все замечания',u'All remarks')),
             ('object_part',self.part_filter,tr(u'Все номера корпусов',u'All building numbers')),
             ('status',self.state,tr(u'Все статусы',u'All statuses')),
@@ -359,6 +358,8 @@ class TaskWindow(forms.WPFWindow):
             ('Comment',tr(u'Замечание',u'Comment'),220),
             ('Date',tr(u'Дата выдачи',u'Issue date'),155),('Sizes',tr(u'Размеры, мм',u'Sizes, mm'),150)]
         for key,label,width in self.columns:
+            if role=='VIS' and key=='Recipient':
+                continue
             if role!='VIS' and key=='Result':
                 continue  # the receiving team's own decision is already in Status
             if key=='ObjectPart' and role=='VIS':
@@ -413,7 +414,7 @@ class TaskWindow(forms.WPFWindow):
             'journal_status':tr(u'Состояние отправки',u'Send status'),
             'parts_refresh':tr(u'Обновить номера корпусов',u'Refresh building numbers'),
             'journal_setup':tr(u'Подключение таблицы',u'Sheet connection')})
-        quick=('refresh','comment','summary')
+        quick=('refresh','comment') if role=='VIS' else ('refresh','comment','summary')
         for title,actions in manifest.action_groups(role):
             tab=TabItem()
             tab.Header=tr(title)
@@ -522,7 +523,7 @@ class TaskWindow(forms.WPFWindow):
             found=set()
             for inst in FilteredElementCollector(self.document).OfClass(FamilyInstance):
                 data=api.metadata(inst)
-                if not data or data['owner_uid']!=inst.UniqueId:
+                if not data or data['owner_uid']!=inst.UniqueId or data.get('recipient','KR')!='KR':
                     continue
                 r=registry['tasks'].get(data['task_id'])
                 if r and r['project']!=self.project_code:
@@ -530,7 +531,7 @@ class TaskWindow(forms.WPFWindow):
                 found.add(data['task_id'])
                 self.rows.append(self.row(data['task_id'],inst.UniqueId,r,settings,inst=inst,data=data))
             for tid,r in registry['tasks'].items():
-                if tid not in found and r['project']==settings.get('opening_project'):
+                if tid not in found and r['project']==settings.get('opening_project') and r.get('recipient','KR')=='KR':
                     self.rows.append(self.row(tid,r['owner_uid'],r,settings,True))
         elif settings.get('opening_project'):
             remark_map=remarks.latest_by_task(registry,settings['opening_project'],self.role)
@@ -759,6 +760,8 @@ class TaskWindow(forms.WPFWindow):
             for column,key in [('Discussion','discussion'),('ObjectPart','object_part'),('Number','number'),('Status','status'),('Recipient','recipient'),('Discipline','discipline'),('Model','model'),
                                ('Result','result'),('RemarkNumber','remark_number'),('ReplyRevision','reply_revision'),('Comment','comment'),('NextAction','next_action'),
                                ('Level','level'),('Kind','kind'),('Issue','issue'),('Revision','revision'),('Date','date'),('Sizes','sizes')]:
+                if key=='revision' and self.role=='VIS' and not row[key]:
+                    continue
                 item[column]=row[key]
             table.Rows.Add(item)
         self.rendering=True

@@ -81,7 +81,7 @@ def source_ids(record):
     return sorted(set(record.get('source_uids', [])) | set([record['source_uid']]))
 
 
-def issue(registry, drafts, project, discipline, author, when, recipient='KR',windows_user=''):
+def issue(registry, drafts, project, discipline, author, when, recipient='KR',windows_user='',initial_only=False):
     """Explicit selected scope. Missing tasks NEVER become withdrawn implicitly."""
     validate_recipient(recipient)
     if not project.strip() or not discipline.strip():
@@ -107,6 +107,8 @@ def issue(registry, drafts, project, discipline, author, when, recipient='KR',wi
                                 u'Cannot clear the building number of an issued task.'))
         if old and (old['source_model'] != draft['source_model'] or old['project'] != project):
             raise ValueError(tr(u'Конфликт идентификатора задания или кода проекта',u'Task identity or project conflict'))
+        if old and initial_only:
+            continue
         if (old and old['status'] == 'issued' and geometry_equal(old['geometry'], draft['geometry'])
                 and source_ids(old) == source_ids(draft) and old['discipline'] == discipline
                 and old.get('object_part','')==draft.get('object_part','')
@@ -130,13 +132,15 @@ def issue(registry, drafts, project, discipline, author, when, recipient='KR',wi
     return result, changes
 
 
-def withdraw(registry, task_ids, author, when,windows_user=''):
+def withdraw(registry, task_ids, author, when,windows_user='',keep_revision=False):
     result, changes = copy.deepcopy(registry), []
     for tid in set(task_ids):
         record = result['tasks'][tid]
         if record['status'] == 'withdrawn':
             continue
-        record.update(status='withdrawn', revision=record['revision']+1, issued_at=when, author=author)
+        if not keep_revision or record.get('recipient','KR')!='KR':
+            record['revision'] += 1
+        record.update(status='withdrawn', issued_at=when, author=author)
         if windows_user:
             record.update(revit_user=author,windows_user=windows_user)
         changes.append(copy.deepcopy(record))

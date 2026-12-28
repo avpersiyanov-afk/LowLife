@@ -50,6 +50,14 @@ def host_geometry(inst, data, source):
     return result
 
 
+def linked_geometry(geometry,link):
+    """Transform a saved geometry from a linked model into this document."""
+    transform=link.GetTotalTransform()
+    xyz=transform.OfPoint(boxes._xyz([boxes.ft(x) for x in geometry['center_mm']]))
+    return dict(geometry,center_mm=[boxes.mm(x) for x in boxes._t(xyz)],
+                x_dir=list(boxes._t(transform.OfVector(boxes._xyz(geometry['x_dir'])))))
+
+
 def draft_writer(doc, source, settings, registry):
     recipient = settings.get('opening_recipient','KR')
     core.validate_recipient(recipient)
@@ -135,13 +143,18 @@ def prepare_drafts(doc, elements, settings):
 def publish(doc, elements, settings):
     drafts = prepare_drafts(doc,elements,settings)
     registry, changes = core.issue(store.registry(doc), drafts, settings['opening_project'],
-                                   settings['opening_discipline'],doc.Application.Username,now(),settings.get('opening_recipient','KR'),windows_user=windows_user())
+                                   settings['opening_discipline'],doc.Application.Username,now(),settings.get('opening_recipient','KR'),windows_user=windows_user(),
+                                   initial_only=settings.get('opening_recipient','KR')=='KR' and not settings.get('_issue_revision'))
     by_id = {d['task_id']: e for d,e in zip(drafts,elements)}
     for record in changes:
         inst=by_id[record['task_id']]
         data=metadata(inst)
         data['object_part']=record.get('object_part','')
         data.update(source_model=record['source_model'],host_model=record['geometry']['host_model'])
+        if record['recipient']=='KR':
+            from lowlife import box_revisions
+            registry.setdefault('vis_snapshots',{})[record['task_id']] = box_revisions.snapshot_item(
+                inst, data, data.get('route_stamp',{}), False)
         store.write(inst,data)
         store.set_parameter(by_id[record['task_id']],settings['opening_json_param'],record)
         visible_issue(by_id[record['task_id']],settings,record)
@@ -172,7 +185,7 @@ def retract(doc, task_ids, settings):
         if (host and host.ProjectInformation.UniqueId==geometry['host_model'] and
                 host.GetElement(geometry['host_uid']) is not None):
             task['geometry']=dict(geometry,host_model=store.model_id(host))
-    registry, changes = core.withdraw(local,task_ids,doc.Application.Username,now(),windows_user=windows_user())
+    registry, changes = core.withdraw(local,task_ids,doc.Application.Username,now(),windows_user=windows_user(),keep_revision=True)
     for record in changes:
         inst = doc.GetElement(record['owner_uid'])
         if inst:

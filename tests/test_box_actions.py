@@ -348,3 +348,105 @@ def test_hidden_design_option_uses_projection_only_for_hidden_routes(monkeypatch
     doc=NS(Regenerate=lambda:None)
     assert scope['show_hidden_routes'](doc,plan,[visible])==([],[])
     assert scope['show_hidden_routes'](doc,plan,[visible,hidden])==(['option'],['option'])
+
+
+def test_issue_stage_scopes_mixed_and_vacated_plans_and_preserves_other_baseline(monkeypatch):
+    import lowlife
+    from types import SimpleNamespace as NS
+    from lowlife.box_revisions import stage_plans, freeze
+    def wall(uid,z):
+        return dict(owner_uid=uid,geometry=dict(kind='wall',center_mm=[0,0,z]))
+    a,b,c=wall('a',-70),wall('b',200),wall('c',-200)
+    previous=dict(items={'B':b},version=2,folder='old')
+    info=dict(members=['a','b'],baseline=previous)
+    empty=dict(members=[],baseline=dict(items={'C':c}))
+    plans=[('mixed',info,{'A':a,'B':b}),('old',empty,{})]
+    def select(stage):
+        return stage_plans(plans,None,0,lambda groups:stage)
+    assert select('all')==plans
+    assert not select(None)
+    assert [row[2] for row in select('above')]==[{'B':b}]
+    below=select('below')
+    assert [row[2] for row in below]==[{'A':a},{}]
+    assert not below[0][1].get('baseline')
+    assert below[1][1]['baseline']['items']=={'C':c}
+    saved={}
+    monkeypatch.setattr(lowlife,'opening_tasks_storage',NS(write=lambda key,item:saved.update({key:item})),raising=False)
+    freeze(below,'now','new')
+    assert saved['mixed']['baseline']['items']=={'A':a,'B':b}
+    assert saved['mixed']['members']==['a','b']
+    assert saved['mixed']['baseline']['stages']['above']['folder']=='old'
+    assert saved['mixed']['baseline']['stages']['below']['folder']=='new'
+    assert saved['old']['baseline']['items']=={}
+    assert info['baseline']==previous
+    empty['baseline']['items']={'B':c}
+    for stage in ('below','above'):
+        with pytest.raises(ValueError):
+            select(stage)
+    assert select('all')==plans
+
+
+@pytest.mark.parametrize('failed',[True,False])
+def test_stage_export_restores_full_plan_even_on_dwg_failure(monkeypatch,failed):
+    import lowlife,sys
+    from types import SimpleNamespace as NS
+    from contextlib import nullcontext
+    from lowlife import box_revisions as br
+    events=[]
+    class Group:
+        def Start(self): events.append('start')
+        def GetStatus(self): return 1
+        def RollBack(self): events.append('restore')
+        def Dispose(self): events.append('dispose')
+    def export(doc,views,folder):
+        assert views==['mixed','full']
+        events.append('export')
+        if failed:
+            raise IOError('dwg')
+    monkeypatch.setitem(sys.modules,'pyrevit',NS(
+        DB=NS(TransactionGroup=lambda *a:Group(),TransactionStatus=NS(Started=1)),
+        revit=NS(Transaction=lambda *a:nullcontext())))
+    monkeypatch.setattr(lowlife,'view_export',NS(export_task_dwgs=export),raising=False)
+    monkeypatch.setattr(br,'hide_excluded',lambda doc,view,info:events.append(view) or [])
+    plans=[('mixed',dict(_excluded={'a':{}}),{}),('full',{}, {})]
+    if failed:
+        with pytest.raises(IOError):
+            br.export_plans(None,plans,'folder')
+    else:
+        br.export_plans(None,plans,'folder')
+    assert events==['start','mixed','export','restore','dispose']
+
+
+def test_revision_uses_issued_records_only_not_dwg_or_another_building():
+    from lowlife.box_revisions import issued_plans, revision_scope
+    def box(uid,z,part):
+        g=dict(kind='wall',center_mm=[0,0,z],size_mm=[300,210,400],host_uid='w',host_model='kr',x_dir=[1,0,0])
+        return dict(owner_uid=uid,geometry=g,level=dict(box_level_uid='L'),position=uid,
+                    object_part=part,status='issued',source_uid=uid)
+    first,other=box('a',-70,'P'),box('b',200,'Q')
+    moved=box('a',-120,'P')
+    current={'A':moved,'B':other}
+    info=dict(members=['a','b'],level_uid='L',kind='wall',baseline=dict(items=current))
+    settings=dict(opening_project='project',opening_object_part='P')
+    plans=[('plan',info,current)]
+    registry=dict(tasks={})
+    with pytest.raises(ValueError):
+        issued_plans(plans,registry,settings,None)
+    registry['tasks']['A']=dict(first,project='project')
+    registry['vis_snapshots']={'A':first}
+    scoped=issued_plans(plans,registry,settings,None)
+    assert scoped[0][2]=={'A':moved}
+    assert scoped[0][1]['_excluded']=={'B':other}
+    changes,missing=revision_scope(scoped)
+    assert changes==[('plan',[('moved',first,moved)],{'A'})] and not missing
+    assert info['baseline']['items']==current
+    registry['vis_snapshots']['A']=moved
+    assert revision_scope(issued_plans(plans,registry,settings,None))==([],{})
+    registry['tasks']['B']=dict(other,project='project',object_part='P',status='withdrawn')
+    current['B']=dict(other,object_part='P')
+    assert set(issued_plans(plans,registry,settings,None)[0][2])=={'A'}
+    current['A']=dict(moved,level=dict(box_level_uid='L2'))
+    target=dict(info,level_uid='L2',members=['a'])
+    moved_plans=[('vacated',dict(info,members=[]),{}),('target',target,{'A':current['A']})]
+    scoped=issued_plans(moved_plans,registry,settings,None)
+    assert [plan for plan,_,_ in revision_scope(scoped)[0]]==['vacated','target']

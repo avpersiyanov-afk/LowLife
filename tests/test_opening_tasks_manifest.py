@@ -10,7 +10,7 @@ ROOT=Path(__file__).parents[1]
 def test_roles_have_disjoint_business_actions():
     vis={key for key,label in m.actions('VIS')}
     kr={key for key,label in m.actions('KR')}
-    assert vis=={'box_kr','box_move','box_revision','box_fix','place','place_ar','issue','issue_ar','confirm_ar','withdraw','confirm','remark_show','focus','control','neighbors','delete_boxes','change_part'}
+    assert vis=={'box_kr','box_move','box_revision','box_fix','place','issue','withdraw','confirm','remark_show','focus','control','neighbors','delete_boxes','change_part'}
     assert kr=={'vis_plans','show','agree','accept','merge','reject','remove','structures','kr_plans','kr_sections'}
     assert not vis.intersection(kr)
     for key in kr:
@@ -81,15 +81,32 @@ def test_hvac_spelling_and_legacy_alias_resolve_to_same_discipline():
 def test_workflow_groups_cover_every_role_action_once(role):
     groups=m.action_groups(role)
     grouped=[action for title,actions in groups for action in actions]
-    expected={action for action,label in m.actions(role)}|set(m.COMMON)
+    expected={action for action,label in m.actions(role)}|set(m.COMMON if role!='VIS' else m.VIS_COMMON)
     assert set(grouped)==expected
     assert len(grouped)==len(set(grouped))
     for action in grouped:
         assert m.validate_action(role,action)==action
 
 
-@pytest.mark.parametrize('role',['VIS','KR','AR'])
-def test_journal_status_is_in_exchange_tab_for_every_role(role):
+@pytest.mark.parametrize('role',['KR','AR'])
+def test_journal_status_is_in_receiver_exchange_tab(role):
     exchange=dict(m.action_groups(role))[u'Обмен']
     assert 'journal_status' in exchange
     assert m.validate_action(role,'journal_status')=='journal_status'
+
+
+def test_vis_only_offers_kr_workflow_and_standalone_button_creates_same_drafts():
+    actions=[action for _,group in m.action_groups('VIS') for action in group]
+    assert actions.index('place') < actions.index('issue') < actions.index('box_revision')
+    assert {'box_kr','box_move','box_fix','confirm','withdraw','settings','refresh'} <= set(actions)
+    for name in ('place_ar','issue_ar','confirm_ar','summary','journal_open'):
+        assert name not in actions
+        with pytest.raises(ValueError):
+            m.validate_action('VIS',name)
+    path=ROOT/'LowLife.tab/Tools.panel/TrayOpeningBoxes.pushbutton/script.py'
+    module=ast.parse(path.read_text(encoding='utf-8'))
+    calls=[call for call in ast.walk(module) if isinstance(call,ast.Call)
+           and isinstance(call.func,ast.Attribute) and call.func.attr=='run']
+    assert len(calls)==1
+    assert ast.literal_eval(calls[0].args[0])=='VIS'
+    assert ast.literal_eval(calls[0].keywords[0].value)=='place'

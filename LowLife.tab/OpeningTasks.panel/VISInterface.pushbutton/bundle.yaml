@@ -1,6 +1,6 @@
 title: ВИС
 title_en: VIS
-tooltip: Подготовка и выдача заданий КР/АР, контроль ответов и автоматический Google-журнал. Shift+клик — настройки с пояснениями.
-tooltip_en: Prepare and issue KR/AR tasks, review replies and update the Google journal automatically. Shift+click for settings with explanations.
+tooltip: Расстановка боксов, проверка, выдача заданий КР, DWG, ревизии и ответы КР. Shift+клик — настройки.
+tooltip_en: Place boxes, check and issue KR tasks, export DWGs, revise and review KR replies. Shift+click for settings.
 engine:
   persistent: true
