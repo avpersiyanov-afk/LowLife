@@ -7,7 +7,7 @@ from lowlife import tray_boxes_core as core
 ROOT=Path(__file__).parents[1]
 
 
-def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", centers=None):
+def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", centers=None, stage=None, zero=0):
     """All four axes are inside the neighboring family's expanded bounds."""
     import sys
     from unittest.mock import Mock
@@ -82,7 +82,7 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", c
     exec(compile(ast.Module(body=methods,type_ignores=[]),'place','exec'),scope)
     settings=dict(opening_increase=increase,opening_json_param='',box_width_param='w',
                   box_depth_param='d',box_height_param='h')
-    settings.update(box_family_words='box',opening_discipline='СС')
+    settings.update(box_family_words='box',opening_discipline='СС',_opening_stage=stage,_opening_zero_mm=zero)
     def place(rr):
         result=scope['place'](doc,rr,source,symbol,settings,None)
         return result.entries,[(r.Id,msg) for r,c,msg in result.failed]
@@ -203,6 +203,11 @@ def test_scope_check_excludes_crossings_outside_selected_area():
     assert scope['in_scope'](NS(center=(5,5,5)),settings)
     assert not scope['in_scope'](NS(center=(50,5,5)),settings)
     assert scope['in_scope'](NS(center=(50,5,5)),{})
+    # Global bounding rectangle of a rotated scope contains points outside its edges.
+    from math import sqrt
+    bound.Transform.Inverse.OfPoint=lambda p:((p[0]+p[1])/sqrt(2),(p[1]-p[0])/sqrt(2),p[2])
+    assert not scope['in_scope'](NS(center=(6,1,5)),settings)
+    assert scope['in_scope'](NS(center=(0,7,5)),settings)
 
 
 def test_scope_picker_offers_existing_areas_and_filters_eligible_routes():
@@ -229,17 +234,22 @@ def test_scope_picker_offers_existing_areas_and_filters_eligible_routes():
                ElementMulticategoryFilter=lambda cats:cats,BoundingBoxIntersectsFilter=lambda bounds:bounds,
                LogicalOrFilter=lambda regions:regions,choose=choose,tr=lambda ru,en=None:en or ru,
                mep=NS(CATEGORY_NAMES=['route'],RouteSelectionFilter=lambda settings:NS(AllowElement=lambda el:el.valid)),
-               boxes=NS(safe_element_name=lambda scope:'Scope',_id_int=int,_outline=lambda b:b,_box_points=lambda b:b),
+               boxes=NS(safe_element_name=lambda scope:'Scope',_id_int=int,_outline=lambda b:b,_box_points=lambda b:b,
+                        scope_bounds=lambda scope:scope.get_BoundingBox(None)),
                selected_elements=lambda filt:['manually selected'])
     exec(compile(ast.Module(body=[fn],type_ignores=[]),'pick','exec'),scope)
     settings={}
     assert scope['pick_routes'](settings)==[routes[0]]
-    assert 'scopes' in offered[-1]
+    assert {'scopes','manual','below','above','all'} <= set(offered[-1])
     mode[0]='scopes'
     assert scope['pick_routes'](settings)==[routes[0]]
     assert settings['_opening_scope_bounds']==[bounds]
+    mode[0]='below'
+    assert scope['pick_routes'](settings)==[routes[0]]
+    assert settings['_opening_stage']=='below' and '_opening_scope_bounds' not in settings
     mode[0]='manual';areas[:]=[]
-    assert scope['pick_routes']({})==['manually selected']
+    assert scope['pick_routes'](settings)==['manually selected']
+    assert '_opening_stage' not in settings
     assert 'scopes' not in offered[-1]
     mode[0]=None
     assert scope['pick_routes']({})==[]
@@ -279,3 +289,15 @@ def test_placement_without_znp_leaves_offset_group_at_route(monkeypatch):
     entries,errors=place(routes)
     assert not errors and entries[0][3].center==(105,0,0)
     assert '102' in instances[0].data['opening_warning']
+
+
+def test_automatic_stage_uses_final_shared_box_at_project_zero(monkeypatch):
+    centers=[(0,0,85),(0,0,115)]
+    for stage,expected in [('below',0),('above',1)]:
+        routes,instances,placer,place=placement_fixture(monkeypatch,centers=centers,stage=stage,zero=100)
+        entries,errors=place(routes[:2])
+        assert not errors and len(entries)==expected
+        if expected:
+            assert instances[0].data['source_uids']==['0','1']
+        else:
+            assert 'source_uids' not in instances[0].data

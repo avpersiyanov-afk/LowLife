@@ -91,6 +91,36 @@ def match_level(levels,name,elevation,tolerance=1.0/304.8,template=None,identity
                         u'Cannot uniquely select the current-model level nearest to host elevation {}. Check levels and buildings.').format(name or elevation))
 
 
+def issue_stage(data, template=None, zero_mm=0.0):
+    """VIS model coordinates only. Walls use box centres, slabs use KR levels."""
+    from lowlife.documentation_check_core import floor_number
+    geometry = data.get('geometry') or {}
+    kind = data.get('kind') or geometry.get('kind')
+    if kind not in ('wall', 'floor'):
+        return None
+    center = geometry.get('center_mm')
+    z = center[2] if center else None
+    if kind == 'floor':
+        level = data.get('level') or {}
+        if level.get('elevation_mm') is not None:
+            z = level['elevation_mm']
+        if (data.get('host_category') or geometry.get('host_category')) != 'roof':
+            template = template or LevelNameTemplate(DEFAULT_TEMPLATE)
+            for name in (level.get('source_name'), level.get('name')):
+                identity = template.identity(name, ignore_auxiliary=True)
+                floor = identity[1] if identity else name
+                if not floor:
+                    continue
+                number = floor_number(floor)
+                if number == 1:
+                    return 'below'
+                if number is not None or identity:
+                    break
+    if z is None:
+        return None
+    return 'below' if z < zero_mm - 1e-6 else 'above'
+
+
 def first_hit(hits,tolerance=1.0/304.8,allow_missing_level=False):
     hits=[h for h in hits if h['distance']>=-tolerance]
     if not hits:

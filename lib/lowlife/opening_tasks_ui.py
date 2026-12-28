@@ -96,13 +96,20 @@ def pick_routes(settings):
     doc=revit.doc
     category=getattr(BuiltInCategory,'OST_VolumeOfInterest',None)
     scopes=list(FilteredElementCollector(doc).OfCategory(category).WhereElementIsNotElementType()) if category is not None else []
-    modes=OrderedDict([(tr(u'Все в проекте',u'Entire project'),'all')])
+    settings.pop('_opening_scope_bounds',None)
+    settings.pop('_opening_stage',None)
+    modes=OrderedDict([
+        (tr(u'Автоматически · ниже 0, включая плиты 1-го этажа',u'Automatic · below 0, including first-floor slabs'),'below'),
+        (tr(u'Автоматически · от 0 и выше',u'Automatic · at or above 0'),'above'),
+        (tr(u'Автоматически · вся модель',u'Automatic · entire model'),'all'),
+        (tr(u'По выбору коммуникаций',u'Select routes'),'manual')])
     if scopes:
-        modes[tr(u'По областям видимости',u'By scope boxes')]='scopes'
-    modes[tr(u'Выбрать элементы вручную',u'Select elements manually')]='manual'
+        modes[tr(u'По скопбоксам (областям видимости)',u'By scope boxes')]='scopes'
     mode=choose(modes,tr(u'Где расставить боксы?',u'Where to place boxes?'))
     if mode is None:
         return []
+    if mode in ('below','above'):
+        settings['_opening_stage']=mode
     selection=mep.RouteSelectionFilter(settings)
     if mode=='manual':
         return selected_elements(selection)
@@ -113,10 +120,7 @@ def pick_routes(settings):
                         tr(u'Выберите области видимости',u'Select scope boxes'),True)
         if not selected:
             return []
-        bounds=[scope.get_BoundingBox(None) for scope in selected]
-        bounds=[b for b in bounds if b is not None]
-        if not bounds:
-            raise ValueError(tr(u'У выбранных областей нет габаритов.',u'Selected scope boxes have no bounds.'))
+        bounds=[boxes.scope_bounds(scope) for scope in selected]
         settings['_opening_scope_bounds']=bounds
         regions=List[ElementFilter]([BoundingBoxIntersectsFilter(boxes._outline(boxes._box_points(b))) for b in bounds])
         collector=collector.WherePasses(LogicalOrFilter(regions))
@@ -164,6 +168,15 @@ def choose_placement(doc, settings):
         if workset is None:
             return
     return symbol, workset
+
+
+def place_drafts(settings_form,settings):
+    """Single KR draft entry point for the VIS window and the ribbon shortcut."""
+    from lowlife.engineering_revit import profile_settings
+    settings = profile_settings(revit.doc,'OpeningVIS',dict(settings,opening_recipient='KR'))
+    settings_form.require(settings,['opening_project','opening_discipline','opening_json_param',
+                                    'opening_status_param','box_width_param','box_depth_param','box_height_param'])
+    return place(settings)
 
 
 def place(settings):
@@ -264,8 +277,31 @@ def report_coordination(out, result):
 def preview_issue(doc,drafts,settings):
     _,changes=core.issue(store.registry(doc),drafts,settings['opening_project'],
                          settings['opening_discipline'],doc.Application.Username,api.now(),
-                         settings.get('opening_recipient','KR'))
+                         settings.get('opening_recipient','KR'),
+                         initial_only=settings.get('opening_recipient','KR')=='KR' and not settings.get('_issue_revision'))
     return changes
+
+
+def choose_stage(stages, title):
+    """Each box or whole DWG plan contributes a set of applicable stages."""
+    counts = dict(below=0, above=0, all=len(stages))
+    for group in stages:
+        for key in ('below', 'above'):
+            if key in group:
+                counts[key] += 1
+    options = OrderedDict()
+    for key, label in [('below', tr(u'Выдать ниже 0 · включая плиты 1-го этажа', u'Issue below 0 · include first-floor slabs')),
+                       ('above', tr(u'Выдать выше 0 · остальные плиты и стены от 0,000', u'Issue above 0 · other slabs and walls at or above zero')),
+                       ('all', tr(u'Оба этапа', u'Both stages'))]:
+        options[u'{}  ({})'.format(label, counts[key])] = key
+    unknown = sum(1 for group in stages if None in group or not group)
+    if unknown:
+        title += tr(u' · Без этапа — {}', u' · Unclassified — {}').format(unknown)
+    choice = choose(options, title)
+    if choice in ('below', 'above') and not counts[choice]:
+        forms.alert(tr(u'В выбранном этапе нет заданий.',u'No tasks in the selected stage.'))
+        return None
+    return choice
 
 
 def publish(settings, elements=None):
@@ -274,6 +310,31 @@ def publish(settings, elements=None):
     doc = revit.doc
     target=settings.get('opening_recipient','KR')
     elements = selected_elements() if elements is None else elements
+    if target=='KR':
+        from lowlife import opening_levels_core as levels, level_views_settings
+        template = level_views_settings.level_template()
+        from lowlife.link_datums import _base_z
+        zero = boxes.mm(_base_z(doc))
+        fresh, stages = [], []
+        issued = store.registry(doc)['tasks']
+        for inst in elements:
+            data = api.metadata(inst)
+            if not data or data.get('recipient','KR') != target:
+                raise ValueError(tr(u'Выберите только боксы заданий ВИС–КР.', u'Select only VIS–KR drafts.'))
+            if data['task_id'] in issued:
+                continue
+            geometry = api.host_geometry(inst,data,None)
+            stages.append({levels.issue_stage(dict(data,geometry=geometry),template,zero)})
+            fresh.append(inst)
+        if len(fresh) != len(elements):
+            forms.alert(tr(u'Ранее выданных заданий пропущено — {}. Для изменений используйте «Выдать ревизию задания».',
+                           u'Skipped {} previously issued tasks. Use Issue task revision for changes.').format(len(elements)-len(fresh)))
+        if not fresh:
+            return
+        stage = choose_stage(stages, tr(u'Этап выдачи ВИС–КР · черновиков', u'VIS–KR issue stage · drafts'))
+        if not stage:
+            return
+        elements = [inst for inst,group in zip(fresh,stages) if stage=='all' or stage in group]
     drafts = api.prepare_drafts(doc,elements,settings)
     registry = store.registry(doc)
     with revit.Transaction(tr(u'Проверить статус выдачи',u'Check issue status')):
@@ -470,11 +531,20 @@ def run(role, config_mode=False, action=None):
             settings_form.get_settings_interactive()
             return
         settings = cfg.for_document(settings_form.get_settings_silent(),revit.doc)
-        if role=='VIS':
+        if role=='VIS' and action!='place':
             from lowlife.engineering_revit import profile_settings
             settings=profile_settings(revit.doc,'OpeningVIS',settings)
         from lowlife import opening_tasks_parts as parts
         settings['opening_object_part']=parts.selection(settings['opening_project'],role,store.model_id(revit.doc))
+        if role=='VIS' and action=='place':
+            choices = parts.catalog(settings['opening_project'])
+            if choices:
+                part = choose({name:name for name in choices},tr(u'Корпус для боксов ВИС–КР',u'Building for VIS–KR drafts'))
+                if not part:
+                    return
+                settings['opening_object_part'] = part
+                parts.select(settings['opening_project'],role,store.model_id(revit.doc),part)
+            return place_drafts(settings_form,settings)
         required = ['opening_project']
         if role=='VIS':
             required += ['opening_discipline','opening_json_param']
@@ -483,10 +553,7 @@ def run(role, config_mode=False, action=None):
             settings['opening_recipient']=role
             kr(settings, action)
             return
-        if action=='place':
-            settings_form.require(settings,['box_width_param','box_depth_param','box_height_param','box_host_filter_param'])
-            place(settings)
-        elif action=='issue':
+        if action=='issue':
             settings_form.require(settings,['opening_status_param'])
             publish(settings)
 

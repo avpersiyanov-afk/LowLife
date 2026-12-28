@@ -120,11 +120,7 @@ def build(doc,settings,incoming,releases=None):
                 caption+=u'\r'+details
         if state!='removed':
             try:
-                local=api.host_geometry(inst,store.read(inst),None)
-                transform=link.GetTotalTransform()
-                xyz=transform.OfPoint(b._xyz([b.ft(x) for x in local['center_mm']]))
-                local.update(center_mm=[b.mm(x) for x in b._t(xyz)],
-                             x_dir=list(b._t(transform.OfVector(b._xyz(local['x_dir'])))))
+                local=api.linked_geometry(api.host_geometry(inst,store.read(inst),None),link)
                 if not core.geometry_equal(local,g):
                     raise ValueError()
             except Exception:

@@ -66,9 +66,19 @@ def current_routes(doc,data):
         return {}
 
 
-def snapshot(doc,plan,info):
-    from lowlife import opening_tasks_storage as store, opening_tasks_revit as api
+def snapshot_item(inst,data,routes,stale):
+    """VIS-local representation used at official issue and when reviewing a plan."""
+    from lowlife import opening_tasks_revit as api
     from lowlife.tray_boxes import _id_int
+    return dict(geometry=api.host_geometry(inst,data,None),status='issued',
+                position=data.get('coord_position') or data.get('task_id',''),
+                id=int(_id_int(inst.Id)),owner_uid=inst.UniqueId,source_uid=data['source_uid'],
+                source_uids=core.source_ids(data),level=data.get('level'),object_part=data.get('object_part',''),
+                host_link_uid=data['host_link_uid'],routes=routes,stale=stale)
+
+
+def snapshot(doc,plan,info):
+    from lowlife import opening_tasks_storage as store
     current={}
     for uid in info['members']:
         inst=doc.GetElement(uid)
@@ -85,10 +95,7 @@ def snapshot(doc,plan,info):
         key=data.get('task_id') or uid
         if key in current:
             raise ValueError(tr(u'Повторяется идентификатор задания.',u'Duplicate task identity.'))
-        current[key]=dict(geometry=api.host_geometry(inst,data,None),status='issued',
-                          position=data['coord_position'],id=int(_id_int(inst.Id)),owner_uid=uid,source_uid=data['source_uid'],
-                          source_uids=core.source_ids(data),level=data['level'],object_part=data.get('object_part',''),
-                          host_link_uid=data['host_link_uid'],routes=routes,stale=stale)
+        current[key]=snapshot_item(inst,data,routes,stale)
     return current
 
 
@@ -140,9 +147,28 @@ def freeze(plans, when, folder):
     """Called in a transaction only after every requested DWG passed export checks."""
     from lowlife import opening_tasks_storage as store
     for plan,info,current in plans:
-        previous=info.get('baseline',{})
-        baseline=dict(version=previous.get('version',0)+1,when=when,folder=folder,items=current)
-        store.write(plan,dict(info,baseline=baseline))
+        original = info.get('_original', info)
+        previous = original.get('baseline', {})
+        baseline = dict(version=previous.get('version',0)+1,when=when,folder=folder,items=current)
+        if '_stage' in info:
+            stage = info['_stage']
+            history = dict(previous.get('stages', {}))
+            other = 'above' if stage == 'below' else 'below'
+            items = dict(previous.get('items', {}))
+            for key in info['baseline'].get('items', {}):
+                items.pop(key,None)
+            if items and other not in history:
+                history[other] = {k:previous.get(k) for k in ('version','when','folder')}
+            history[stage] = dict(version=baseline['version'],when=when,folder=folder)
+            items.update(current)
+            baseline.update(items=items,stages=history)
+        elif info.get('_excluded'):
+            items = dict(previous.get('items',{}))
+            for key in info['baseline'].get('items',{}):
+                items.pop(key,None)
+            items.update(current)
+            baseline['items'] = items
+        store.write(plan,dict(original,baseline=baseline))
 
 
 def task_sets(grouped, existing, empty_kind=None):
@@ -169,7 +195,7 @@ def validate_plans(doc,settings,plans):
     for plan,info,current in plans:
         actual={uid for uid,(_,level,data) in eligible.items() if level==info['level_uid']
                 and (not info.get('kind') or data['kind']==info['kind'])}
-        if (actual!=set(info['members']) or len(current)!=len(info['members']) or any(r['stale'] for r in current.values())
+        if (actual!=set(info['members']) or len(current)+len(info.get('_excluded',{}))!=len(info['members']) or any(r['stale'] for r in current.values())
                 or any(doc.GetElement(uid) is None for uid in info['labels'])):
             raise ValueError(tr(u'План {} устарел. Проверьте трассы и повторите расстановку.',
                                 u'Plan {} is stale. Check routes and repeat placement.').format(plan.Name))
@@ -180,11 +206,16 @@ def preview_revision(doc,settings,plans):
     from lowlife import box_report, opening_tasks_ui as ui, opening_tasks_revit as api
     from lowlife import opening_tasks_storage as store, opening_tasks_parts as parts
     if not any(info.get('baseline') for _,info,_ in plans):
+        if settings.get('_issue_revision'):
+            raise ValueError(tr(u'Сначала выдайте задания ВИС–КР для выбранного этапа.',
+                                u'Issue VIS–KR tasks for this stage first.'))
         raise ValueError(tr(u'Сначала зафиксируйте первую выгрузку DWG.',
                             u'Freeze the initial DWG export first.'))
     scope,missing=revision_scope(plans)
     if not scope:
-        forms.alert(tr(u'После последней выгрузки изменений нет.',u'No changes since the last export.'))
+        forms.alert(tr(u'После последней выдачи изменений нет.',u'No changes since the last issue.')
+                    if settings.get('_issue_revision') else
+                    tr(u'После последней выгрузки изменений нет.',u'No changes since the last export.'))
         return [],[]
     changed={p.UniqueId:keys for p,_,keys in scope}
     affected=[row for row in plans if row[0].UniqueId in changed]
@@ -227,10 +258,68 @@ def preview_revision(doc,settings,plans):
     return affected,elements
 
 
+def hide_excluded(doc, plan, info):
+    """Temporarily hide excluded instances, their nested parts and generated marks."""
+    from System.Collections.Generic import List
+    from pyrevit import DB
+    from lowlife import equipment_tags, loi_check
+    from lowlife.element_ids import id_value
+    excluded = info['_excluded']
+    ids = {r['id'] for r in excluded.values()}
+    positions = {r['position']:r['id'] for r in excluded.values()}
+    hidden = loi_check._keep_with_nested(doc, ids)
+    marked = set()
+    for uid in info['labels']:
+        label = doc.GetElement(uid)
+        if isinstance(label, DB.IndependentTag):
+            owners = set(equipment_tags.tagged_local_ids(label))
+            key = next(iter(owners)) if len(owners)==1 else None
+        elif isinstance(label, DB.TextNote):
+            key = positions.get(label.Text.strip())
+        else:
+            continue
+        if key in ids:
+            hidden.add(id_value(label.Id))
+            marked.add(key)
+    if marked != ids or len(positions) != len(ids):
+        raise ValueError(tr(u'Проверьте марки на плане {}. Не удалось разделить этапы.',
+                            u'Check marks on plan {}. Could not separate stages.').format(plan.Name))
+    elements = [doc.GetElement(DB.ElementId(key)) for key in hidden]
+    change = [e.Id for e in elements if not e.IsHidden(plan)]
+    if change:
+        plan.HideElements(List[DB.ElementId](change))
+    return elements
+
+
+def export_plans(doc, plans, package):
+    """Keep the original plan names and restore full visibility even on export failure."""
+    from pyrevit import DB, revit
+    from lowlife import view_export
+    views = [plan for plan,_,_ in plans]
+    mixed = [(plan,info) for plan,info,_ in plans if info.get('_excluded')]
+    if not mixed:
+        return view_export.export_task_dwgs(doc,views,package)
+    title = tr(u'Видимость этапа выдачи DWG',u'DWG issue stage visibility')
+    group = DB.TransactionGroup(doc,title)
+    group.Start()
+    try:
+        with revit.Transaction(title):
+            hidden = [(plan,hide_excluded(doc,plan,info)) for plan,info in mixed]
+        for plan,elements in hidden:
+            if any(not e.IsHidden(plan) for e in elements):
+                raise ValueError(tr(u'Не удалось скрыть другой этап на плане {}.',
+                                    u'Could not hide the other stage on plan {}.').format(plan.Name))
+        view_export.export_task_dwgs(doc,views,package)
+    finally:
+        if group.GetStatus()==DB.TransactionStatus.Started:
+            group.RollBack()
+        group.Dispose()
+
+
 def issue_package(doc,settings,plans,elements,package):
     """Rollback the release and baseline together if Revit or DWG validation fails."""
     from pyrevit import DB,revit
-    from lowlife import view_export, opening_tasks_revit as api
+    from lowlife import opening_tasks_revit as api
     title=tr(u'Выдать ревизию задания',u'Issue task revision')
     group=DB.TransactionGroup(doc,title)
     group.Start()
@@ -243,7 +332,7 @@ def issue_package(doc,settings,plans,elements,package):
                                         u'Revision contents changed. Repeat the review.'))
             freeze(plans,api.now(),package)
         verify_baseline(plans,package)
-        view_export.export_task_dwgs(doc,[p for p,_,_ in plans],package)
+        export_plans(doc,plans,package)
         if group.Assimilate()!=DB.TransactionStatus.Committed:
             raise ValueError(tr(u'Ревизия отменена. Не используйте DWG из папки {}',
                                 u'Revision cancelled. Do not use DWGs from {}').format(package))
@@ -260,30 +349,136 @@ def verify_baseline(plans,package):
                             u'Could not save the plan baseline. Check write access.'))
 
 
+def issued_plans(plans, registry, settings, doc):
+    """Match this building's official VIS issues to clean views, independently of DWG."""
+    part = settings.get('opening_object_part','')
+    project = settings['opening_project']
+    records = {key:r for key,r in registry['tasks'].items()
+               if r.get('recipient','KR')=='KR' and r['project']==project
+               and r.get('object_part','')==part and r['status']=='issued'}
+    if not records:
+        raise ValueError(tr(u'Сначала выдайте задания ВИС–КР для выбранного корпуса.',
+                            u'Issue VIS–KR tasks for this building first.'))
+    saved = registry.get('vis_snapshots',{})
+    current = {}
+    previous = {}
+    for plan,info,items in plans:
+        for key,row in items.items():
+            current[key] = row
+    for key,record in records.items():
+        prior = saved.get(key)
+        if not prior:
+            # Older releases have only the recipient-frame geometry in the registry.
+            row = current.get(key)
+            if not row:
+                continue
+            from lowlife import opening_tasks_revit as api
+            link = doc.GetElement(row['host_link_uid'])
+            if link is None:
+                raise ValueError(tr(u'Обновите связь КР для сравнения задания {}.',
+                                    u'Reload the KR link to compare task {}.').format(key))
+            prior = dict(row, geometry=api.linked_geometry(record['geometry'],link),
+                         level=record.get('level'),source_uid=record['source_uid'],
+                         source_uids=core.source_ids(record),object_part=part)
+        level = (prior.get('level') or {}).get('box_level_uid')
+        previous.setdefault((level,prior['geometry']['kind']),{})[key] = prior
+    result = []
+    for plan,info,items in plans:
+        before = previous.pop((info['level_uid'],info.get('kind')), {})
+        selected = {k:r for k,r in items.items() if r.get('object_part','')==part
+                    and registry['tasks'].get(k,{}).get('status')!='withdrawn'}
+        if not selected and not before:
+            continue
+        excluded = {k:r for k,r in items.items() if k not in selected}
+        scoped = dict(info,_original=info,_excluded=excluded,baseline=dict(items=before) if before else {})
+        result.append((plan,scoped,selected))
+    if previous:
+        raise ValueError(tr(u'Нет исходного плана выданного задания. Обновите планы перед ревизией.',
+                            u'The original issued plan is missing. Refresh plans before revision.'))
+    return result
+
+
+def stage_plans(plans, template, zero_mm, choose_stage):
+    """Scope a revision to one stage without losing vacated plans or other history."""
+    from lowlife.opening_levels_core import issue_stage
+    tasks = {}
+    groups = []
+    for plan, info, current in plans:
+        group = set()
+        for items in (info.get('baseline', {}).get('items', {}), current):
+            for key, record in items.items():
+                stage = issue_stage(record, template, zero_mm)
+                tasks.setdefault(key, set()).add(stage)
+                group.add(stage)
+        groups.append(group)
+    stage = choose_stage(groups)
+    if not stage:
+        return []
+    if stage == 'all':
+        return plans
+    if any(stage in group and len(group) > 1 for group in tasks.values()):
+        raise ValueError(tr(u'Задание перешло между этапами. Выберите «Оба этапа» и проверьте оба положения.',
+                            u'A task changed stages. Select Both stages to review both positions.'))
+    selected = []
+    for (plan, info, current), group in zip(plans, groups):
+        if stage not in group:
+            continue
+        if None in group or len(current)+len(info.get('_excluded',{})) != len(info['members']):
+            raise ValueError(tr(u'Не определён этап части боксов. Обновите план {}.',
+                                u'Some boxes have no stage. Refresh plan {}.').format(plan.Name))
+        prior = info.get('baseline', {})
+        before = {k:r for k,r in prior.get('items', {}).items() if stage in tasks[k]}
+        items = {k:r for k,r in current.items() if stage in tasks[k]}
+        other = {k:r for k,r in current.items() if stage not in tasks[k]}
+        other.update(info.get('_excluded',{}))
+        history = prior.get('stages', {})
+        baseline = dict(history.get(stage, prior), items=before) if before or stage in history else {}
+        selected.append((plan, dict(info, baseline=baseline, _original=info.get('_original',info), _stage=stage,
+                                    _excluded=other), items))
+    return selected
+
+
 def run(doc,settings,action):
     import os
     from datetime import datetime
     from pyrevit import DB, forms, revit
-    from lowlife import select_list, view_export
+    from lowlife import select_list
     from lowlife import opening_tasks_storage as store, opening_tasks_revit as api, coordination_plans
     mode=coordination_plans.plan_mode(settings,settings.get('_coordination',False))
+    revision=action=='box_revision'
+    staged = settings.get('opening_recipient')=='KR' and not settings.get('_coordination')
     options={}
     for plan in DB.FilteredElementCollector(doc).OfClass(DB.ViewPlan):
         if plan.IsTemplate:
             continue
         info=store.read(plan) or {}
         if (info.get('owner_uid')==plan.UniqueId and info.get('role')=='box_task_plan'
-                and info.get('mode')==mode and (info.get('members') or info.get('baseline'))):
+                and info.get('mode')==mode and (info.get('members') or info.get('baseline') or (staged and revision))):
             options[plan.Name]=(plan,info)
     if not options:
         raise ValueError(tr(u'Сначала создайте планы заданий расстановкой боксов.',
                             u'Place boxes to create task plans first.'))
-    revision=action=='box_revision'
+    if staged:
+        from lowlife import opening_tasks_ui as ui, level_views_settings, tray_boxes
+        from lowlife.link_datums import _base_z
+        title = (tr(u'Этап ревизии · планов', u'Revision stage · plans') if revision else
+                 tr(u'Этап выгрузки DWG · планов', u'DWG export stage · plans'))
+        plans = [(p,info,snapshot(doc,p,info)) for p,info in options.values()]
+        if revision:
+            from lowlife import opening_tasks_parts as parts
+            parts.require_choice(settings['opening_project'],settings.get('opening_object_part',''))
+            settings = dict(settings,_issue_revision=True)
+            plans = issued_plans(plans,store.registry(doc),settings,doc)
+        plans = stage_plans(plans, level_views_settings.level_template(), tray_boxes.mm(_base_z(doc)),
+                            lambda groups: ui.choose_stage(groups, title))
+        options = {p.Name:(p,info,current) for p,info,current in plans}
+    if not options:
+        return
     selected=([options[k] for k in sorted(options)] if revision else
               select_list.choose(options,tr(u'Планы заданий',u'Task plans'),True,sort_key=lambda x:x))
     if not selected:
         return
-    plans=[(p,info,snapshot(doc,p,info)) for p,info in selected]
+    plans=selected if staged else [(p,info,snapshot(doc,p,info)) for p,info in selected]
     if revision:
         plans,elements=preview_revision(doc,settings,plans)
         if not plans:
@@ -297,7 +492,7 @@ def run(doc,settings,action):
     if revision:
         issue_package(doc,settings,plans,elements,package)
     else:
-        view_export.export_task_dwgs(doc,[p for p,_,_ in plans],package)
+        export_plans(doc,plans,package)
         with revit.Transaction(tr(u'Зафиксировать планы заданий',u'Freeze task plans')):
             freeze(plans,api.now(),package)
         verify_baseline(plans,package)

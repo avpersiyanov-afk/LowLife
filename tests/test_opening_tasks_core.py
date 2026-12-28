@@ -295,3 +295,23 @@ def test_sized_wall_boxes_on_arc_share_host_and_structural_elevation():
     total=c.merge_geometry([first,other],rotate_floors=True,rotate_walls=True)
     assert total['size_mm'][0]>610 and total['size_mm'][1]>200
     assert total['x_dir']==first['x_dir']
+
+
+def test_first_issue_skips_existing_tasks_even_if_moved():
+    registry,_=issued()
+    moved=draft(g=geometry(center=(20,0,500)))
+    first,changes=c.issue(registry,[moved,draft('new')],'P','OV','author','t2',initial_only=True)
+    assert [r['task_id'] for r in changes]==['new']
+    assert first['tasks']['a']==registry['tasks']['a']
+    revised,changes=issued([moved,draft('new')],first,'t3')
+    assert [(r['task_id'],r['revision']) for r in changes]==[('a',2)]
+    assert revised['tasks']['new']['revision']==1
+
+
+def test_kr_withdrawal_changes_status_without_revising_the_opening():
+    reg,_=issued()
+    updated,changes=c.withdraw(reg,['a'],'engineer','t2',keep_revision=True)
+    assert changes[0]['revision']==1 and changes[0]['status']=='withdrawn'
+    assert updated['issues'][-1]['action']=='withdraw'
+    assert updated['issues'][-1]['id']!=reg['issues'][-1]['id']
+    assert c.incoming_state(changes[0],None)=='withdrawn'

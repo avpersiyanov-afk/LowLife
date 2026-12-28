@@ -162,3 +162,36 @@ def test_explicit_level_pair_requires_full_names_and_unique_target():
         levels.match_level([level,dict(level)],source,-.65,pairs=pairs)
     with pytest.raises(ValueError):
         levels.level_pairs('a => b; a => c')
+
+
+@pytest.mark.parametrize('floor,z,stage', [
+    (u'Этаж П2',-8200,'below'),
+    (u'Этаж П1 (Техпространство)',-650,'below'),
+    (u'Этаж 1',180,'below'),
+    (u'Этаж 01 (Вспомогательный)',-150,'below'),
+    (u'Этаж 1',4200,'below'),
+    (u'Этаж 10',25400,'above'),
+    (u'Этаж 2',8900,'above'),
+    (u'Этаж 2',-150,'below'),
+])
+def test_slab_issue_stage_uses_structural_datum_and_first_floor_exception(floor,z,stage):
+    info=dict(source_name=u'КР_1_+0,180_'+floor,name=u'АР_1_+0,330_Этаж 1',elevation_mm=z)
+    assert levels.issue_stage(dict(level=info,geometry={'kind':'floor'}))==stage
+
+
+def test_wall_stage_uses_model_zero_even_when_local_floor_is_below_ground():
+    def stage(z):
+        return levels.issue_stage(dict(level=dict(name=u'Этаж П1',elevation_mm=-4150),
+                                       geometry=dict(kind='wall',center_mm=[0,0,z])),zero_mm=200)
+    assert stage(199)=='below'
+    assert stage(200)=='above'
+    assert stage(3250)=='above'
+
+
+def test_issue_stage_handles_custom_mask_and_missing_levels():
+    template=levels.LevelNameTemplate(u'{Корпус}-{Этаж}')
+    info=dict(source_name=u'Б-01',name=u'Б-2',elevation_mm=3500)
+    assert levels.issue_stage(dict(kind='floor',level=info),template)=='below'
+    assert levels.issue_stage(dict(kind='floor',level=dict(info,source_name='?',name='Б-1')),template)=='below'
+    assert levels.issue_stage(dict(kind='wall')) is None
+    assert levels.issue_stage(dict(level=info)) is None

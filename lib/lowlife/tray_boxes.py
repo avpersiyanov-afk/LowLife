@@ -455,6 +455,26 @@ def coalesce_crossings(route, crossings):
     return result
 
 
+def scope_bounds(scope):
+    """Align the narrow-phase test to the actual edges of a rotated Revit scope box."""
+    from Autodesk.Revit.DB import BoundingBoxXYZ
+    edges = [edge for edge in scope.get_Geometry(Options()) if isinstance(edge, Line)]
+    axis = next((edge.Direction for edge in edges if abs(edge.Direction.Z)<1e-8), None)
+    if axis is None:
+        raise ValueError(tr(u'Не удалось определить границы области «{}».',
+                            u'Cannot read the edges of scope box "{}".').format(safe_element_name(scope)))
+    frame = Transform.Identity
+    frame.BasisX = axis
+    frame.BasisY = XYZ.BasisZ.CrossProduct(axis)
+    inverse = frame.Inverse
+    local = _outline([inverse.OfPoint(edge.GetEndPoint(i)) for edge in edges for i in (0,1)])
+    bounds = BoundingBoxXYZ()
+    bounds.Transform = frame
+    bounds.Min = local.MinimumPoint
+    bounds.Max = local.MaximumPoint
+    return bounds
+
+
 def in_scope(box, settings):
     bounds = settings.get('_opening_scope_bounds')
     return not bounds or any(Outline(b.Min, b.Max).Contains(
@@ -1092,8 +1112,19 @@ def placement_groups(routes, src, categories, options, settings, resolver, resul
         # A new rectangular envelope can reach another box even if neither input did.
         groups = combined
         enlarged = True
-    return [(members, crossing, box, level, info)
-            for members, crossing, (box, projected), level, info in groups]
+    result_groups = []
+    stage = settings.get('_opening_stage')
+    for members, crossing, (box, projected), level, info in groups:
+        if stage:
+            # Decide after ZNP merging, in the same frame as the eventual issue.
+            geometry = dict(kind=box.kind, center_mm=[mm(v) for v in box.center])
+            if _id_int(crossing.host.Category.Id) == int(BuiltInCategory.OST_Roofs):
+                geometry['host_category'] = 'roof'
+            data = dict(level=info, geometry=geometry)
+            if opening_levels_core.issue_stage(data,resolver.level_template,settings['_opening_zero_mm']) != stage:
+                continue
+        result_groups.append((members, crossing, box, level, info))
+    return result_groups
 
 
 def run(doc, routes, symbol, settings, progress=None, workset=None, link=None, draft=None):
@@ -1112,6 +1143,9 @@ def run(doc, routes, symbol, settings, progress=None, workset=None, link=None, d
             raise ValueError(tr(u'Укажите дисциплину для позиции в настройках (Shift+клик).',
                                 u'Set the position discipline in settings (Shift+click).'))
         settings['opening_discipline'] = discipline
+    if settings.get('_opening_stage') and '_opening_zero_mm' not in settings:
+        from lowlife.link_datums import _base_z
+        settings['_opening_zero_mm'] = mm(_base_z(doc))
     placer = BoxPlacer(doc, symbol, settings, workset)
     categories = _host_categories(settings, include_roofs=True)
     options = Options()
