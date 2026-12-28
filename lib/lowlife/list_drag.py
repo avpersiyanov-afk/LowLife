@@ -7,11 +7,11 @@ from System.Windows.Input import MouseButtonState
 from System.Windows.Media import Visual, VisualTreeHelper
 
 
-def _container(listbox, source):
-    """Строка ListBox (ListBoxItem), над которой элемент source, или None — пустое место списка."""
+def _container(listbox, source, item_type=ListBoxItem):
+    """Find the item under the pointer, including clicks on nested icons and text."""
     el = source
     while el is not None and el is not listbox:
-        if isinstance(el, ListBoxItem):
+        if isinstance(el, item_type):
             return el
         try:
             el = VisualTreeHelper.GetParent(el) if isinstance(el, Visual) else LogicalTreeHelper.GetParent(el)
@@ -32,13 +32,22 @@ class ListDragDrop(object):
         control.DragOver += self.on_drag_over
         control.Drop += self.on_drop
 
-    def _source(self, listbox, kind):
+    def _source(self, listbox, kind, item_type=ListBoxItem):
         def down(sender, e):
-            item = _container(listbox, e.OriginalSource)
-            self.start = (listbox, kind, _index(listbox, item), e.GetPosition(listbox)) if item else None
+            item = _container(listbox, e.OriginalSource, item_type)
+            self.start = None
+            if item is not None:
+                index = (_index(listbox, item) if item_type is ListBoxItem
+                         else listbox.Children.IndexOf(item))
+                self.start = (listbox, kind, index, e.GetPosition(listbox))
+
+        def up(sender, e):
+            self.start = None
 
         def move(sender, e):
-            if self.start is None or e.LeftButton != MouseButtonState.Pressed:
+            if e.LeftButton != MouseButtonState.Pressed:
+                self.start = None
+            if self.start is None:
                 return
             box, kind_, index, point = self.start
             if box is not listbox or index < 0:
@@ -48,6 +57,10 @@ class ListDragDrop(object):
                     and abs(pos.Y - point.Y) < SystemParameters.MinimumVerticalDragDistance):
                 return
             self.start = None
+            if item_type is not ListBoxItem:
+                # ButtonBase captured the press. Cancel its click even if the drag is aborted.
+                listbox.Children[index].ReleaseMouseCapture()
+                e.Handled = True
             self.source = (kind_, index)
             try:
                 DragDrop.DoDragDrop(listbox, DataObject(self.FORMAT, kind_), DragDropEffects.Move)
@@ -55,6 +68,7 @@ class ListDragDrop(object):
                 self.source = None
 
         listbox.PreviewMouseLeftButtonDown += down
+        listbox.PreviewMouseLeftButtonUp += up
         listbox.PreviewMouseMove += move
 
     def on_drag_over(self, sender, e):

@@ -76,11 +76,12 @@ def _write_text(path, text):
     try:
         with io.open(path, "r", encoding="utf-8") as f:
             if f.read() == text:
-                return
+                return False
     except (IOError, OSError, UnicodeDecodeError):
         pass
     with io.open(path, "w", encoding="utf-8") as f:
         f.write(text)
+    return True
 
 
 def _remove(path):
@@ -122,6 +123,7 @@ def write_panels(data=None, root=None):
     entries = ribbon_catalog.list_buttons(root)
     panels, problems = favorites_core.plan(data if data is not None else load(), entries)
     before = _snapshot(tab)
+    layout_changed = False
     used = set()
     for slot, title, buttons in panels:
         folder = os.path.join(tab, slot + u".panel")
@@ -141,11 +143,13 @@ def write_panels(data=None, root=None):
         for name in os.listdir(folder):
             if name not in keep:
                 _remove(os.path.join(folder, name))
-        _write_text(os.path.join(folder, u"bundle.yaml"), favorites_core.panel_bundle(title, names))
+        # Reordering within one second can leave both size and timestamp unchanged.
+        if _write_text(os.path.join(folder, u"bundle.yaml"), favorites_core.panel_bundle(title, names)):
+            layout_changed = True
     for name in os.listdir(tab):
         if name.endswith(u".panel") and favorites_core.is_slot(name[:-len(u".panel")]) and name not in used:
             _remove(os.path.join(tab, name))
-    return _snapshot(tab) != before, problems
+    return layout_changed or _snapshot(tab) != before, problems
 
 
 def _snapshot(tab):

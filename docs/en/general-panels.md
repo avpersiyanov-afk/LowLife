@@ -16,7 +16,9 @@ The header below LowLife shows the active model name and updates when you switch
 
 Expand a group and click a command or type to search. Enter runs the first match and Esc clears the search. Check **Only the selected ribbon theme** to filter the list. To restore the ribbon, choose **On the ribbon** in **About**.
 
-Right-click a command in the separate LowLife window.
+**Reorder buttons on a custom panel.** In the separate LowLife window, drag a command with the left mouse button within its panel. The orange line shows where the button will go. Release to save the order or press Esc to cancel. To scroll through a long panel, drag near the top or bottom of the list.
+
+To add or remove a command, right-click it.
 
 - In a standard group, choose **Add to my panel** and select an existing panel or create a new one.
 - On a custom panel, choose **Remove from my panel**. The button stays in its original group and on other panels. Empty panels are hidden but remain available when adding a button.

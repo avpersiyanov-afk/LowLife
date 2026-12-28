@@ -241,11 +241,7 @@ class FavoritesWindow(forms.WPFWindow):
     def drop_move_button(self, index, at):
         """Кнопка панели с места index — на место at (at — позиция вставки до удаления)."""
         buttons = self.current_panel()[u"buttons"]
-        ref = buttons.pop(index)
-        if at > index:
-            at -= 1
-        buttons.insert(min(at, len(buttons)), ref)
-        self.show_buttons(buttons.index(ref))
+        self.show_buttons(favorites_core.move_to_gap(buttons, index, at))
 
     def drop_button_to_panel(self, index, panel_index):
         """Кнопка выбранной панели — в конец другой панели."""
@@ -267,12 +263,7 @@ class FavoritesWindow(forms.WPFWindow):
         self.remove()
 
     def drop_move_panel(self, index, at):
-        panels = self.panels()
-        panel = panels.pop(index)
-        if at > index:
-            at -= 1
-        panels.insert(min(at, len(panels)), panel)
-        self.show_panels(panels.index(panel))
+        self.show_panels(favorites_core.move_to_gap(self.panels(), index, at))
 
     def save(self):
         self.saved = True
@@ -328,7 +319,7 @@ class _DragDrop(ListDragDrop):
         return None
 
 
-def _apply(data, offer_reload=True):
+def _apply(data, offer_reload=True, notify=True):
     """Сохранить настройки и разложить свои панели по папкам; проблемы — одним сообщением.
 
     Новые панели pyRevit покажет только после перезагрузки — offer_reload предлагает её сразу.
@@ -339,7 +330,7 @@ def _apply(data, offer_reload=True):
     changed, problems = favorites.write_panels(data)
     if problems:
         forms.alert(u"\n".join(problems), title=tr(u"Мои панели: не всё получилось"))
-    if not changed:
+    if not changed or not notify:
         return True
     message = tr(u"Свои панели сохранены. Изменения на ленте появятся после перезагрузки pyRevit.",
                  u"Custom panels saved. Reload pyRevit to update the ribbon.")
@@ -392,3 +383,11 @@ def remove_from_favorites(title, entry):
     if not favorites_core.remove_button(data, title, entry):
         return False
     return _apply(data, offer_reload=False)
+
+
+def move_on_panel(title, source, target, after):
+    """Сохранить порядок без диалога перезагрузки после каждого перемещения."""
+    data = favorites.load()
+    if not favorites_core.reorder_button(data, title, source, target, after):
+        return False
+    return _apply(data, offer_reload=False, notify=False)

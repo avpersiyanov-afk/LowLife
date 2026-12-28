@@ -4,7 +4,7 @@
 import io
 import os
 
-from lowlife import favorites
+from lowlife import favorites, favorites_core
 
 
 def _write(path, text=u""):
@@ -45,6 +45,22 @@ def test_write_panels_copies_buttons_into_slot(tmpdir):
     assert _read(os.path.join(slot, u"Tools-Pull-Zoom.pushbutton", u"script.py")) == u"print(2)\n"
     # повторно — ничего не меняется, перезагрузка не нужна
     assert favorites.write_panels(_data((u"SCS", [u"Nodes"]), (u"Tools", [u"Pull", u"Zoom"])), root) == (False, [])
+
+
+def test_drag_order_survives_settings_reload_and_rebuilds_ribbon(tmpdir, monkeypatch):
+    root = str(tmpdir)
+    monkeypatch.setenv('APPDATA', root)
+    tab = _extension(root)
+    data = _data((u"SCS", [u"Nodes"]), (u"Tools", [u"Pull", u"Zoom"]))
+    favorites.write_panels(data, root)
+    first, second = data[u"panels"][0][u"buttons"]
+    assert favorites_core.reorder_button(data, u"моя", second, first, False)
+    assert favorites.save(data)
+    saved = favorites.load()
+    assert saved[u"panels"][0][u"buttons"] == [second, first]
+    assert favorites.write_panels(saved, root) == (True, [])
+    layout = _read(os.path.join(tab, u"MyPanel1.panel", u"bundle.yaml"))
+    assert layout.endswith(u"  - Tools-Pull-Zoom\n  - SCS-Nodes\n")
 
 
 def test_write_panels_updates_copies_and_removes_stale(tmpdir):
