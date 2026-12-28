@@ -15,12 +15,20 @@ from lowlife import favorites_core
 from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEvent,
                               ExternalEventRequest, IExternalEventHandler)
 from System.Windows import Thickness, TextWrapping, VerticalAlignment, Visibility
-from System.Windows.Controls import DockPanel, StackPanel, Button, Expander, TextBlock, Image
+from System.Windows.Controls import DockPanel, WrapPanel, Button, Expander, TextBlock, Image
 from System.Windows.Input import Key, Keyboard, ModifierKeys
 from lowlife.dialogs import Forms
 forms = Forms()
 
 _NS = 'LowLife.Commands.N' + uuid.uuid4().hex
+_MIN_COMMAND_WIDTH = 128
+
+
+def _fit_commands(box, args):
+    """Share the available width between columns, keeping each row's own height."""
+    if args.WidthChanged and box.ActualWidth > 0:
+        columns = max(1, min(box.Children.Count, int(box.ActualWidth / _MIN_COMMAND_WIDTH)))
+        box.ItemWidth = box.ActualWidth / columns
 
 
 class Commands(object):
@@ -159,7 +167,9 @@ class Pane(IDockablePaneProvider):
 
     def populate(self, group, entries):
         if group.Content is None:
-            box = StackPanel()
+            box = WrapPanel()
+            box.ItemWidth = _MIN_COMMAND_WIDTH
+            box.SizeChanged += _fit_commands
             for entry in entries:
                 box.Children.Add(self.button(entry))
             group.Content = box
@@ -167,7 +177,14 @@ class Pane(IDockablePaneProvider):
     def button(self, entry):
         button = Button()
         button.Tag = entry
-        button.ToolTip = ribbon_catalog.localized(entry, 'tooltip')
+        description = ribbon_catalog.localized(entry, 'tooltip')
+        if description:
+            hint = TextBlock()
+            hint.Text = description
+            hint.TextWrapping = TextWrapping.Wrap
+            # The longest schematic help exceeds 5,000 characters. Limit its height by widening it.
+            hint.MaxWidth = 480 if len(description) < 2000 else 840
+            button.ToolTip = hint
         button.Style = self.page.FindResource('Command')
         row = DockPanel()
         path = os.path.join(entry['folder'], 'icon.png')
@@ -182,8 +199,8 @@ class Pane(IDockablePaneProvider):
                 self.icons[path] = None
         if self.icons[path] is not None:
             icon = Image()
-            icon.Width = icon.Height = 26
-            icon.Margin = Thickness(0, 0, 9, 0)
+            icon.Width = icon.Height = 22
+            icon.Margin = Thickness(0, 0, 6, 0)
             icon.Source = self.icons[path]
             row.Children.Add(icon)
         caption = TextBlock()
