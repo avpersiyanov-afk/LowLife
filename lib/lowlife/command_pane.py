@@ -10,13 +10,16 @@ import uuid
 from lowlife import datum_filter_panel as dock
 from lowlife import favorites, panel_themes as themes, ribbon_catalog, ribbon_search, ui_theme
 from lowlife.i18n import tr
+from lowlife.list_drag import ListDragDrop, _container
 from lowlife.param_autocomplete import active_doc
 from lowlife import favorites_core
 from Autodesk.Revit.UI import (DockablePane, IDockablePaneProvider, ExternalEvent,
                               ExternalEventRequest, IExternalEventHandler)
 from System.Windows import Thickness, TextWrapping, VerticalAlignment, Visibility
-from System.Windows.Controls import DockPanel, WrapPanel, Button, Expander, TextBlock, Image
+from System.Windows.Controls import (DockPanel, WrapPanel, Button, Expander, TextBlock,
+                                     Image, ContextMenu, MenuItem)
 from System.Windows.Input import Key, Keyboard, ModifierKeys
+from System.Windows.Media import Brushes
 from lowlife.dialogs import Forms
 forms = Forms()
 
@@ -29,6 +32,65 @@ def _fit_commands(box, args):
     if args.WidthChanged and box.ActualWidth > 0:
         columns = max(1, min(box.Children.Count, int(box.ActualWidth / _MIN_COMMAND_WIDTH)))
         box.ItemWidth = box.ActualWidth / columns
+
+
+class _ButtonDrag(ListDragDrop):
+    """One drag source per custom group, so a drop cannot change another panel."""
+    FORMAT = u'LowLifePaneButton'
+
+    def __init__(self, pane, box, title):
+        ListDragDrop.__init__(self)
+        self.pane, self.title = pane, title
+        self.marked = None
+        box.AllowDrop = True
+        box.Background = Brushes.Transparent
+        box.DragLeave += self._clear
+        self._source(box, u'button', Button)
+        self._target(box)
+
+    def _clear(self, sender=None, args=None):
+        if self.marked is not None:
+            self.marked.ClearValue(Button.BorderThicknessProperty)
+            self.marked = None
+
+    def on_drag_over(self, sender, event):
+        if self.source is not None:
+            scroll = self.pane.scroll
+            y = event.GetPosition(scroll).Y
+            if y < 20:
+                scroll.LineUp()
+            elif y > scroll.ActualHeight - 20:
+                scroll.LineDown()
+        ListDragDrop.on_drag_over(self, sender, event)
+
+    def _action(self, box, event):
+        self._clear()
+        if self.source is None or self.pane.pending is not None:
+            return None
+        buttons = box.Children
+        index = self.source[1]
+        item = _container(box, event.OriginalSource, Button)
+        vertical = box.ActualWidth < 2 * box.ItemWidth
+        if item is None:
+            # Empty space after the last row's buttons.
+            item, after = buttons[buttons.Count - 1], True
+        else:
+            point = event.GetPosition(item)
+            after = (point.Y > item.ActualHeight / 2.0 if vertical
+                     else point.X > item.ActualWidth / 2.0)
+        at = buttons.IndexOf(item) + int(after)
+        if at in (index, index + 1):
+            return None
+        self.marked = item
+        if vertical:
+            item.BorderThickness = Thickness(0, 0, 0, 3) if after else Thickness(0, 3, 0, 0)
+        else:
+            item.BorderThickness = Thickness(0, 0, 3, 0) if after else Thickness(3, 0, 0, 0)
+        return self._drop, (buttons[index], item.Tag, after)
+
+    def _drop(self, button, target, after):
+        self._clear()
+        self.pane.launch(button, None, 'move', self.title, (target, after))
 
 
 class Commands(object):
@@ -47,11 +109,26 @@ class Launch(IExternalEventHandler):
         return 'LowLife commands'
 
     def Execute(self, uiapp):
-        entry = self.pane.pending
+        request = self.pane.pending
         self.pane.pending = None
-        if entry is None or not self.pane.active:
+        if request is None or not self.pane.active:
             return
+        entry, action, panel_title, placement = request
         try:
+            if action != 'run':
+                from lowlife import favorites_ui
+                if action == 'move':
+                    saved = favorites_ui.move_on_panel(panel_title, entry, *placement)
+                elif action == 'remove':
+                    saved = favorites_ui.remove_from_favorites(panel_title, entry)
+                else:
+                    saved = favorites_ui.add_to_favorites(uiapp, entry)
+                if saved:
+                    offset = self.pane.scroll.VerticalOffset
+                    self.pane.custom = favorites.load()
+                    self.pane.render()
+                    self.pane.scroll.ScrollToVerticalOffset(offset)
+                return
             error = ribbon_search.run_button(uiapp, entry, from_pane=True)
         except Exception as exc:
             error = unicode(exc)
@@ -59,8 +136,30 @@ class Launch(IExternalEventHandler):
             forms.alert(error, title=Commands.title)
 
 
+def _update_current(sender, args):
+    """Keep the one process-wide set of model subscriptions pointed at the live view."""
+    pane = themes.active_window()
+    if pane is not None:
+        pane.update_model(sender, args)
+
+
+def _group_key(group):
+    # Empty panels lose their slot, so the next panel can inherit its number.
+    if favorites_core.is_slot(group.Tag):
+        return ('favorite', group.Header)
+    return group.Tag
+
+
+def _expanded_groups(pane):
+    if pane.filtered:
+        return set(pane.expanded)
+    return set(_group_key(item) for item in pane.groups.Children
+               if isinstance(item, Expander) and item.IsExpanded)
+
+
 class Pane(IDockablePaneProvider):
     __namespace__ = _NS
+    generation = _NS
 
     def __init__(self, uiapp, definition):
         self.uiapp = uiapp
@@ -73,6 +172,7 @@ class Pane(IDockablePaneProvider):
         self.filtered = False
         self.skin = ui_theme.current_theme()
         self.page = ui_theme.command_page(self.skin)
+        self.host = self.page
         # Reuse the wrapping line below LowLife only in the command pane.
         self.model = self.page.FindName('tagline')
         self.model.Foreground = self.page.Foreground
@@ -87,12 +187,28 @@ class Pane(IDockablePaneProvider):
         self.event = ExternalEvent.Create(self.handler)
 
     def SetupDockablePane(self, data):
-        dock.setup_page(data, self.page)
+        dock.setup_page(data, self.host)
 
     def subscribe(self):
-        self.uiapp.ViewActivated += self.update_model
-        self.uiapp.Application.DocumentClosed += self.update_model
-        self.uiapp.Application.DocumentSavedAs += self.update_model
+        self.uiapp.ViewActivated += _update_current
+        self.uiapp.Application.DocumentClosed += _update_current
+        self.uiapp.Application.DocumentSavedAs += _update_current
+
+    def restore(self, previous):
+        self.active = previous.active
+        self.theme = previous.theme
+        self.only_theme.IsChecked = previous.only_theme.IsChecked
+        self.expanded = _expanded_groups(previous)
+        # Render the last catalogue while pyRevit is rebuilding the ribbon.
+        # switch() refreshes it from disk once at the next idle.
+        self.entries = previous.entries
+        self.custom = previous.custom
+        self.filtered = True
+        if previous.search.Text:
+            self.search.Text = previous.search.Text  # TextChanged renders the groups.
+        elif self.active:
+            self.render()
+        self.update_model()
 
     def update_model(self, sender=None, args=None):
         if not self.active:
@@ -145,9 +261,7 @@ class Pane(IDockablePaneProvider):
         total = len(set(favorites_core.button_key(item)
                         for _, _, items in groups for item in items))
         self.count.Text = tr(u'Команд: {}', u'Commands: {}').format(total)
-        if not self.filtered:
-            self.expanded = set(item.Tag for item in self.groups.Children
-                                if isinstance(item, Expander) and item.IsExpanded)
+        self.expanded = _expanded_groups(self)
         self.filtered = bool(query.strip() or theme)
         self.groups.Children.Clear()
         for key, title, entries in groups:
@@ -157,7 +271,7 @@ class Pane(IDockablePaneProvider):
             group.DataContext = unicode(len(entries))
             group.Style = self.page.FindResource('Section')
             group.Expanded += lambda s, e, items=entries: self.populate(s, items)
-            group.IsExpanded = self.filtered or key in self.expanded
+            group.IsExpanded = self.filtered or _group_key(group) in self.expanded
             self.groups.Children.Add(group)
         if not groups:
             empty = TextBlock()
@@ -170,11 +284,14 @@ class Pane(IDockablePaneProvider):
             box = WrapPanel()
             box.ItemWidth = _MIN_COMMAND_WIDTH
             box.SizeChanged += _fit_commands
+            panel_title = group.Header if favorites_core.is_slot(group.Tag) else None
             for entry in entries:
-                box.Children.Add(self.button(entry))
+                box.Children.Add(self.button(entry, panel_title))
+            if panel_title and len(entries) > 1:
+                _ButtonDrag(self, box, panel_title)
             group.Content = box
 
-    def button(self, entry):
+    def button(self, entry, panel_title=None):
         button = Button()
         button.Tag = entry
         description = ribbon_catalog.localized(entry, 'tooltip')
@@ -210,19 +327,57 @@ class Pane(IDockablePaneProvider):
         row.Children.Add(caption)
         button.Content = row
         button.Click += self.launch
+        if favorites_core.can_add(entry):
+            menu = ContextMenu()
+            item = MenuItem()
+            if panel_title:
+                item.Header = tr(u'Удалить с моей панели', u'Remove from my panel')
+                item.Click += lambda s, e: self.launch(button, e, 'remove', panel_title)
+            else:
+                item.Header = tr(u'На мою панель')
+                item.Click += lambda s, e: self.launch(button, e, 'add')
+            menu.Items.Add(item)
+            button.ContextMenu = menu
         return button
 
-    def launch(self, sender, args):
+    def launch(self, sender, args, action='run', panel_title=None, placement=None):
         if self.pending is not None:
             return
-        self.pending = sender.Tag
+        self.pending = (sender.Tag, action, panel_title, placement)
         if self.event.Raise() != ExternalEventRequest.Accepted:
             self.pending = None
             forms.alert(tr(u'Revit занят. Повторите попытку.', u'Revit is busy. Try again.'))
 
 
-def install(uiapp):
-    return dock.install(uiapp, Commands, Pane)
+def install(uiapp, reload=False):
+    previous = dock.install(uiapp, Commands, Pane)
+    if not reload or getattr(previous, 'generation', None) == _NS or previous.pending is not None:
+        return previous
+
+    # Revit owns the registered Page for the process lifetime. Build the new
+    # view off-screen, then move only its content into that same Page.
+    host = getattr(previous, 'host', previous.page)
+    original = host.Content, host.Background, host.Foreground
+    current = Pane(uiapp, Commands)
+    try:
+        current.restore(previous)
+        current.host = host
+        content = current.page.Content
+        current.page.Content = None
+        host.Background = current.page.Background
+        host.Foreground = current.page.Foreground
+        host.Content = content
+        dock.AppDomain.CurrentDomain.SetData(Commands.state_key, current)
+    except Exception:
+        host.Content, host.Background, host.Foreground = original
+        current.event.Dispose()
+        raise
+    previous.active = False
+    previous.event.Dispose()
+    if not hasattr(previous, 'host'):
+        # Pre-upgrade callbacks are bound to the now inactive provider.
+        current.subscribe()
+    return current
 
 
 def waiting_for_host(uiapp=None):
@@ -243,8 +398,7 @@ def switch(uiapp, enabled, remember=True, theme=None):
     try:
         if enabled:
             pane = install(uiapp)
-            # Revit keeps the original provider across Reload. Check the actual
-            # host and refreshed catalogue even for a provider from an older build.
+            # Check the native host and catalogue before hiding the ribbon.
             pane.active = True
             # Render the selected theme once, without rebuilding the old groups.
             pane.theme = selected

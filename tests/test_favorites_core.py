@@ -73,6 +73,22 @@ def test_title_problem():
     assert fc.title_problem(u"Мои цепи", [u"Другие"], reserved=[u"Цепи СКС"]) is None
 
 
+def test_remove_only_from_named_panel_even_when_slot_indices_shift():
+    ref = _ref(u'Tools', u'Group', u'Test')
+    other = _ref(u'Tools', u'Other', u'Test')
+    data = {u'panels': [
+        {u'title': u'Пустая', u'buttons': []},
+        {u'title': u'Первая', u'buttons': [ref, other]},
+        {u'title': u'Вторая', u'buttons': [ref]}]}
+    assert fc.remove_button(data, u'Первая', ref)
+    assert data[u'panels'][1][u'buttons'] == [other]
+    assert not fc.remove_button(data, u'Первая', ref)
+    assert not fc.remove_button(data, u'Нет такой', ref)
+    assert data[u'panels'][2][u'buttons'] == [ref]
+    assert fc.remove_button(data, u'Вторая', ref)
+    assert data[u'panels'][2] == {u'title': u'Вторая', u'buttons': []}
+
+
 def test_add_button_creates_panel_and_skips_duplicates():
     data, added = fc.add_button({}, u"Мои", _ref(u"SCS", u"A"))
     assert added
@@ -81,6 +97,32 @@ def test_add_button_creates_panel_and_skips_duplicates():
     data, added = fc.add_button(data, u"Мои", _ref(u"SCS", u"A"))
     assert not added
     assert data == {u"panels": [{u"title": u"Мои", u"buttons": [_ref(u"SCS", u"A"), _ref(u"SCS", u"B")]}]}
+
+
+def test_reorder_by_reference_preserves_hidden_commands_and_other_panels():
+    a, b, c = [_ref(u'Tools', name) for name in ('A', 'B', 'C')]
+    missing = _ref(u'Other', u'Missing')
+    buttons = [a, missing, b, c]
+    data = {u'panels': [{u'title': u'Моя', u'buttons': buttons},
+                        {u'title': u'Другая', u'buttons': [a, b, c]}]}
+    assert fc.reorder_button(data, u'Моя', dict(a, title=u'А'), c, True)
+    assert buttons == [missing, b, c, a]
+    assert fc.reorder_button(data, u'Моя', a, b, False)
+    assert buttons == [missing, a, b, c]
+    assert data[u'panels'][1][u'buttons'] == [a, b, c]
+    assert not fc.reorder_button(data, u'Моя', a, b, False)
+    assert not fc.reorder_button(data, u'Моя', a, a, True)
+    assert not fc.reorder_button(data, u'Другая', missing, b, True)
+    assert not fc.reorder_button(data, u'Другая', b, missing, True)
+    assert not fc.reorder_button(data, u'Нет', a, b, True)
+    assert buttons == [missing, a, b, c]
+
+
+def test_move_to_gap_matches_list_editor_insertion_indices():
+    items = ['A', 'B', 'C']
+    assert fc.move_to_gap(items, 0, 3) == 2 and items == ['B', 'C', 'A']
+    assert fc.move_to_gap(items, 2, 0) == 0 and items == ['A', 'B', 'C']
+    assert fc.move_to_gap(items, 1, 2) == 1 and items == ['A', 'B', 'C']
 
 
 def test_move():
