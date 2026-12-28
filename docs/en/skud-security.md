@@ -1,10 +1,10 @@
 # Access control using Security circuits
 
-The five ACS commands share one set of mappings. Keep the existing Circuits and cables workflow separate, since it renumbers devices by circuit.
+The first five buttons on the **ACS** panel follow the workflow from left to right and share one set of mappings. **ACS circuits** on this panel connects one access point. The button with the same name on the separate **ACS circuits** panel creates one circuit per device. Keep the existing Circuits and cables workflow separate, since it renumbers devices by circuit.
 
 ## Setup
 
-Shift+click **Security circuits** and open **Parameters and JSON import**. Export a backup before importing a profile. Import replaces matching ACS settings including the entire mapping table. Names are portable across models that use the same content.
+Shift+click **ACS circuits** and open **Parameters and JSON import**. Export a backup before importing a profile. Import replaces matching ACS settings including the entire mapping table. Names are portable across models that use the same content.
 
 If a legacy mapping for this project exists, import it from settings. This replaces matching symbols and keeps conductors for unchanged roles.
 
@@ -16,7 +16,7 @@ Use **Add mapping** to choose a role, family and optional type. Type rules overr
 
 ## Workflow
 
-1. **Security circuits** creates one access point per run. Enter its note, package and exit button power option. Select one controller and the devices. Check port details before confirming. Detectors share one circuit. Long-range readers and intercoms get two consecutive circuits. Exit buttons get an optional second circuit. Standard readers get one. Unmapped devices with two Security ports get two circuits without conductors.
+1. **ACS circuits** creates one access point per run. Enter its note, package and exit button power option. Select one controller and the devices. Check port details before confirming. Detectors share one circuit. Long-range readers and intercoms get two consecutive circuits. Exit buttons get an optional second circuit. Standard readers get one. Unmapped devices with two Security ports get two circuits without conductors.
 2. A single lock pairs with every selected release. For multiple locks, choose the matching releases. Their first ports join the locks, second ports share a circuit. Without a lock, only the second port is used. Occupied ports, ambiguous conductor keys and connection failures stop the whole batch.
 3. **ACS device marking** previews changes for selected or all controllers. Choose **By family** for separate counters per family in circuit and device ID order, counting repeated ports once and naming loads after the first device. Choose **By access point** for the following note-based workflow. Panel names combine type designation and address. Identical notes share an access point number in circuit order. For example, two points on K1 become K1.1 and K1.2. Load names include all devices. When all notes are blank, numbering is separate per designation. Controllers with partial notes or conflicting point assignments are skipped.
 4. **Circuit notes** adds or removes a complete note line by package on selected Generic Models. Adding twice keeps a single entry. Avoid fields overwritten by automated route calculations.

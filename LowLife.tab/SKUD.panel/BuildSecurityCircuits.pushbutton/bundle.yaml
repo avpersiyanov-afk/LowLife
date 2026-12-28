@@ -1,5 +1,5 @@
-title: "Цепи\nSecurity"
-title_en: "Security\ncircuits"
+title: "Цепи\nСКУД"
+title_en: "ACS\ncircuits"
 tooltip: >
   Создаёт цепи Security одной точки прохода. Группирует извещатели и разблокировки, проверяет парные цепи, записывает примечание, комплект и проводники. Shift+клик — настройки.
 tooltip_en: >

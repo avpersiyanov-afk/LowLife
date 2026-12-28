@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-__title__ = u"Цепи\nSecurity"
+__title__ = u"Цепи\nСКУД"
 
 from pyrevit import EXEC_PARAMS
 from lowlife.skud_security import run

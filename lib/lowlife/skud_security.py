@@ -67,7 +67,7 @@ def equipment(doc, rules, roles):
 
 
 def connection_options():
-    title = tr(u"Цепи Security", u"Security circuits")
+    title = tr(u"Цепи СКУД", u"ACS circuits")
     dialog = TextSettings(skud_settings.SETTINGS_FILE_NAME, title, title, title, [
         TextField("note", u"", tr(u"Примечание цепей (точка прохода)", u"Circuit note (access point)")),
         TextField("package", u"", tr(u"Комплект", u"Package")),
@@ -220,7 +220,7 @@ def circuits(doc, uidoc, settings, rules):
     wires, key = resolve_wires(doc, plans, settings)
     preview = [u"{} \u2192 {}".format(u" + ".join(u"{} #{}".format(*port) for port in plan.ports),
                                   plan.wire or u"\u2014") for plan in plans]
-    title = tr(u"Создать цепи Security", u"Create Security circuits")
+    title = tr(u"Создать цепи СКУД", u"Create ACS circuits")
     summary = tr(u"Контроллер ID {}. Создать цепей — {}?\nID #порт → проводник",
                  u"Controller ID {}. Create {} circuits?\nID #port \u2192 conductor").format(panel.Id, len(plans))
     if options["note"] and any(builtin.circuit_notes(c).strip() == options["note"] for c in assigned(panel)):
