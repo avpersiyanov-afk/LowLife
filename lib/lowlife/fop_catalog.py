@@ -212,6 +212,8 @@ CATALOG = [
               note=u"Необязателен: пусто — точка прохода №1"),
 
     # --- электрические цепи ---
+    ParamSpec("package_param", u"Комплект цепи", u"Комплект цепи",
+              TEXT, INSTANCE, {"SKUD": [CIRCUITS]}),
     ParamSpec("circuit_name_type_param", u"Наименование цепи", u"Наименование цепи",
               TEXT, INSTANCE, {"SCS": [CIRCUITS]}),
     ParamSpec("circuit_number_param", u"Номер цепи", u"Номер цепи",
@@ -249,7 +251,7 @@ CATALOG = [
     # --- структурные схемы ---
     ParamSpec("room_param_name", u"Помещение (устройство и его значок на схеме)", u"Помещение",
               TEXT, INSTANCE,
-              dict([("SCS", LV_AND_PANELS), ("SOT", SOT_SOURCES + [DETAIL]),
+              dict([("SCS", LV_AND_PANELS), ("SKUD", LV_AND_PANELS), ("SOT", SOT_SOURCES + [DETAIL]),
                     ("SOUE_FLOOR", [FIRE_DEVICES, COMM]), ("SS1", SS1_ELEMENTS), ("ROOM_INFO", [])]
                    + list(_fire(FIRE_AND_PANELS + [DETAIL]).items())),
               note=u"Для структурных схем, «Типового этажа», СС1, «Записи помещения»"),

@@ -1,0 +1,6 @@
+title: "Цепи\nSecurity"
+title_en: "Security\ncircuits"
+tooltip: >
+  Создаёт цепи Security одной точки прохода. Группирует извещатели и разблокировки, проверяет парные цепи, записывает примечание, комплект и проводники. Shift+клик — настройки.
+tooltip_en: >
+  Create Security circuits for one access point. Group detectors and releases, verify pairs and set notes, package and conductors. Shift+click for settings.

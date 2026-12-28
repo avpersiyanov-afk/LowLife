@@ -1,0 +1,6 @@
+title: "Маркировка\nустройств СКУД"
+title_en: "ACS device\nmarking"
+tooltip: >
+  Показывает изменения имён панелей, адресов устройств и имён нагрузок для выбранных или всех контроллеров. Shift+клик — настройки.
+tooltip_en: >
+  Preview panel names, device addresses and load names for selected or all access controllers. Shift+click for settings.

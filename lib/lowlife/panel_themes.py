@@ -94,6 +94,11 @@ THEMES = {
     u"ACS": [
         (u"SKUD", u"PlaceSkudRouteNodes"),
         (u"SKUD", u"RenumberSkudAddresses"),
+        (u"SKUD", u"BuildSecurityCircuits"),
+        (u"SKUD", u"MarkSecurityDevices"),
+        (u"SKUD", u"CircuitNoteToGeneric"),
+        (u"SKUD", u"BuildSecuritySchematic"),
+        (u"SKUD", u"InspectSecurity"),
         (u"SKUD", u"AssignCircuitsAndCables"),
         (u"SKUD", u"CalcSkudLengths"),
         (u"SKUD", u"ShowCircuitRoute"),
@@ -198,6 +203,7 @@ THEMES = {
     u"Circuits": [
         (u"CircuitsSCS", u"BuildCircuitsSCS"),
         (u"CircuitsSKUD", u"BuildCircuitsSKUD"),
+        (u"SKUD", u"BuildSecurityCircuits"),
         (u"CircuitsSPS", u"BuildLoopCircuitsSPS"),
         (u"CircuitsSPS", u"BuildIsolatorCircuitsSPS"),
         (u"CircuitsSPA", u"BuildLoopCircuitsSPA"),

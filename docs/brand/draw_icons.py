@@ -1037,7 +1037,55 @@ def family_manager(c):
     c.line([(55, 60), (55, 79)], BLUE, 4)
 
 
+def security_check(c):
+    c.rect((12, 14, 46, 79), w=5)
+    c.line([(20, 27), (38, 27)], w=4)
+    for y in (41, 54, 67):
+        c.circle((24, y), 3, ORANGE, ORANGE)
+    c.magnifier((58, 53), 17, 15)
+
+
+def security_connections(c):
+    c.rect((12, 19, 38, 77), w=5)
+    for y in (31, 48, 65):
+        c.circle((25, y), 3, ORANGE, ORANGE)
+        c.line([(38, y), (52, y), (52, 48), (73, 48)], w=4)
+    c.line([(52, 31), (52, 18), (73, 18)], w=4)
+    c.line([(52, 65), (52, 78), (73, 78)], w=4)
+    for y in (18, 48, 78):
+        c.circle((76, y), 8, ORANGE, w=5)
+
+
+def security_mark(c):
+    c.rect((13, 16, 46, 79), w=5)
+    c.line([(22, 30), (37, 30)], w=4)
+    c.circle((29, 59), 6, ORANGE)
+    c.polygon([(43, 41), (60, 41), (84, 65), (65, 84), (43, 61)], fill=ORANGE)
+    c.circle((54, 53), 3, BLUE, BLUE)
+
+
+def security_notes(c):
+    c.rect((24, 13, 79, 81), w=5)
+    for y in (29, 47, 65):
+        c.line([(36, y), (67, y)], w=4)
+        c.line([(14, y), (27, y)], ORANGE, w=6)
+
+
+def security_frame(c):
+    c.rect((10, 15, 86, 81), w=4)
+    c.line([(10, 29), (86, 29)], w=4)
+    c.line([(48, 65), (48, 44), (25, 44), (25, 55)], w=4)
+    c.line([(48, 44), (71, 44), (71, 55)], w=4)
+    for x, y in ((25, 55), (48, 65), (71, 55)):
+        c.rect((x-6, y-6, x+6, y+6), ORANGE, ORANGE)
+
+
 ICONS = [
+    ("SKUD.panel/InspectSecurity.pushbutton", security_check),
+    ("SKUD.panel/BuildSecurityCircuits.pushbutton", security_connections),
+    ("SKUD.panel/MarkSecurityDevices.pushbutton", security_mark),
+    ("SKUD.panel/CircuitNoteToGeneric.pushbutton", security_notes),
+    ("SKUD.panel/BuildSecuritySchematic.pushbutton", security_frame),
     ("ToolsFamilies.panel/LoadFamiliesFromCatalog.pushbutton", family_manager),
     ("Tools.panel/Engineering.pushbutton", lambda c: engineering(c, 0)),
     ("Tools.panel/ScanEngineering.pushbutton", lambda c: engineering(c, 1)),

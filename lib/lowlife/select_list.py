@@ -107,6 +107,19 @@ class CommandSwitchWindow(forms.CommandSwitchWindow):
             button.Visibility = Visibility.Visible if visible else Visibility.Collapsed
 
 
+def choose(options, title, multiple=False, sort_key=None, cancel_exits=False):
+    labels = list(options)
+    if sort_key:
+        labels.sort(key=sort_key)
+    selected = SelectFromList.show(labels, title=title, multiselect=multiple,
+                                   button_name=tr(u'Выбрать', u'Select'))
+    if not selected:
+        if cancel_exits:
+            raise SystemExit
+        return [] if multiple else None
+    return [options[label] for label in selected] if multiple else options[selected]
+
+
 def filter_dropdown(choices, options, query):
     """Use the same ranked choices in an embedded picker and a separate dialog."""
     selected = choices.SelectedItem

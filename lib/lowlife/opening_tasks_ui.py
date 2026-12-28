@@ -41,13 +41,7 @@ def state_label(state):
     }.get(state,state)
 
 
-def choose(options, title, multiple=False):
-    labels = list(options)
-    selected = select_list.SelectFromList.show(labels,title=title,multiselect=multiple,
-                                               button_name=tr(u'Выбрать',u'Select'))
-    if not selected:
-        return [] if multiple else None
-    return [options[label] for label in selected] if multiple else options[selected]
+choose = select_list.choose
 
 
 def selected_elements(selection_filter=None):

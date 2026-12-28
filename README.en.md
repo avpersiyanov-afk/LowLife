@@ -82,6 +82,7 @@ The first ribbon panel is **LowLife**: the «Search» button finds any LowLife b
 <details>
 <summary><b>ACS</b> — access control</summary>
 
+- [**Security circuits, ACS device marking, Circuit notes, ACS schematic and ACS diagnostics**](docs/en/skud-security.md) — connect devices by port and group by access point and room.
 - **ACS route nodes** — places ACS route nodes/risers (separate from the SCS nodes).
 - **ACS node addresses** — numbers ACS route node addresses from controllers/risers.
 - **Circuits and cables** — gives devices an address, wire type and load name, tags controllers.
