@@ -3761,6 +3761,13 @@ labels. Loads the authenticated project's catalog asynchronously, reuses cached
 choices offline and validates placement/release selections. Project Information
 uses the shared params.read_project_parameter reader and its own parameter setting.
 
+### opening_tasks_browser.py / opening_tasks_window.py
+
+`select_rows` excludes missing VIS boxes unless `include_removed` is set.
+`TaskWindow.update_filters` scopes both filter options and displayed rows without
+changing the issue history used by the journal. Window references are shared
+by role across pyRevit engines. Reopening VIS refreshes the current model.
+
 ### opening_levels.py / opening_levels_core.py
 
 `issue_stage` classifies VIS-local wall centres against project zero and KR slab

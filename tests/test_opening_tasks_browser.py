@@ -28,3 +28,15 @@ def test_empty_filters_restore_all_and_row_keys_distinguish_models():
     data=rows()
     assert b.select_rows(data)==data
     assert b.row_key({'source_model':'a'},'same')!=b.row_key({'source_model':'b'},'same')
+
+
+def test_deleted_vis_boxes_are_opt_in_and_keep_their_issue_history():
+    current=rows()[0]
+    missing=dict(rows()[2],missing_box=True,record={'revision':2})
+    data=[current,missing]
+    before=copy.deepcopy(data)
+    assert b.select_rows(data)==[current]
+    assert b.select_rows([missing],attention=True)==[]
+    assert b.select_rows(data,query='700',include_removed=True)==[missing]
+    assert b.select_rows(data,include_removed=True)==data
+    assert data==before

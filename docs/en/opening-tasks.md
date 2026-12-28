@@ -8,7 +8,11 @@ By default this is Project Number. Select a different Project Information parame
 in Settings or, when both are empty, use Settings → Project code to set a local
 fallback per model and Windows profile.
 
-VIS places and issues boxes for each recipient separately. KR and AR can **Agree**
+VIS lists current boxes by default. Click VIS again to refresh the same window.
+Check **Show deleted boxes** to review earlier issues or withdraw a task whose
+box is gone. Reset filters hides these rows again. The issue history is retained.
+
+VIS currently issues tasks to KR. KR and AR can **Agree**
 to the current revision before cutting. **Accept** creates or updates the native opening.
 Agreement is optional. Return a task for correction with a group remark, even for one row.
 **Add comment** preserves the current decision. Select a row to read messages, authors,

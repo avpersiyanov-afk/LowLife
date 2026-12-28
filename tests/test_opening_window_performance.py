@@ -75,3 +75,26 @@ def test_receiver_action_does_not_rebuild_incoming_list_for_preselected_rows():
     exec(compile(ast.Module(body=[fn],type_ignores=[]),str(path),'exec'),ns)
     ns['kr']({'opening_recipient':'KR'},'accept',[{'task_id':'checked-in-handler'}])
     assert len(prompts)==1
+
+
+def test_reopening_vis_from_another_engine_refreshes_the_same_window(monkeypatch):
+    import sys
+    path=Path(__file__).parents[1]/'lib/lowlife/opening_tasks_window.py'
+    tree=ast.parse(path.read_text(encoding='utf-8'))
+    fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='show')
+    doc=object()
+    monkeypatch.setitem(sys.modules,'pyrevit',NS(revit=NS(doc=doc)))
+    saved={}
+    events=[]
+    domain=NS(GetData=saved.get,SetData=lambda k,v:saved.update({k:v}))
+    def make(role,document):
+        events.append('new')
+        return NS(role=role,document=document,closed=False,pending=None,manifest_version=1,
+                  refresh=lambda:events.append('refresh'),Show=lambda:None,Activate=lambda:None)
+    for _ in range(2):
+        env=dict(_WINDOWS={},AppDomain=NS(CurrentDomain=domain),_WINDOW_KEY='test.',
+                 manifest=NS(VERSION=1,validate_role=lambda role:None),
+                 ui_theme=NS(apply=lambda w:w),TaskWindow=make)
+        exec(compile(ast.Module(body=[fn],type_ignores=[]),str(path),'exec'),env)
+        env['show']('VIS')
+    assert events==['new','refresh']

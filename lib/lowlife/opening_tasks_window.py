@@ -18,7 +18,7 @@ from System.Collections.ObjectModel import ObservableCollection
 from System.Windows.Media import VisualTreeHelper
 from System.Windows.Data import Binding, BindingMode
 from System.Data import DataTable
-from System import String, Int32
+from System import AppDomain, String, Int32
 from System.Windows import Thickness, DataTemplate, FrameworkElementFactory
 from lowlife.dialogs import Forms
 forms = Forms()
@@ -36,7 +36,7 @@ from lowlife import opening_tasks_parts as parts
 from lowlife import opening_tasks_journal as journal
 from lowlife import opening_tasks_review as review
 
-_WINDOWS = {}
+_WINDOW_KEY = 'LowLife.OpeningTasks.Window.'
 
 
 class SelectionHandler(IExternalEventHandler):
@@ -293,6 +293,7 @@ class TaskWindow(forms.WPFWindow):
                 <ComboBox x:Name="recipient_filter" Width="145" Margin="0,0,8,6"/>
                 <ComboBox x:Name="remark_filter" Width="180" Margin="0,0,8,6"/>
                 <ComboBox x:Name="issue_filter" Width="130" Margin="0,0,8,6"/>
+                <CheckBox x:Name="show_removed" VerticalAlignment="Center" Margin="0,0,8,6" Visibility="Collapsed"/>
                 <CheckBox x:Name="attention" VerticalAlignment="Center" Margin="0,0,8,6"/>
                 <Button x:Name="reset" Padding="10,4"/>
               </WrapPanel>
@@ -334,6 +335,9 @@ class TaskWindow(forms.WPFWindow):
             self.part_choice.Visibility=Visibility.Collapsed
         else:
             self.recipient_filter.Visibility=Visibility.Collapsed
+            self.show_removed.Visibility=Visibility.Visible
+            self.show_removed.ToolTip=tr(u'Показать выданные задания без бокса в модели. История сохраняется до и после отзыва.',
+                                         u'Show issued tasks without a box in this model. History remains available after withdrawal.')
         self.filter_controls=[('remark_number',self.remark_filter,tr(u'Все замечания',u'All remarks')),
             ('object_part',self.part_filter,tr(u'Все номера корпусов',u'All building numbers')),
             ('status',self.state,tr(u'Все статусы',u'All statuses')),
@@ -436,6 +440,8 @@ class TaskWindow(forms.WPFWindow):
         self.search.TextChanged+=lambda s,e:self.render()
         for key,control,label in self.filter_controls:
             control.SelectionChanged+=lambda s,e:self.render()
+        self.show_removed.Checked+=self.update_filters
+        self.show_removed.Unchecked+=self.update_filters
         self.attention.Checked+=lambda s,e:self.render()
         self.attention.Unchecked+=lambda s,e:self.render()
         self.reset.Click+=self.reset_filters
@@ -602,12 +608,22 @@ class TaskWindow(forms.WPFWindow):
             row.setdefault('discussion','')
             row['search_text']=u' '.join(unicode(row.get(key,'')) for key in
                 ('remark_number','object_part','number','task_id','status','result','comment','discussion','next_action','recipient','discipline','model','level','kind','issue','date','sizes'))
+        if self.role=='VIS':
+            removed=sum(1 for row in self.rows if row.get('missing_box'))
+            self.show_removed.Content=tr(u'Показать удалённые ({})',u'Show deleted boxes ({})').format(removed)
+        self.update_filters()
+
+    def update_filters(self,sender=None,event=None):
+        """Keep the full issue list for the journal and rebuild only the displayed scope."""
+        if self.updating:
+            return
         self.updating=True
+        self.list_rows=browser.select_rows(self.rows,include_removed=bool(self.show_removed.IsChecked))
         for key,control,label in self.filter_controls:
             previous=control.SelectedItem
             control.Items.Clear()
             control.Items.Add(label)
-            for value in sorted(set(row.get(key,'') for row in self.rows)):
+            for value in sorted(set(row.get(key,'') for row in self.list_rows)):
                 if value:
                     control.Items.Add(value)
             control.SelectedItem=previous if previous in list(control.Items) else label
@@ -671,7 +687,8 @@ class TaskWindow(forms.WPFWindow):
                     displacement=api.core.displacement(current,r['geometry']['center_mm'])
                 except Exception:
                     pass
-        return dict(remark_group_id='',remark_number='',remark_state='',remark_group_state='',task_id=tid,uid=uid,status=status,record=r,key=browser.row_key(r,tid),displacement=displacement,
+        return dict(missing_box=self.role=='VIS' and missing,
+                    remark_group_id='',remark_number='',remark_state='',remark_group_state='',task_id=tid,uid=uid,status=status,record=r,key=browser.row_key(r,tid),displacement=displacement,
                     object_part=(data.get('object_part','') if self.role=='VIS' and data else r.get('object_part','') if r else ''),
                     result='',next_action='',reply_revision='',number=number,recipient=(r.get('recipient','KR') if r else data.get('recipient','KR') if data else 'KR'),discipline=discipline,model=self.document.Title,
                     level=resolved_level['name'] if resolved_level else level.Name if level else u'—',
@@ -740,15 +757,16 @@ class TaskWindow(forms.WPFWindow):
         for key,control,label in self.filter_controls:
             control.SelectedIndex=0
         self.attention.IsChecked=False
+        self.show_removed.IsChecked=False
         self.updating=False
-        self.render()
+        self.update_filters()
 
     def render(self):
         if self.updating:
             return
         selected=set(row['key'] for row in self.selected_rows())
         filters={key:unicode(control.SelectedItem) for key,control,label in self.filter_controls if control.SelectedIndex>0}
-        visible=browser.select_rows(self.rows,filters,self.search.Text,bool(self.attention.IsChecked))
+        visible=browser.select_rows(self.list_rows,filters,self.search.Text,bool(self.attention.IsChecked),include_removed=True)
         table=DataTable()
         table.Columns.Add('Key',String)
         for key,label,width in self.columns:
@@ -775,8 +793,12 @@ class TaskWindow(forms.WPFWindow):
         if self.selected_rows():
             self.show_details()
             return
+        if self.role=='VIS' and not self.list_rows:
+            self.details.Text=tr(u'В модели нет боксов ВИС–КР. Нажмите «Расставить боксы», чтобы создать черновики.',
+                                 u'No VIS–KR boxes in this model. Click Place boxes to create drafts.')
+            return
         self.details.Text=tr(u'Всего: {}. По фильтрам: {}. Ctrl/Shift — выбор нескольких строк. Фильтры не меняют данные заданий.',
-                             u'Total: {}. Filtered: {}. Ctrl/Shift selects multiple rows. Filters do not change task data.').format(len(self.rows),len(visible))
+                             u'Total: {}. Filtered: {}. Ctrl/Shift selects multiple rows. Filters do not change task data.').format(len(self.list_rows),len(visible))
 
     def selection_changed(self,sender,event):
         if event.OriginalSource!=self.tasks:
@@ -801,7 +823,9 @@ class TaskWindow(forms.WPFWindow):
 
     def on_closed(self,sender,event):
         self.closed=True
-        _WINDOWS.pop(self.role,None)
+        key=_WINDOW_KEY+self.role
+        if AppDomain.CurrentDomain.GetData(key) is self:
+            AppDomain.CurrentDomain.SetData(key,None)
         self.event.Dispose()
         if self.selection_event is not None:
             self.selection_event.Dispose()
@@ -813,14 +837,20 @@ def show(role,config_mode=False):
     if config_mode:
         cfg.make(role,revit.doc).get_settings_interactive()
         return
-    existing=_WINDOWS.get(role)
+    # Ribbon and personal-panel commands can run in separate IronPython engines.
+    key=_WINDOW_KEY+role
+    existing=AppDomain.CurrentDomain.GetData(key)
+    if existing is not None and existing.pending:
+        return
     if existing and not existing.closed and (getattr(existing,'manifest_version',None)!=manifest.VERSION or existing.document!=revit.doc or existing.role!=role):
         existing.Close()
         existing=None
     if existing and not existing.closed:
+        if role=='VIS':
+            existing.refresh()
         ui_theme.apply(existing).Show()
         existing.Activate()
         return
     window=TaskWindow(role,revit.doc)
-    _WINDOWS[role]=window
+    AppDomain.CurrentDomain.SetData(key,window)
     ui_theme.apply(window).Show()
