@@ -246,6 +246,15 @@ def feedback(c):
     c.circle((48, 54), 4.2, None, ORANGE)
 
 
+def visibility_diagnostics(c):
+    c.magnifier((41, 41), 30, 25)
+    eye = [(21, 41), (28, 34), (35, 30), (41, 29), (47, 30), (54, 34), (61, 41)]
+    c.line(eye + [(x, 82 - y) for x, y in reversed(eye[:-1])], BLUE, 4)
+    c.circle((41, 41), 7, None, ORANGE)
+    c.line([(24, 58), (58, 24)], WHITE, 8)
+    c.line([(24, 58), (58, 24)], ORANGE, 4)
+
+
 def ribbon_search(c):
     """«Поиск»: кнопки ленты сеткой, одна найдена (оранжевая), над ней лупа."""
     for x, y in ((12, 12), (40, 12), (12, 40)):
@@ -1081,6 +1090,7 @@ def security_frame(c):
 
 
 ICONS = [
+    ("Tools.panel/VisibilityDiagnostics.pushbutton", visibility_diagnostics),
     ("SKUD.panel/InspectSecurity.pushbutton", security_check),
     ("SKUD.panel/BuildSecurityCircuits.pushbutton", security_connections),
     ("SKUD.panel/MarkSecurityDevices.pushbutton", security_mark),

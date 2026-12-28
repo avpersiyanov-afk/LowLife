@@ -13,6 +13,7 @@ u"""
 """
 
 from lowlife.element_ids import id_value
+from lowlife.equipment_tags_links import bbox_points as _box_corners
 from Autodesk.Revit.DB import (
     BuiltInCategory, BuiltInParameter, BoundingBoxIntersectsFilter, Element,
     ElementId, FilteredElementCollector, Outline, PlanViewPlane,
@@ -64,17 +65,6 @@ def link_label(link):
 
 
 # --- запасной вариант (Revit < 2024) -----------------------------------------
-
-def _box_corners(bbox):
-    t = bbox.Transform
-    mn, mx = bbox.Min, bbox.Max
-    pts = []
-    for x in (mn.X, mx.X):
-        for y in (mn.Y, mx.Y):
-            for z in (mn.Z, mx.Z):
-                pts.append(t.OfPoint(XYZ(x, y, z)))
-    return pts
-
 
 def _plane_z(doc, view_range, plane, default):
     lvl_id = view_range.GetLevelId(plane)
