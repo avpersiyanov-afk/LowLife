@@ -1048,7 +1048,8 @@ def mark_targets(doc, settings, progress=None, list_trays=False):
             continue
         solids = geometry_solids(element)
         if not solids:
-            raise ValueError(tr(u'Нет геометрии элемента {}.', u'Missing element geometry: {}.').format(key))
+            # Symbolic parts such as unmodelled covers have no volume to test.
+            continue
         try:
             inside = any(overlaps_volume(s, v, retry_scaled=True)
                          for s in solids for v in nearby.get(key, ()))

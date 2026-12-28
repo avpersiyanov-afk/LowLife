@@ -514,12 +514,30 @@ def test_mark_targets_whole_model(monkeypatch):
     assert [el.Id for el, value in inside] == [1]
     scope['in_categories'] = lambda el, cats: True
     assert [el.Id for el, value in scope['mark_targets'](doc, {}, list_trays=True)] == [1, 4]
+    # A symbolic cover has no solid. Keep its old flag and check the other trays.
+    scope['geometry_solids'] = lambda e: [] if e.Id in (2, 4) else [e.Id]
+    changes = scope['mark_targets'](doc, settings)
+    assert [(el.Id, value) for el, value in changes] == [(1, True), (3, False)]
+    assert [el.Id for el, value in scope['mark_targets'](doc, {}, list_trays=True)] == [1]
     scope['geometry_solids'] = lambda e: []
     with pytest.raises(ValueError, match='Missing enclosure geometry'):
         scope['mark_targets'](doc, settings)
     trays.pop(4)
     with pytest.raises(ValueError, match='No enclosures'):
         scope['mark_targets'](doc, settings)
+
+
+def test_mark_summary_only_reports_worksharing_conflicts():
+    source = Path(__file__).parents[1] / 'lib/lowlife/fire_boxes.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name == '_mark_summary']
+    messages = []
+    scope = dict(forms=NS(alert=messages.append), tr=lambda ru, en: en, unicode=str)
+    exec(compile(tree, str(source), 'exec'), scope)
+    scope['_mark_summary']([], {'no_geometry': [1971573], 'owned': [8201]})
+    assert '1971573' not in messages[0] and '8201' in messages[0]
+    assert 'Reload Latest' in messages[0]
 
 
 def test_enclosed_tray_list_passes_sorted_snapshot_to_window(monkeypatch):
