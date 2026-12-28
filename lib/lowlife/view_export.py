@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from datetime import datetime
 
-from lowlife import text_search, view_export_settings as settings
+from lowlife import text_search, view_export_check, view_export_settings as settings
 from lowlife.file_names import open_path
 from lowlife.i18n import tr
 from lowlife.link_datums_core import natural_key
@@ -75,7 +75,7 @@ def _create_export_folder(folder, formats):
     return targets, used
 
 
-def _export_view(doc, view, folder, stem, format_name, options):
+def _export_view(doc, view, folder, stem, format_name, options, inspector=None):
     from pyrevit import DB
     from System.Collections.Generic import List
 
@@ -83,7 +83,6 @@ def _export_view(doc, view, folder, stem, format_name, options):
     ids.Add(view.Id)
     # Validate the complete output before publishing any file.
     work = tempfile.mkdtemp(prefix=u".ll-", dir=folder)
-    published = []
     try:
         if format_name == "PDF":
             options.FileName = stem
@@ -92,41 +91,74 @@ def _export_view(doc, view, folder, stem, format_name, options):
             # Only change the in-memory export options, never the saved setup.
             options.MergedViews = True
             success = doc.Export(work, stem, ids, options)
-        entries = os.listdir(work)
-        extension = u"." + format_name.lower()
-        if format_name == "DWG" and success:
-            expected = (stem + extension).lower()
-            # Revit may emit a plot configuration. It is not a drawing dependency.
-            entries = [name for name in entries if not (
-                name.lower() == (stem + u".pcp").lower() and
-                os.path.isfile(os.path.join(work, name)))]
-            extra = [name for name in entries if name.lower() != expected]
-            if extra:
-                raise IOError(tr(
-                    u"Не удалось получить единый DWG. Revit создал дополнительные файлы: {}",
-                    u"Cannot export a standalone DWG. Revit produced extra files: {}"
-                ).format(u", ".join(sorted(extra))))
-            success = (len(entries) == 1 and os.path.isfile(os.path.join(work, entries[0]))
-                       and os.path.getsize(os.path.join(work, entries[0])) > 0)
-        elif success:
-            success = any(name.lower().endswith(extension) and
-                          os.path.isfile(os.path.join(work, name)) for name in entries)
         if not success:
             raise IOError(tr(u"Revit не создал файл.", u"Revit did not create an output file."))
-        for name in entries:
-            if os.path.lexists(os.path.join(folder, name)):
-                raise IOError(tr(u"Имя уже занято: {}", u"Output already exists: {}").format(name))
-        try:
-            for name in entries:
-                # On Windows rename fails if the destination appeared after the check.
-                os.rename(os.path.join(work, name), os.path.join(folder, name))
-                published.append(name)
-        except OSError:
-            for name in reversed(published):
-                os.rename(os.path.join(folder, name), os.path.join(work, name))
-            raise
+        checked = view_export_check.check_staged(work, stem, format_name, inspector)
+        name = checked.filename
+        if os.path.lexists(os.path.join(folder, name)):
+            raise IOError(tr(u"Имя уже занято: {}", u"Output already exists: {}").format(name))
+        # On Windows rename fails if the destination appeared after the check.
+        os.rename(os.path.join(work, name), os.path.join(folder, name))
+        return checked
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _report_exports(day, batches, output):
+    """Report each requested artifact and pair, independently of older exports."""
+    rows = []
+    completed = verified = warnings = unchecked = errors = incomplete_pairs = 0
+    for option_name, stem, targets, results in batches:
+        present = set()
+        for fmt, checked, error in results:
+            relative = os.path.relpath(os.path.join(targets[fmt], stem + u"." + fmt.lower()), day)
+            if checked is not None:
+                try:
+                    relative = os.path.relpath(checked.final_path(targets[fmt]), day)
+                except (IOError, OSError) as exc:
+                    error = unicode(exc)
+            if error is not None:
+                errors += 1
+                status = tr(u"Ошибка", u"Error")
+                detail = error
+            else:
+                present.add(fmt)
+                completed += 1
+                if checked.unchecked:
+                    unchecked += 1
+                elif checked.warnings:
+                    warnings += 1
+                else:
+                    verified += 1
+                status = (tr(u"Не полностью проверен", u"Partially checked") if checked.unchecked
+                          else tr(u"Предупреждение", u"Warning") if checked.warnings
+                          else tr(u"Проверен", u"Checked"))
+                detail = u" ".join([checked.details] + checked.warnings)
+            rows.append([option_name, fmt, relative, status, detail])
+        if set(targets) == {"DWG", "PDF"}:
+            missing = sorted(set(targets) - present)
+            if missing:
+                incomplete_pairs += 1
+            status = (tr(u"Неполная пара", u"Incomplete pair") if missing
+                      else tr(u"Пара комплектна", u"Pair complete"))
+            detail = (tr(u"Не подтверждены файлы текущего экспорта: {}.",
+                         u"Current export files not confirmed: {}.").format(u", ".join(missing))
+                      if missing else tr(u"Оба файла текущего экспорта присутствуют; см. статусы проверки.",
+                                         u"Both current export files exist; see verification statuses."))
+            rows.append([option_name, "PDF/DWG", stem, status, detail])
+    output.print_table(
+        table_data=rows, title=tr(u"Постпроверка экспорта", u"Export verification"),
+        columns=[tr(u"Вид или лист", u"View or sheet"), tr(u"Формат", u"Format"),
+                 tr(u"Файл", u"File"), tr(u"Статус проверки", u"Verification status"),
+                 tr(u"Результат", u"Result")])
+    output.print_md(tr(
+        u"Файлов опубликовано и подтверждено наличие: {} из {}. Без замечаний: {}; "
+        u"предупреждения: {}; неполная проверка: {}; ошибки: {}; неполные пары: {}.",
+        u"Files published and confirmed present: {} of {}. Checked: {}; "
+        u"warnings: {}; partially checked: {}; errors: {}; incomplete pairs: {}.")
+        .format(completed, sum(len(results) for _, _, _, results in batches),
+                verified, warnings, unchecked, errors, incomplete_pairs))
+    return completed
 
 
 def run(doc, config_mode=False):
@@ -212,8 +244,8 @@ def run(doc, config_mode=False):
                 if set_background:
                     set_background(False)
         invalid_chars = set(unicode(char) for char in Path.GetInvalidFileNameChars())
-        failures = []
-        completed = 0
+        batches = []
+        inspector = view_export_check.DwgInspector() if "DWG" in formats else None
         kit_param = settings.kit_parameter(config)
         no_kit = tr(u"Без комплекта", u"No set")
         day = os.path.join(config["folder"], datetime.now().strftime("%y%m%d"))
@@ -235,20 +267,17 @@ def run(doc, config_mode=False):
                 stem = u"{} ({})".format(base, suffix)
                 suffix += 1
             used.add(stem.lower())
+            results = []
             for format_name, export_options in options:
                 try:
-                    _export_view(doc, option.value, targets[format_name], stem,
-                                 format_name, export_options)
-                    completed += 1
+                    checked = _export_view(doc, option.value, targets[format_name], stem,
+                                           format_name, export_options, inspector=inspector)
+                    results.append((format_name, checked, None))
                 except Exception as exc:
-                    failures.append([option.name, format_name, unicode(exc)])
+                    results.append((format_name, None, unicode(exc)))
+            batches.append((option.name, stem, targets, results))
 
-        if failures:
-            script.get_output().print_table(
-                table_data=failures, title=tr(u"Ошибки экспорта", u"Export errors"),
-                columns=[tr(u"Вид или лист", u"View or sheet"), tr(u"Формат", u"Format"),
-                         tr(u"Причина", u"Reason")],
-            )
+        completed = _report_exports(day, batches, script.get_output())
     except Exception as exc:
         forms.alert(tr(u"Не удалось выполнить экспорт. Проверьте настройки через Shift+клик.\n{}",
                        u"Export failed. Shift+click to check the settings.\n{}").format(exc), title=title)
