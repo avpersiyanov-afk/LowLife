@@ -25,7 +25,7 @@ Use **Add mapping** to choose a role, family and optional type. Type rules overr
 
 ## Refreshing a schematic
 
-Creating circuits or marking controllers also updates their linked drafting views. For manual model edits run **ACS schematic** on the target view. There is no background watcher. Legacy groups and view copies are not adopted. Use clear space for the first placement.
+Creating circuits or marking controllers also updates their linked drafting views. For manual model edits run **ACS schematic** on the target view. There is no background watcher. New frames use Russian for the cable group caption in both interface languages. Existing frames with English captions retain them on refresh. Circuit notes, panel names and rooms keep their original model values. Legacy groups and view copies are not adopted. Use clear space for the first placement.
 
 Changed frames are rebuilt with their tags, obsolete frames removed and new ones appended. Unchanged groups stay in place. Pin a group to protect it. The command also skips owned groups and detected changes to geometry, text or tag positions. Move groups together with their tags. When a controller has no remaining devices its last schematic is kept for review. Source edits and view changes have separate transactions. For missing styles or a new blank room, review settings and run the schematic manually.
 

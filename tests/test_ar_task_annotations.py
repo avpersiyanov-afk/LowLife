@@ -38,13 +38,9 @@ def test_type_mapping_survives_different_project_ids_and_distinguishes_types(typ
 
 
 @pytest.mark.parametrize('category', [-2000170, 2 ** 40])
-def test_type_key_normalizes_native_id_before_json_and_keeps_saved_keys(monkeypatch, category):
+def test_type_key_normalizes_native_id_before_json_and_keeps_saved_keys(monkeypatch, category, native_integer):
     import json
-    class NativeInteger(object):
-        def __int__(self):
-            return category
-    native_id = NativeInteger()
-    # Like System.Int64 under IronPython: convertible to int, rejected by JSON.
+    native_id = native_integer(category)
     with pytest.raises(TypeError):
         json.dumps(native_id)
     monkeypatch.setitem(sys.modules, 'lowlife.equipment_tags', Obj(

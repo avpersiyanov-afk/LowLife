@@ -119,8 +119,9 @@ def delete_frame(doc, view, old):
                                 u"External dependencies on the group. Update cancelled."))
 
 
-def prepare(doc, view, controller, layouts, settings, resources, point=None):
-    data = read(view)
+def prepare(doc, view, controller, layouts, settings, resources, point=None, data=None):
+    if data is None:
+        data = read(view)
     current = data["controllers"].get(controller.UniqueId)
     if current is None and point is None:
         return None

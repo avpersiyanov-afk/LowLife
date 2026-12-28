@@ -200,3 +200,81 @@ def test_wider_frame_does_not_displace_unchanged_neighbour():
 def test_new_frame_leaves_space_for_other_controllers():
     actions = core.frame_plan({}, {}, [("R", "v1", 80)], [10, 0, 0], [(10, 170)])
     assert actions["R"]["origin"] == [170, 0, 0]
+
+
+@pytest.fixture
+def security_sync(monkeypatch):
+    """Run the actual snapshot code with local doubles for Revit-only imports."""
+    import runpy
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace as Obj
+
+    folder = Path(__file__).parents[1] / "lib/lowlife"
+    db = Obj(IndependentTag=type("Tag", (), {}), CurveElement=type("Curve", (), {}),
+             TextNote=type("TextNote", (), {}), XYZ=None, Element=None, ElementId=None)
+    monkeypatch.setitem(sys.modules, "System", Obj(Guid=str))
+    monkeypatch.setitem(sys.modules, "pyrevit", Obj(DB=db))
+    monkeypatch.setitem(sys.modules, "Autodesk.Revit.DB", db)
+    monkeypatch.setitem(sys.modules, "Autodesk.Revit.DB.ExtensibleStorage",
+                        Obj(ExtensibleStorageFilter=None, Schema=None))
+    monkeypatch.setitem(sys.modules, "lowlife.json_entity", Obj())
+    monkeypatch.setitem(sys.modules, "lowlife.params", Obj(get_string_param=None, worksharing_conflict=None))
+    coordinates = runpy.run_path(str(folder / "json_snapshot_common.py"))
+    monkeypatch.setitem(sys.modules, "lowlife.json_snapshot_common", Obj(**coordinates))
+    return Obj(**runpy.run_path(str(folder / "skud_security_sync.py")))
+
+
+def test_frame_json_native_ids_and_cyrillic(security_sync, native_integer):
+    import json
+    from types import SimpleNamespace as Obj
+
+    sync = security_sync
+    value = native_integer(2 ** 40)
+    with pytest.raises(TypeError):
+        json.dumps(value)
+    point = Obj(Subtract=lambda center: Obj(X=1, Y=0, Z=0))
+    note = sync.DB.TextNote()
+    note.UniqueId, note.Pinned = "note", False
+    note.GetTypeId = lambda: Obj(Value=value)
+    note.Text, note.Width, note.Coord = u'Вход «А»\rКонтроллер 2', 0.25, point
+    curve = sync.DB.CurveElement()
+    curve.UniqueId, curve.Pinned = "line", False
+    curve.GetTypeId = lambda: Obj(Value=native_integer(-1))
+    curve.LineStyle = Obj(Id=Obj(Value=native_integer(-2000170)))
+    curve.GeometryCurve = Obj(GetEndPoint=lambda index: point)
+    doc = Obj(GetElement={1: note, 2: curve}.get)
+    group = Obj(Location=Obj(Point=None), GetMemberIds=lambda: [1, 2])
+    encoded = sync.geometry(doc, group, [], "address")
+    assert encoded.isascii()
+    line, text = json.loads(encoded)
+    assert line == ["line", -1, False, [304.8, 0, 0], [304.8, 0, 0], -2000170]
+    assert text == ["note", 2 ** 40, False, [304.8, 0, 0], note.Text, 0.25]
+
+
+@pytest.mark.parametrize("legacy_english", [False, True])
+def test_model_text_and_frame_signature_ignore_ui_language(monkeypatch, security_sync,
+                                                           native_integer, legacy_english):
+    import json
+    from types import SimpleNamespace as Obj
+    from lowlife import i18n
+
+    def snapshot(caption, scale):
+        room = layout.GroupLayout(u'Вестибюль', [], [], [(0, caption)], 77)
+        return security_sync.signature(room, None, {"schematic_address_param": u"Адрес"},
+                                       scale, {}, Obj(UniqueId="tag"), {"frame": None}, Obj(UniqueId="text"))
+
+    expected = (u"Cable group Вход A\rto controller К-1" if legacy_english else
+                u"Группа кабелей Вход A\rк контроллеру К-1")
+    previous = snapshot(expected, 50) if legacy_english else None
+    for language in (i18n.EN, i18n.RU):
+        monkeypatch.setattr(i18n, "current", lambda: language)
+        text = layout.controller_note(u"Вход A", u"К-1", previous)
+        assert text == expected
+        saved = snapshot(text, native_integer(50))
+        assert saved.isascii()
+        assert json.loads(saved)[:5] == [50, u"Вестибюль", [], [], [[0, expected]]]
+        assert saved == snapshot(expected, 50)
+        previous = saved
+    assert layout.controller_note(u"Дверь 2", u"К-3", previous) == expected.replace(
+        u"Вход A", u"Дверь 2").replace(u"К-1", u"К-3")

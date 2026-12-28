@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Paper coordinates in mm, independent of the Revit drafting view scale."""
 from collections import defaultdict, namedtuple
+import json
 from lowlife import skud_security_core as mapping
-from lowlife.i18n import tr
+from lowlife.i18n import source_text, tr
 
 CABLE_CONNECTION_Y_MM = 2.5
 TAG_GAP_MM = 1.5
@@ -27,6 +28,17 @@ DEVICE_POSITIONS = (
     (mapping.RELEASE_BUTTON, 37, 5),
     (mapping.LOCK, 37, 25.75),
 )
+
+
+def controller_note(note, panel, previous_signature=None):
+    """Model text is independent of the UI. Retain English in existing frames."""
+    template = source_text(u"Группа кабелей {}\rк контроллеру {}")
+    if previous_signature:
+        # Field 4 of the v1 signature contains the rendered (offset, caption) pairs.
+        captions = json.loads(previous_signature)[4]
+        if captions and captions[0][1].startswith(u"Cable group "):
+            template = u"Cable group {}\rto controller {}"
+    return template.format(note or u"\u2014", panel or u"\u2014")
 
 
 def symbol(rule, x, y, source=None):

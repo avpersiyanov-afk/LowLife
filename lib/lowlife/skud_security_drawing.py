@@ -17,14 +17,14 @@ from lowlife.skud_schematic_sync import _make_line as make_detail_line
 from lowlife.skud_security import assigned, equipment, forms, changes
 from lowlife.skud_security_settings import choose
 from lowlife.skud_security_layout import (
-    symbol, fixed, block, merge_layouts_by_room, power_line_endpoints, GroupLayout,
+    symbol, fixed, block, controller_note, merge_layouts_by_room, power_line_endpoints, GroupLayout,
     TAG_GAP_MM, EXTRA_ROW_STEP_MM, FRAME_LEFT_MM, FRAME_WIDTH_MM,
     FRAME_BOTTOM_MM, FRAME_BODY_HEIGHT_MM, FRAME_HEADER_HEIGHT_MM, FRAME_WRAPPED_HEADER_HEIGHT_MM,
 )
 from lowlife.sot_schematic import place_node_annotation
 
 
-def layouts_for(controller, ctrl_rule, supplies, settings, rules):
+def layouts_for(controller, ctrl_rule, supplies, settings, rules, previous=None):
     def room(element):
         return (get_string_param(element, settings["room_param_name"]) or u"").strip()
 
@@ -66,8 +66,8 @@ def layouts_for(controller, ctrl_rule, supplies, settings, rules):
                 for i, (e, rule) in enumerate(sorted(local, key=lambda pair: id_value(pair[0].Id))):
                     items.append(symbol(rule, 15, -i * EXTRA_ROW_STEP_MM, e))
         if not any(item.role == core.CONTROLLER for item in items):
-            texts.append((0, tr(u"Группа кабелей {}\rк контроллеру {}", u"Cable group {}\rto controller {}")
-                          .format(note or u"\u2014", panel_name(controller) or u"\u2014")))
+            signature = (previous or {}).get(label, {}).get("signature")
+            texts.append((0, controller_note(note, panel_name(controller), signature)))
         circuits = groups[note, label]
         local_devices = {did: devices[did] for ids in circuits.values() for did in ids}
         placements, lines = block(local_devices, circuits, rules, items)
@@ -229,9 +229,11 @@ def resources_for(doc, layouts, rules, settings):
 def update(doc, view, controller, rule, supplies, settings, rules, uidoc=None):
     if not all(settings.get(k) for k in ("room_param_name", "device_address_param", "schematic_address_param")):
         raise ValueError(tr(u"Проверьте параметры схемы через Shift+клик.", u"Check schematic settings via Shift+click."))
-    layouts = layouts_for(controller, rule, supplies, settings, rules)
+    data = sync.read(view)
+    previous = data["controllers"].get(controller.UniqueId, {}).get("rooms")
+    layouts = layouts_for(controller, rule, supplies, settings, rules, previous)
     resources, missing = resources_for(doc, layouts, rules, settings)
-    prepared = sync.prepare(doc, view, controller, layouts, settings, resources)
+    prepared = sync.prepare(doc, view, controller, layouts, settings, resources, data=data)
     if prepared is None and uidoc is None:
         return []
     if prepared is not None:
@@ -265,7 +267,7 @@ def update(doc, view, controller, rule, supplies, settings, rules, uidoc=None):
         point = pick_point(uidoc, tr(u"Укажите начало новой схемы.", u"Pick the origin of the new schematic."))
         if point is None:
             return []
-        prepared = sync.prepare(doc, view, controller, layouts, settings, resources, point)
+        prepared = sync.prepare(doc, view, controller, layouts, settings, resources, point, data=data)
     with changes(doc, tr(u"Схема СКУД", u"ACS schematic")):
         warnings = sync.apply(doc, view, controller, layouts, settings, resources, prepared)
     if warnings:
