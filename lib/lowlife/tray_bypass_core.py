@@ -64,7 +64,7 @@ def route_crossing(first, second, spans, length, width, height, elevation):
                 vertical_max=elevation + max(a[2], b[2]) + dz)
 
 
-def _merged_crossings(crossings, length, clearance, tolerance, group_gap):
+def _merged_crossings(crossings, length, clearance, tolerance, group_gap, bend_gaps=None):
     """Merge crossing intervals that would produce touching detours."""
     prepared = []
     for crossing in crossings:
@@ -85,8 +85,9 @@ def _merged_crossings(crossings, length, clearance, tolerance, group_gap):
 
     merged = []
     for item in prepared:
+        gap = max(group_gap, (bend_gaps or {}).get(item["mode"], 0.0))
         if (not merged or item["mode"] != merged[-1]["mode"] or
-                item["start"] > merged[-1]["end"] + group_gap + tolerance):
+                item["start"] > merged[-1]["end"] + gap + tolerance):
             merged.append(item)
             continue
         current = merged[-1]
@@ -112,18 +113,21 @@ def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
 
 
 def automatic_routes(start, end, perpendicular, crossings, tray_half_width,
-                     clearance, tray_half_height, tolerance=1.0e-6):
+                     clearance, tray_half_height, tolerance=1.0e-6, measure=None):
     """Prefer 45 degrees, then steeper bends for tight spaces or gentler ramps."""
     for angle in (45, 60, 30, 15):
+        trims = measure(angle) if measure is not None else {}
+        if trims is None:
+            continue
         for route in _plan_routes(start, end, perpendicular, crossings, tray_half_width,
                                   clearance, tolerance, tray_half_height, None,
-                                  None, None, angle, True):
+                                  None, None, angle, True, trims):
             yield angle, route
 
 
 def _plan_routes(start, end, perpendicular, crossings, tray_half_width,
                  clearance, tolerance, tray_half_height, group_gap,
-                 vertical_side, horizontal_side, angle_deg, automatic):
+                 vertical_side, horizontal_side, angle_deg, automatic, trims=None):
     axis = _sub(end, start)
     length = _length(axis)
     if length <= tolerance:
@@ -135,7 +139,14 @@ def _plan_routes(start, end, perpendicular, crossings, tray_half_width,
 
     if group_gap is None:
         group_gap = max(clearance * 2.0, tray_half_width * 2.0 + clearance)
-    groups = _merged_crossings(crossings, length, clearance, tolerance, group_gap)
+    bend_gaps = {}
+    for mode, (straight_trim, ramp_trim) in (trims or {}).items():
+        # Two complete ramps must fit between groups, including the legs
+        # consumed by the fittings at both ends of the intervening straight.
+        padding = tray_half_height if mode == "vertical" else tray_half_width
+        min_run = (ramp_trim + max(tray_half_height, tolerance)) * math.cos(math.radians(angle_deg))
+        bend_gaps[mode] = 2 * (padding + 2 * straight_trim + min_run)
+    groups = _merged_crossings(crossings, length, clearance, tolerance, group_gap, bend_gaps)
     if not groups:
         if not automatic:
             yield [tuple(start), tuple(end)]
@@ -174,21 +185,26 @@ def _plan_routes(start, end, perpendicular, crossings, tray_half_width,
         padding = 0.0
         if angle_deg is not None:
             padding = tray_half_height if group["mode"] == "vertical" else tray_half_width
-        first = group["start"] - padding
-        last = group["end"] + padding
+        # A bend shortens both adjacent segments. Reserve its straight leg
+        # outside the protected span and account for both ends of each ramp.
+        straight_trim, ramp_trim = (trims or {}).get(group["mode"], (0.0, 0.0))
+        first = group["start"] - padding - straight_trim
+        last = group["end"] + padding + straight_trim
         candidates = []
         for offset in offsets:
             run = offset_run(offset, angle_deg) if angle_deg is not None else 0.0
+            if ramp_trim and math.hypot(run, offset) - ramp_trim < max(tray_half_height, tolerance):
+                continue
             shift = _mul(detour_vector, offset)
             for cost, previous_exit, points in paths:
-                if angle_deg is not None and (first - run <= previous_exit + tolerance or
-                                              last + run >= length - tolerance):
+                if angle_deg is not None and (first - run - straight_trim <= previous_exit + tolerance or
+                                              last + run + straight_trim >= length - tolerance):
                     continue
                 section = [_add(start, _mul(direction, first - run)),
                            _add(_add(start, _mul(direction, first)), shift),
                            _add(_add(start, _mul(direction, last)), shift),
                            _add(start, _mul(direction, last + run))]
-                candidates.append((cost + abs(offset), last + run, points + section))
+                candidates.append((cost + abs(offset), last + run + straight_trim, points + section))
         if not candidates:
             if automatic:
                 return

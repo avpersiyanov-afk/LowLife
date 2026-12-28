@@ -4,6 +4,47 @@ from lowlife.tray_bypass_core import automatic_routes, plan_bypass, route_crossi
 from lowlife.tray_connection_core import slope_angle_deg
 
 
+@pytest.mark.parametrize("height,trim,expected", [(50, 27.8, 395.6), (100, 48.5, 537)])
+def test_cut_includes_bend_trims_and_keeps_clear_straight_over_pipe(height, trim, expected):
+    pipe = dict(start=4900, end=4920, mode="vertical", vertical_min=-10, vertical_max=10)
+    angle, points = next(automatic_routes(
+        (0, 0, 0), (10000, 0, 0), (0, 1, 0), [pipe], 150, 50, height / 2.,
+        measure=lambda a: {"vertical": (trim, 2 * trim)}))
+    assert angle == 45
+    assert points[4][0] - points[1][0] == pytest.approx(expected)
+    assert points[3][0] - points[2][0] - 2 * trim == pytest.approx(120 + height)
+
+
+def test_short_ramps_use_shallower_bends_without_lifting_tray_further():
+    pipe = dict(start=4900, end=4920, mode="vertical", vertical_min=-10, vertical_max=10)
+    trims = {45: (89.9, 179.8), 60: (123.4, 246.7), 30: (59.9, 119.9)}
+    angle, points = next(automatic_routes(
+        (0, 0, 0), (10000, 0, 0), (0, 1, 0), [pipe], 150, 50, 100,
+        measure=lambda a: {"vertical": trims[a]}))
+    assert angle == 30
+    assert abs(points[2][2]) == 160
+    assert points[4][0] - points[1][0] == pytest.approx(994.05626, abs=.01)
+
+
+def test_bend_trim_cannot_consume_end_of_tray():
+    pipe = dict(start=270, end=290, mode="vertical", vertical_min=-10, vertical_max=10)
+    assert not list(automatic_routes(
+        (0, 0, 0), (10000, 0, 0), (0, 1, 0), [pipe], 150, 50, 50,
+        measure=lambda a: {"vertical": (50, 100)}))
+
+
+def test_neighbouring_pipes_share_cut_when_inner_bends_would_overlap():
+    pipes = [dict(start=x, end=x + 20, mode="vertical", vertical_min=-10, vertical_max=10)
+             for x in (4000, 4520)]
+    routes = list(automatic_routes(
+        (0, 0, 0), (10000, 0, 0), (0, 1, 0), pipes, 150, 50, 50,
+        measure=lambda a: {"vertical": (48.5, 97)} if a == 45 else None))
+    assert routes
+    points = routes[0][1]
+    assert len(points) == 6
+    assert points[4][0] - points[1][0] == pytest.approx(1057)
+
+
 def test_automatic_routes_try_nearest_then_opposite_before_changing_angle():
     pipe = dict(start=4, end=5, mode="vertical", vertical_min=-.2, vertical_max=.5)
     routes = list(automatic_routes((0, 0, 0), (10, 0, 0), (0, 1, 0),

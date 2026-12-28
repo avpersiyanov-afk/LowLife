@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Build a local cable-tray bypass around communication in linked models."""
 
+import math
+
 from lowlife.element_ids import id_value
 try:
     unicode
@@ -224,6 +226,56 @@ def _create_segments(doc, tray, points):
     return result
 
 
+def _measure_bends(doc, tray_id, modes, angle):
+    """Measure straight and ramp takeoffs on unconnected stock, then discard it."""
+    tray = doc.GetElement(tray_id)
+    if not doc.GetElement(tray.GetTypeId()).IsWithFitting:
+        return {}
+    length = max(8 * max(tray.Width, tray.Height), 1500.0 / FT_TO_MM)
+    curve = tray.Location.Curve
+    axis = curve.Direction
+    origin = curve.Evaluate(0.5, True).Add(DB.XYZ.BasisZ.Multiply(2 * length))
+    straight = axis.Multiply(length)
+    run = straight.Multiply(math.cos(math.radians(angle)))
+    rise = length * math.sin(math.radians(angle))
+    trims = {}
+    tx = DB.Transaction(doc, tr(u"Проверка размеров отводов", u"Measure tray bends"))
+    try:
+        if tx.Start() != DB.TransactionStatus.Started:
+            raise RuntimeError(tr(u"Не удалось начать транзакцию.", u"Cannot start transaction."))
+        for mode in modes:
+            normal = DB.XYZ.BasisZ if mode == "vertical" else _side_vector(tray)
+            delta = normal.Multiply(rise)
+            points = [origin]
+            for step in (straight, run.Add(delta), straight, run.Subtract(delta), straight):
+                points.append(points[-1].Add(step))
+            segments = _create_segments(doc, tray, [fire_boxes.coords(p) for p in points])
+            try:
+                for i, point in enumerate(points[1:-1]):
+                    fire_boxes.join(doc, segments[i:i+2], point)
+                    doc.Regenerate()
+            except (OperationCanceledException, RegenerationFailedException, CorruptModelException,
+                    InternalException, ModificationForbiddenException, ModificationOutsideTransactionException):
+                raise
+            except Exception as exc:
+                script.get_logger().debug("Cannot measure %s deg: %s", angle, exc)
+                return None
+            legs = [segment.Location.Curve for segment in segments]
+            straight_trim = max(legs[i].GetEndPoint(j).DistanceTo(points[i+j])
+                                for i in (0, 2, 4) for j in (0, 1))
+            ramp_trim = max(length - legs[i].Length for i in (1, 3))
+            trims[mode] = (straight_trim, ramp_trim)
+        return trims
+    finally:
+        try:
+            if tx.GetStatus() == DB.TransactionStatus.Started:
+                if tx.RollBack() != DB.TransactionStatus.RolledBack:
+                    raise RuntimeError(tr(u"Revit не завершил транзакцию.",
+                                          u"Revit has not finished the transaction."))
+        finally:
+            tx.Dispose()
+
+
 def _connected_ends(port):
     return [ref for ref in port.AllRefs if ref.Owner.Id != port.Owner.Id
             and ref.ConnectorType == DB.ConnectorType.End and port.IsConnectedTo(ref)]
@@ -407,12 +459,15 @@ def run_tray_bypass(doc, uidoc):
                     exitscript=True)
         return
     curve = tray.Location.Curve
+    tray_id = tray.Id
+    modes = sorted(set(hit["mode"] for hit in crossings))
     routes = core.automatic_routes(
         fire_boxes.coords(curve.GetEndPoint(0)), fire_boxes.coords(curve.GetEndPoint(1)),
         fire_boxes.coords(_side_vector(tray)), crossings, tray.Width / 2.0,
         CLEARANCE_MM / FT_TO_MM, tray.Height / 2.0,
-        tolerance=doc.Application.ShortCurveTolerance)
-    created = _build_first_valid(doc, tray.Id, routes, sources)
+        tolerance=doc.Application.ShortCurveTolerance,
+        measure=lambda angle: _measure_bends(doc, tray_id, modes, angle))
+    created = _build_first_valid(doc, tray_id, routes, sources)
     ids = List[DB.ElementId]()
     for element in created:
         ids.Add(element.Id)
