@@ -1,2 +1,18 @@
 title: СКУД
 title_en: "ACS"
+layout:
+  - BuildSecurityCircuits
+  - MarkSecurityDevices
+  - CircuitNoteToGeneric
+  - BuildSecuritySchematic
+  - InspectSecurity
+  - AssignCircuitsAndCables
+  - AssignSkudRooms
+  - BuildSkudSchematic
+  - CalcSkudLengths
+  - InspectSchematicDevices
+  - PlaceDoorAccessPoints
+  - PlaceSkudRouteNodes
+  - RenumberSkudAddresses
+  - SetupParameters
+  - ShowCircuitRoute
