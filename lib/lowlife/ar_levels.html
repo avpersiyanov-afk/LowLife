@@ -73,6 +73,8 @@ $('#marks').onchange=()=>svg.classList.toggle('hideMarks',!$('#marks').checked);
 $('#rooms').onchange=()=>svg.classList.toggle('hideRooms',!$('#rooms').checked);
 $('footer').textContent=L.legend;
 const kinds=['added','removed','changed'];
+const category=document.createElement('select');
+filter.after(category);
 for(const k of [...kinds,'levels']){
   const card=add($('nav'),'div',L[k],k);
   add(card,'b',k==='levels'?pages.length+' / '+data.total:
@@ -92,7 +94,7 @@ function underlay(plan){
   if(!plan)return;
   for(const room of plan.rooms)path(room.loops.map(outline).join(''),'room');
   for(const rings of plan.walls)path(rings.map(outline).join(''),'wall');
-  for(const door of plan.doors)path(door.map(line).join(''),'door');
+  for(const opening of plan.openings || plan.doors)path(opening.map(line).join(''),'door');
   for(const room of plan.rooms){
     const [x,y]=room.xy;
     const lines=[room.number];
@@ -158,6 +160,7 @@ function draw(){
   }else for(const item of p.items)display.push(item);
   for(const item of display){
     if(!item.ss && filter.value!=='all' && item.kind!==filter.value)continue;
+    if(category.value && item.category!==category.value)continue;
     const row=add(list,'button','');
     add(row,'span',item.ss?L[item.ss.system]:L[item.kind],item.kind);
     row.append(item.category+' · ID '+item.id);
@@ -185,6 +188,7 @@ function draw(){
       list.querySelector('.active')?.classList.remove('active');
       svg.querySelectorAll('.focus').forEach(el=>el.classList.remove('focus'));
       row.classList.add('active');
+      if(!marks.length)return;
       marks.forEach(el=>{el.classList.add('focus');svg.append(el)});
       const group=document.createElementNS(svg.namespaceURI,'g');
       svg.append(group); group.append(...marks); fit(group); zoom(3); group.replaceWith(...marks);
@@ -195,6 +199,14 @@ function draw(){
 }
 level.onchange=()=>{
   const items=pages[level.selectedIndex].items;
+  const categories=[...new Set(items.map(i=>i.category))].sort();
+  category.hidden=categories.length<2 || !!impact;
+  category.replaceChildren(new Option(L.categories,''));
+  for(const name of categories)category.add(new Option(name,name));
+  category.onchange();
+};
+category.onchange=()=>{
+  const items=pages[level.selectedIndex].items.filter(i=>!category.value || i.category===category.value);
   filter.replaceChildren(new Option(L.all+' · '+items.length,'all'));
   for(const k of kinds){
     const n=items.filter(i=>i.kind===k).length;

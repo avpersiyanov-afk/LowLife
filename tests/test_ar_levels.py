@@ -6,7 +6,13 @@ from types import SimpleNamespace as NS
 import pytest
 
 from lowlife import ar_levels_core as core
+from lowlife.element_ids import id_value
 from lowlife.settings_core import _write_file_atomically, _read_file
+
+
+class ApiNumber(object):
+    def __int__(self):
+        return 5000000042
 
 
 def snapshot():
@@ -102,7 +108,8 @@ def test_room_project_number_change():
 def adapter(name, **scope):
     path = Path(core.__file__).with_name('ar_levels.py')
     tree = ast.parse(path.read_text(encoding='utf-8'))
-    tree.body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name]
+    tree.body = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                 and n.name in (name, '_source', '_open_html')]
     scope.update(core=core, tr=lambda ru, en: en)
     exec(compile(tree, str(path), 'exec'), scope)
     return scope[name]
@@ -195,7 +202,7 @@ def test_html_report(tmp_path):
 @pytest.mark.parametrize('action', ['preview', 'cancel', 'normal'])
 def test_html_choice(tmp_path, action, monkeypatch):
     import lowlife
-    monkeypatch.setattr(lowlife, 'ar_plan', NS(collect=lambda link, levels, param: {}), raising=False)
+    monkeypatch.setattr(lowlife, 'ar_plan', NS(collect=lambda model, transform, levels, param: {}), raising=False)
     import os
     import hashlib
     from datetime import datetime
@@ -207,7 +214,7 @@ def test_html_choice(tmp_path, action, monkeypatch):
     after['rows']['A'].clear()
     doc = NS(PathName='', IsWorkshared=False, Title='x', ProjectInformation=NS(UniqueId='doc'))
     model = NS(IsWorkshared=False, ProjectInformation=NS(UniqueId='model'))
-    link = NS(UniqueId='link', Id=1, GetLinkDocument=lambda: model)
+    link = NS(UniqueId='link', Id=1, GetLinkDocument=lambda: model, GetTotalTransform=lambda: None)
     events = []
     def alert(msg, options=None, **kw):
         if options and action != 'cancel':
@@ -217,7 +224,7 @@ def test_html_choice(tmp_path, action, monkeypatch):
     run = adapter('run', os=os, hashlib=hashlib, datetime=clock, _read_file=_read_file,
                   _settings=lambda: dict(ar_folder=str(tmp_path), ar_categories=before['categories']),
                   loaded_links=lambda doc: [link], safe_name=str, id_value=int,
-                  SelectFromList=NS(show=lambda choices, **kw: choices[0]),
+                  SelectFromList=NS(show=lambda choices, **kw: choices[-1]),
                   document_key=lambda *args: 'host',
                   level_views=NS(document_levels=lambda m: [NS(UniqueId='A')]),
                   forms=NS(WarningBar=lambda **kw: nullcontext(), alert=alert),
@@ -229,3 +236,140 @@ def test_html_choice(tmp_path, action, monkeypatch):
     run(doc, NS(RequestViewChange=lambda v: None), True)
     assert bool(list(tmp_path.glob('*.html'))) == (action != 'cancel')
     assert events == (['plans', 'snapshot', 'report'] if action == 'normal' else [])
+
+
+def test_model_snapshot_and_html(tmp_path, monkeypatch):
+    import json
+    import os
+    import lowlife
+    from contextlib import nullcontext
+    from datetime import datetime
+
+    old_path = tmp_path / 'Исходный.json'
+    doc = NS(Title='АР 1', IsWorkshared=False, ProjectInformation=NS(UniqueId='project'))
+    door = dict(id=id_value(NS(Value=ApiNumber())), category='Двери', type='Д', name='Д',
+                location=dict(point_mm=[100, 200, 300]), box=[0, 0, 0, 900, 200, 2000])
+    levels = ['A', 'B']
+    rows = {'A': {'door': door}, 'B': {'wall': dict(door, id=1, category='Стены',
+            location=dict(start_mm=[0, 0, 0], end_mm=[500, 100, 0]))}}
+    def capture(model, transform, name, source, selected, categories):
+        assert model is doc and transform == 'identity'
+        assert set(categories) == {'OST_Walls', 'OST_Doors', 'OST_Windows', 'OST_Rooms'}
+        return dict(schema=1, source=source, categories=sorted(categories), link_name=name,
+                    levels=sorted(selected), level_names=dict((k,k) for k in selected),
+                    rows=rows, time='12:00', room_number_param='')
+    monkeypatch.setattr(lowlife, 'ar_plan', NS(collect=lambda *args: {}), raising=False)
+    alerts = []
+    forms = NS(pick_file=lambda **kw: str(old_path), save_file=lambda **kw: str(old_path),
+               WarningBar=lambda **kw: nullcontext(), alert=lambda msg, **kw: alerts.append(msg))
+    run = adapter('_run_model', forms=forms, _settings=lambda: {}, os=os, datetime=datetime,
+                  _read_file=_read_file, _write_file_atomically=_write_file_atomically,
+                  DB=NS(Transform=NS(Identity='identity')), _capture=capture,
+                  level_views=NS(document_levels=lambda m: [NS(UniqueId=k) for k in levels]))
+    run(doc, False)
+    original = old_path.read_bytes()
+    assert _read_file(str(old_path))['rows']['A']['door']['id'] == 5000000042
+    doc.Title = 'АР 2'
+    door['location']['point_mm'][0] += 150
+    door['box'][0] += 150
+    levels[:] = ['A', 'C']
+    rows.pop('B')
+    rows['C'] = {'window': dict(door, category='Окна', id=2)}
+    run(doc, True)
+    assert old_path.read_bytes() == original
+    report, = tmp_path.glob('*.html')
+    new = _read_file(str(report.with_suffix('.json')), strict=True)
+    assert new['levels'] == ['A', 'C'] and 'B' not in new['rows']
+    payload = json.loads(report.read_text('utf8').split('const data=')[1].split(';\n')[0])
+    assert payload['link'] == 'АР 1 → АР 2'
+    items = {page['level']: page['items'][0] for page in payload['pages']}
+    assert items['C']['kind'] == 'added' and items['B']['kind'] == 'removed'
+    assert '→ (500.0' in items['B']['old']
+    assert items['A']['kind'] == 'changed' and 'XYZ (250.0' in items['A']['new']
+    doc.ProjectInformation.UniqueId = 'different'
+    run(doc, True)
+    assert 'project' in alerts[-1]
+    assert len(list(tmp_path.iterdir())) == 3
+
+
+@pytest.mark.parametrize('linked', [False, True])
+def test_open_project_choice(linked):
+    links = [NS(Id=1)] if linked else []
+    run = adapter('run', loaded_links=lambda doc: links, safe_name=str, id_value=int,
+                  SelectFromList=NS(show=lambda choices, **kw: choices[0]),
+                  _run_model=lambda doc, compare: (doc, compare))
+    assert run('active', None, True) == ('active', True)
+
+
+def test_model_room_name_only_and_legacy_snapshot():
+    import json
+    from copy import deepcopy
+    from lowlife import ar_levels_html
+    old = snapshot()
+    old.update(source=['model', 'p', []], categories=sorted(core.MODEL_CATEGORIES),
+               time='12:30', link_name='АР', level_names={'A':'Этаж 1', 'B':'Этаж 2'})
+    room = dict(room=True, name='Кабинет', number='101', category='Помещения',
+                id=3, box=[0, 0, 0, 4000, 5000, 3000])
+    old['rows']['A']['room'] = room
+    new = deepcopy(old)
+    updated = new['rows']['A']['room']
+    updated.update(number='102', box=[10, 0, 0, 4000, 5000, 3000])
+    assert not core.differences(old, new)
+    updated.update(name='Переговорная')
+    before, after = core.model_comparison(old, new)
+    changes = core.differences(before, after)
+    html = ar_levels_html.render(before, after, changes)
+    payload = json.loads(html.split('const data=')[1].split(';\n')[0])
+    item, = payload['pages'][0]['items']
+    assert item['kind'] == 'changed' and item['boxes'][0][0] == 'changed'
+    assert item['old'] == '101 · Кабинет' and item['new'] == '102 · Переговорная'
+    assert len(item['delta']) == 1
+    old['categories'] = sorted(core.POSITION_CATEGORIES)
+    del old['rows']['A']['room']
+    before, after = core.model_comparison(old, new)
+    assert before['missing_room_names'] and not core.differences(before, after)
+    assert 'room' in new['rows']['A']
+    assert json.loads(ar_levels_html.render(before, after, {}).split('const data=')[1].split(';\n')[0])['warning']
+
+
+def test_capture_arc_and_unassigned_window(monkeypatch):
+    import json
+    import lowlife
+    from datetime import datetime
+    def room_fields(el, param, keep_parking_name):
+        assert keep_parking_name
+        return dict(number='7', name='Машино-место')
+    monkeypatch.setattr(lowlife, 'ar_plan', NS(room_fields=room_fields), raising=False)
+    monkeypatch.setattr(lowlife, 'room_explication_settings', NS(get_settings_silent=dict), raising=False)
+
+    class Point(object):
+        Zero, BasisX, BasisY, BasisZ = ([0]*3, [1,0,0], [0,1,0], [0,0,1])
+        def __new__(cls, x, y, z):
+            return [x, y, z]
+
+    level = NS(UniqueId='A', ProjectElevation=0, Name='Первый этаж')
+    common = dict(GetTypeId=lambda: NS(Value=ApiNumber()), get_BoundingBox=lambda v: NS(
+        Min=[0, 0, 0], Max=[900, 200, 2000]))
+    wall = NS(UniqueId='arc', Name='Стена', Category=NS(Name='Стены'), Id=NS(Value=1),
+              Location=NS(Curve=NS(Evaluate=lambda t, normalized: [900*t,100,0])), **common)
+    window = NS(UniqueId='window', Name='Окно', Category=NS(Name='Окна'), Id=NS(Value=ApiNumber()),
+                Location=None, **common)
+    room = NS(UniqueId='room', Category=NS(Name='Помещения'), Id=NS(Value=4), get_BoundingBox=lambda v: None)
+    groups = {'OST_Walls': [wall], 'OST_Windows': [window], 'OST_Doors': [], 'OST_Rooms': [room]}
+    db = NS(XYZ=Point, BuiltInCategory=NS(**{k: k for k in groups}), FamilyInstance=NS,
+            FilteredElementCollector=lambda m: NS(OfCategory=lambda k: NS(
+                WhereElementIsNotElementType=lambda: groups[k])))
+    capture = adapter('_capture', DB=db, datetime=datetime, id_value=id_value,
+                      location_record=lambda el: dict(shape='arc') if el is wall else None,
+                      get_element_level=lambda m, el: level if el is wall else None,
+                      family_section=NS(_instance_point=lambda el: [450, 100, 800]),
+                      safe_name=lambda el: el.Name, xyz_mm=list, _transform_bbox=lambda box, t: box)
+    data = capture(NS(GetElement=lambda eid: NS(Name='Тип')), NS(OfPoint=list), 'АР',
+                   ['model','project',[]], {'A':level}, core.MODEL_CATEGORIES)
+    rows = json.loads(json.dumps(data, ensure_ascii=False))['rows']
+    assert rows['A']['arc']['location']['mid_mm'] == [450, 100, 0]
+    win = rows['unassigned']['window']
+    assert win['location']['point_mm'] == [450, 100, 800]
+    assert win['name'] == 'Окно' and win['id'] == win['type_id'] == 5000000042
+    unplaced = rows['unassigned']['room']
+    assert unplaced['name'] == 'Машино-место' and not list(core.markers(('added', None, unplaced)))

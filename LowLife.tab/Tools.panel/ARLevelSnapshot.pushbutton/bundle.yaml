@@ -1,8 +1,8 @@
 title: "Снимок\nуровней АР"
 title_en: "AR level\nsnapshot"
 tooltip: >-
-  Сохраняет в JSON данные выбранных уровней связи АР для последующего сравнения.
-  Shift+клик открывает общие настройки папки и категорий снимков АР.
+  В открытом файле АР сохраняет стены, двери, окна и названия помещений всех уровней в JSON.
+  Для связи АР можно выбрать уровни. Shift+клик задаёт папку и категории связей.
 tooltip_en: >-
-  Saves selected levels of a linked architectural model to JSON for later comparison.
-  Shift+click sets the snapshot folder and categories for both AR commands.
+  Saves walls, doors, windows and room names on all levels of the open AR model to JSON.
+  For links, select levels. Shift+click sets the folder and link categories.
