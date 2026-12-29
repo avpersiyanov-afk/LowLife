@@ -69,7 +69,7 @@ def overlaps_volume(first, second, minimum_volume=0.0, retry_scaled=False,
         intersection.Dispose()
 
 
-def neighbor_hits(body, candidates, host_uid, solids, on_error=None):
+def neighbor_hits(body, candidates, host_uid, solids, on_error=None, support_body=None):
     """The host is excluded only within its actual source instance."""
     hits = []
     for element in candidates:
@@ -80,7 +80,12 @@ def neighbor_hits(body, candidates, host_uid, solids, on_error=None):
             if not bodies:
                 raise ValueError(tr(u'Нет геометрии соседнего элемента {}.',
                                     u'Missing neighboring element geometry {}.').format(element.UniqueId))
-            if any(overlaps_volume(body, solid, boxes.ft(1.0)**3, retry_scaled=True, strict=True)
+            test_body = body
+            if support_body is not None and boxes._id_int(element.Category.Id) in (
+                    int(BuiltInCategory.OST_Walls), int(BuiltInCategory.OST_StructuralColumns),
+                    int(BuiltInCategory.OST_StructuralFraming)):
+                test_body = support_body
+            if any(overlaps_volume(test_body, solid, boxes.ft(1.0)**3, retry_scaled=True, strict=True)
                    for solid in bodies):
                 hits.append(element)
         except Exception as ex:
@@ -178,7 +183,7 @@ def check_sources(inst, data, sources, options, offset_mm=None, frames=None, rou
         categories, excluded = routes
     hits, errors = [], []
     for uid, source in sources.items():
-        body = None
+        body = support_body = None
         try:
             if frames is None:
                 geometry = api.host_geometry(inst, data, source.link)
@@ -191,7 +196,13 @@ def check_sources(inst, data, sources, options, offset_mm=None, frames=None, rou
                 geometry = dict(geometry, center_mm=[v+d for v,d in
                                 zip(geometry['center_mm'], boxes._t(shift))])
             body = envelope_solid(geometry)
-            region = boxes._outline(boxes._box_points(body.GetBoundingBox()))
+            # Joined walls can stop exactly at the slab face. Keep the actual
+            # envelope for other slabs, roofs and MEP clearance checks.
+            if routes is None and data.get('kind') == core.FLOOR:
+                probe = core.slab_join_envelope(geometry)
+                if probe is not geometry:
+                    support_body = envelope_solid(probe)
+            region = boxes._outline(boxes._box_points((support_body or body).GetBoundingBox()))
             own = data['host_uid'] if uid == data['host_link_uid'] else None
             candidates = source.hosts(categories, region)
             if routes is not None:
@@ -201,7 +212,7 @@ def check_sources(inst, data, sources, options, offset_mm=None, frames=None, rou
             else:
                 solids = lambda el:source.solids(el, options)
             adjacent = neighbor_hits(body, candidates, own, solids,
-                                     lambda ex:errors.append((inst.Id, unicode(ex))))
+                                     lambda ex:errors.append((inst.Id, unicode(ex))), support_body)
             if own and data.get('kind') == core.WALL:
                 try:
                     adjacent.extend(joined_walls(source, own, geometry, options, adjacent,
@@ -213,6 +224,8 @@ def check_sources(inst, data, sources, options, offset_mm=None, frames=None, rou
         except Exception as ex:
             errors.append((inst.Id, unicode(ex)))
         finally:
+            if support_body is not None:
+                support_body.Dispose()
             if body is not None:
                 body.Dispose()
     return hits, errors

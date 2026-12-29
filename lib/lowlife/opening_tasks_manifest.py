@@ -2,12 +2,13 @@
 """Authoritative ribbon entry points and role-specific opening task actions."""
 from lowlife.i18n import N_, tr
 
-VERSION=34
+VERSION=35
 INTERFACES={'VIS':'VISInterface','KR':'KRInterface','AR':'ARInterface'}
 INSTALL_DISCIPLINES={u'ОВиК':'VIS',u'ВК':'VIS',u'ЭОМ':'VIS',u'СС':'VIS',u'АК':'VIS',u'КР':'KR',u'АР':'AR'}
 COMMON=('highlight','refresh','settings','journal_setup','journal_open','journal_status','parts_refresh',
         'comment','summary','project_code')
-VIS_COMMON=('highlight','refresh','settings','parts_refresh','comment','project_code')
+VIS_COMMON=('highlight','refresh','settings','parts_refresh','comment')
+VIS_CONTEXT=('remark_show','confirm','withdraw','comment')
 ACTIONS={
     'VIS': (
         ('box_kr',N_(u'Проверить правила КР')),
@@ -19,11 +20,8 @@ ACTIONS={
         ('withdraw',N_(u'Отозвать')),
         ('confirm',N_(u'Подтвердить результат')),
         ('remark_show',N_(u'Показать группу')),
-        ('focus',N_(u'Бокс в 3D')),
-        ('control',N_(u'Виды и реестр')),
-        ('neighbors',N_(u'Боксы в соседних стенах')),
+        ('box_report',N_(u'Открыть HTML-отчёт')),
         ('delete_boxes',N_(u'Удалить боксы')),
-        ('change_part',N_(u'Изменить номер корпуса')),
     ),
     'AR': (
         ('ar_agree',N_(u'Согласовать')),
@@ -48,10 +46,10 @@ ACTIONS={
 }
 
 
-# Ordered workflow groups; action identities and role permissions stay unchanged.
+# Ordered tabs. The VIS preview and building editor are row gestures.
 ACTION_GROUPS={
-    'VIS': ((N_(u'Задания КР'),('place','box_kr','box_move','issue','box_fix','box_revision','confirm')),
-            (N_(u'Контроль'),('remark_show','highlight','focus','control','neighbors','delete_boxes','change_part','withdraw'))),
+    'VIS': ((N_(u'Выдача заданий'),('place','box_kr','box_move','issue','box_fix','box_revision','confirm')),
+            (N_(u'Контроль'),('highlight','box_report','delete_boxes','refresh','remark_show','withdraw','comment'))),
     'KR': ((N_(u'Принятие'),('vis_plans','show','agree','accept','merge','reject','remove')),
            (N_(u'Виды'),('highlight','structures','kr_plans','kr_sections'))),
     'AR': ((N_(u'Принятие'),('highlight','ar_show','ar_agree','ar_accept','ar_merge','ar_reject','ar_remove')),),
@@ -60,7 +58,7 @@ ACTION_GROUPS={
 
 def action_groups(role):
     if role=='VIS':
-        return ACTION_GROUPS[role]+((N_(u'Настройки'),('settings','project_code','parts_refresh','refresh','comment')),)
+        return ACTION_GROUPS[role]+((N_(u'Настройки'),('settings','parts_refresh')),)
     return ACTION_GROUPS[validate_role(role)]+(
         (N_(u'Обмен'),('refresh','comment','summary','journal_open','journal_status')),
         (N_(u'Настройки'),('settings','project_code','parts_refresh','journal_setup')))
@@ -78,9 +76,26 @@ def actions(role):
 
 def validate_action(role,action):
     allowed=set(key for key,label in actions(role))|set(VIS_COMMON if role=='VIS' else COMMON)
+    if role=='VIS':
+        allowed.update(('focus','change_part'))  # double-click and building cell/menu
     if action not in allowed:
         raise ValueError(tr(u'Действие «{}» недоступно роли {}.',u'Action {} is not available to role {}.').format(action,role))
     return action
+
+
+def vis_context(rows):
+    """Actions applicable to the entire selection, independent of translated labels."""
+    visible=set()
+    if not rows:
+        return visible
+    gid=rows[0].get('remark_group_id')
+    if gid and all(row.get('remark_group_id')==gid for row in rows):
+        visible.add('remark_show')
+    if all((row.get('record') or {}).get('status')=='issued' for row in rows):
+        visible.update(('withdraw','comment'))
+        if all(row.get('review_state')=='accepted' and not row.get('missing_box') for row in rows):
+            visible.add('confirm')
+    return visible
 
 
 def action_hint(action):
@@ -100,12 +115,12 @@ def action_hint(action):
                      u'All project releases, decisions and discussion from this model and its loaded links.'),
         'comment':tr(u'Написать по выбранным заданиям без изменения решения. История видна под таблицей.',
                      u'Comment on the selected tasks without changing the decision. History is below the table.'),
-        'neighbors':tr(u'Проверить окончательные размеры боксов с запасами на пересечение соседних стен выбранных связей. Открыть отдельный список с подсветкой.',
-                       u'Check final box sizes including clearances against neighboring walls in their host links. Open a separate list with highlighting.'),
+        'box_report':tr(u'Открыть все координационные планы ВИС–КР в HTML с текущими боксами без изменения модели.',
+                        u'Open all VIS–KR coordination plans in HTML with current boxes without changing the model.'),
         'delete_boxes':tr(u'Выбрать собственные боксы в списке и удалить из текущей модели после подтверждения ID. История выпусков сохраняется; это не отзыв задания.',
                           u'Select original boxes from a list and delete them from the current model after confirming IDs. Issue history remains; this does not withdraw tasks.'),
-        'remark_show':tr(u'Выберите строку с групповым замечанием: показать все его задания в вашей модели на созданном виде.',
-                         u'Select a group remark row to show all its tasks in this model on an existing view.'),
+        'remark_show':tr(u'Выберите строку с замечанием КР. Если группа занимает несколько планов, выберите нужный план.',
+                         u'Select a KR remark row. If the group spans multiple plans, choose a plan.'),
         'reject':tr(u'Одно замечание с общим номером для всех выбранных заданий, в том числе разных разделов.',
                           u'One numbered remark for all selected tasks, including different disciplines.'),
         'ar_reject':tr(u'Назначить общее замечание АР выбранной группе заданий.',

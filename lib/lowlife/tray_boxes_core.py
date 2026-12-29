@@ -540,6 +540,14 @@ COORD_MASK = source_text(u'LowLife - Координация - {Режим} - {У
 TASK_MASK = source_text(u'LowLife - Задания - {Режим} - {Уровень}')
 
 
+def slab_join_envelope(g):
+    """Probe 0.5 mm past each slab face without widening the opening in plan."""
+    if g.get('kind') != FLOOR or g.get('host_category') == 'roof':
+        return g
+    w, d, h = g['size_mm']
+    return dict(g, size_mm=[w, d, h + 1.0])
+
+
 def wall_join_envelope(g, limits):
     """Cover both wall faces even for short MEP segments. Probe 0.5 mm past a joined face."""
     x = g['x_dir']

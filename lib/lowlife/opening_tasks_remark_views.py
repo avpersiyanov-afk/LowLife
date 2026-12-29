@@ -9,6 +9,7 @@ from lowlife import opening_tasks_storage as store
 from lowlife import tray_boxes as boxes
 from lowlife.tag_layout import TagItem, find_clusters, layout, rect_union
 from lowlife.i18n import tr
+from lowlife.coordination_plans import vis_plan_members
 
 
 def sync(doc,project,rows,registry):
@@ -23,6 +24,10 @@ def sync(doc,project,rows,registry):
     active=[row for row in active if row['remark_group_id'] not in preserve]
     if not active and not previous:return
     managed={key:uid for key,uid in registry.get('control_views',{}).items() if key.startswith(project+'/')}
+    coordination={}
+    for plan,subset in vis_plan_members(doc,active):
+        managed[plan.UniqueId]=plan.UniqueId
+        coordination[plan.UniqueId]=set(row['uid'] for row in subset)
     elements={}
     fingerprints=[]
     for row in active:
@@ -32,7 +37,8 @@ def sync(doc,project,rows,registry):
         fingerprints.append((row['uid'],row['remark_group_id'],row['remark_number'],row['remark_state'],
                              [(round(p.X,6),round(p.Y,6),round(p.Z,6)) for p in points]))
         if element is not None:elements[row['uid']]=element
-    signature=core.dumps(dict(offline=sorted(offline),views=sorted(managed.values()),rows=sorted(fingerprints)))
+    signature=core.dumps(dict(offline=sorted(offline),views=sorted(managed.values()),rows=sorted(fingerprints),
+                              plans=sorted((uid,sorted(ids)) for uid,ids in coordination.items())))
     if previous.get('signature')==signature and all(doc.GetElement(uid) is not None for uid in previous.get('notes',[])):
         return
     views=[]
@@ -56,6 +62,7 @@ def sync(doc,project,rows,registry):
             items=[];index={}
             for row,element in members:
                 if element.Id not in visible:continue
+                if view.UniqueId in coordination and row['uid'] not in coordination[view.UniqueId]:continue
                 bbox=element.get_BoundingBox(view) or element.get_BoundingBox(None)
                 if bbox is None:continue
                 pts=[p.Subtract(origin) for p in boxes._box_points(bbox)]
@@ -113,6 +120,10 @@ def sync(doc,project,rows,registry):
                 leader.End=end
             color=Color(30,100,240) if state=='review' else Color(240,140,40)
             override=OverrideGraphicSettings().SetProjectionLineColor(color).SetCutLineColor(color).SetSurfaceTransparency(0)
+            if view.UniqueId in coordination:
+                # Coordination owns box clash colors. Color the remark and leaders only.
+                view.SetElementOverrides(note.Id,override)
+                continue
             if solid is not None:
                 override.SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(color)
                 override.SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(color)

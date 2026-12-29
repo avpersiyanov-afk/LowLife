@@ -12,7 +12,7 @@ def test_only_requested_real_clashes_can_move_and_opening_takes_priority():
             assert not core.can_relocate('move',data,False,[hit])
             assert not core.can_relocate('move',dict(data,opening_warning='door'),True,[hit])
             assert not core.can_relocate('move',dict(data,host_category='roof'),True,[hit])
-            for action in ('place','kr'):
+            for action in ('place','kr','report'):
                 assert not core.can_relocate(action,data,True,[hit])
         assert not core.can_relocate('move',data,True,['beam','roof'])
         assert not core.can_relocate('move',data,True,[])
@@ -485,3 +485,58 @@ def test_report_draws_grid_and_per_box_blockers_in_shared_svg():
     html=box_report.render('Plan',[dict(name='B2',items=[],rings=[],grids=[],obstacles={})],[])
     for key in ('p.grids','p.obstacles','r.blockers','grid-label','blocker','background'):
         assert key in html
+
+
+def test_live_report_reads_existing_split_plans_without_placement_or_writes(monkeypatch):
+    import ast
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace as NS
+    import lowlife
+    from lowlife import box_report, opening_tasks_core
+    path=Path(__file__).parents[1]/'lib/lowlife/coordination_plans.py'
+    module=ast.parse(path.read_text(encoding='utf8'))
+    methods=[n for n in module.body if isinstance(n,ast.FunctionDef) and n.name in ('report_pages','_process')]
+    doc=NS(GetElement=lambda uid:NS(UniqueId=uid))
+    plans=[]
+    def plan(uid,role,kind,members,mode='VIS-KR'):
+        plans.append((NS(Name=uid,UniqueId=uid,Document=doc),
+                      dict(role=role,level_uid='L',kind=kind,members=members,mode=mode)))
+    plan('wall','coord_plan','wall',['a'])
+    plan('floor','coord_plan','floor',['b'])
+    plan('clean','box_task_plan','floor',['b'])
+    plan('legacy','coord_plan',None,['a','b'])
+    plan('other','coord_plan','floor',['c'],'manual')
+    eligible={}
+    for i,uid in enumerate('abc'):
+        eligible[uid]=(NS(Id=i,UniqueId=uid,Document=doc),'L',
+                       dict(kind='wall' if not i else 'floor',host_uid='host',host_link_uid='',
+                            level={'box_level_uid':'L'},coord_position=uid))
+    def geometry(inst,data,link):
+        return dict(kind=data['kind'],host_uid='host',host_model='KR',size_mm=[100,200,300],
+                    center_mm=[inst.Id*500,0,500],x_dir=[1,0,0])
+    boxes=NS(Result=lambda:NS(warnings=[],failed=[],filter_errors=[],report_hits={},conflicts=[],pages=[]),
+             _id_int=int,_Source=lambda doc:NS(doc=doc),ft=float,check_opening=lambda *a:('', ''))
+    api=NS(host_geometry=geometry)
+    nb=NS(api=api,check_sources=lambda *a:([],[]),route_warnings=lambda *a:[],
+          _model_box=lambda g:NS(center=g['center_mm'],width=1,height=1))
+    db=NS(Options=NS,ViewDetailLevel=NS(Fine=1))
+    monkeypatch.setitem(sys.modules,'pyrevit.api',NS(DB=db))
+    monkeypatch.setattr(lowlife,'opening_tasks_ui',NS(managed_boxes=lambda *a:(eligible,{})),raising=False)
+    monkeypatch.setattr(lowlife,'opening_tasks_revit',api,raising=False)
+    monkeypatch.setattr(lowlife,'tray_boxes',boxes,raising=False)
+    monkeypatch.setattr(box_report,'context',lambda *a:{})
+    monkeypatch.setattr(box_report,'route_outlines',lambda *a:[])
+    ns=dict(boxes=boxes,neighbors=nb,core=core,managed_plans=lambda doc:plans,
+            plan_mode=lambda *a:'VIS-KR',MoveTargets=opening_tasks_core.MoveTargets,
+            BuiltInCategory=NS(OST_Walls=1,OST_Floors=2),tr=lambda ru,en:en,unicode=str)
+    exec(compile(ast.Module(body=methods,type_ignores=[]),str(path),'exec'),ns)
+    progress=[]
+    pages,warnings=ns['report_pages'](doc,{},lambda *args:progress.append(args))
+    assert [(p['plan_uid'],p['views'],p['items'][0]['box_uid']) for p in pages]==[
+        ('floor',['floor','clean'],'b'),('wall',['wall'],'a')]
+    assert progress[-1]==(3,3)
+    assert len(warnings)==1 and 'c' in warnings[0]
+    plans.clear()
+    with pytest.raises(ValueError,match='No boxes'):
+        ns['report_pages'](doc,{})

@@ -19,7 +19,7 @@ from System.Windows.Media import VisualTreeHelper
 from System.Windows.Data import Binding, BindingMode
 from System.Data import DataTable
 from System import AppDomain, String, Int32
-from System.Windows import Thickness, DataTemplate, FrameworkElementFactory
+from System.Windows import Thickness, DataTemplate, FrameworkElementFactory, Visibility
 from lowlife.dialogs import Forms
 forms = Forms()
 from lowlife.i18n import tr
@@ -90,7 +90,15 @@ class Handler(IExternalEventHandler):
             settings['opening_recipient']='AR' if w.role=='AR' else 'KR'
             if w.role=='AR' and action.startswith('ar_'):
                 action=action[3:]
-            if action=='project_code':
+            if action=='box_report':
+                from lowlife import box_report, coordination_plans
+                with forms.ProgressBar(title=tr(u'Подготовка HTML-отчёта — {value}/{max_value}',
+                                                u'Preparing HTML report — {value}/{max_value}'),step=1) as bar:
+                    pages,warnings=coordination_plans.report_pages(w.document,settings,bar.update_progress)
+                box_report.show(w.document.Title,pages,warnings)
+                return
+            if action=='project_code' or (w.role=='VIS' and not settings['opening_project']
+                                         and not settings.get('opening_project_param')):
                 if settings.get('opening_project_param') or (w.document.ProjectInformation.Number or '').strip():
                     forms.alert(tr(u'Шифр берётся из сведений о проекте. Выбрать другой параметр можно в настройках.',
                                    u'Project Information supplies the code. Choose another parameter in Settings.'))
@@ -106,6 +114,9 @@ class Handler(IExternalEventHandler):
                     w.refresh()
                 return
             if not settings['opening_project']:
+                if w.role=='VIS':
+                    raise ValueError(tr(u'Проверьте параметр шифра объекта в настройках и его значение в сведениях о проекте.',
+                                        u'Check the project code parameter in Settings and its value in Project Information.'))
                 raise ValueError(tr(u'Откройте «Настройки» и выберите параметр шифра объекта или укажите «Шифр объекта» для пустого номера проекта.',
                                     u'In Settings choose a project code parameter or use Project code if Project Number is empty.'))
             settings_form.require(settings,['opening_project'])
@@ -132,10 +143,6 @@ class Handler(IExternalEventHandler):
                 flow.after_placement(settings,action,rows)
                 w.refresh()
                 return
-            if action=='neighbors':
-                from lowlife.opening_tasks_neighbors import run
-                run(uidoc)
-                return
             if action=='journal_status':
                 journal.show_status(w.document,w.role,settings['opening_project'])
                 return
@@ -151,13 +158,8 @@ class Handler(IExternalEventHandler):
                 journal.setup(w.document,w.role,settings['opening_project'])
                 return
             if action=='remark_show':
-                ids=set(row.get('remark_group_id','') for row in rows)
-                if len(ids)!=1 or not next(iter(ids)):
-                    raise ValueError(tr(u'Выберите строку одного группового замечания.',u'Select a row from one group remark.'))
-                gid=next(iter(ids))
-                members=[row for row in w.rows if row.get('remark_group_id')==gid]
-                from lowlife.opening_tasks_views import highlight
-                highlight(uidoc,w.role,settings['opening_project'],members,include_previews=False)
+                from lowlife.opening_tasks_views import show_remark_group
+                show_remark_group(uidoc,settings['opening_project'],rows,w.rows)
                 return
             if action=='highlight':
                 from lowlife.opening_tasks_views import highlight
@@ -179,9 +181,6 @@ class Handler(IExternalEventHandler):
             elif action=='structures':
                 from lowlife.opening_tasks_focus import run
                 run(structures=True)
-            elif action=='control':
-                from lowlife.opening_tasks_views import run
-                run()
             elif action=='place':
                 flow.place_drafts(settings_form,settings)
             elif action=='box_revision':
@@ -330,7 +329,6 @@ class TaskWindow(forms.WPFWindow):
         self.heading.ToolTip=tr(u'Обмен: сохраните/синхронизируйте свою модель, обновите связь смежника в Revit, затем нажмите «Обновить обмен». Данные показаны по последней загруженной версии связи.',u'Exchange: save/synchronize your model, reload the other discipline link in Revit, then click Refresh exchange. Results reflect the last loaded link version.')
         self.exchange_text=tr(u'Сохраните или синхронизируйте модель. После обновления RVT-связи нажмите «Обновить обмен».',
                               u'Save or synchronize the model. After reloading the RVT link, click Refresh exchange.')
-        from System.Windows import Visibility
         if role!='VIS':
             self.part_choice.Visibility=Visibility.Collapsed
         else:
@@ -403,8 +401,8 @@ class TaskWindow(forms.WPFWindow):
             menu.Items.Add(change)
             self.tasks.ContextMenu=menu
             self.tasks.PreviewMouseRightButtonDown+=self.select_context_row
-            self.tasks.ToolTip=tr(u'Один щелчок выбирает бокс в модели. Номер корпуса меняется выпадающим списком; правая кнопка → «Изменить номер корпуса» — для нескольких строк.',
-                                  u'One click selects the box in the model. Use the building dropdown, or right-click → Change building number for multiple rows.')
+            self.tasks.ToolTip=tr(u'Один щелчок выбирает бокс, двойной открывает его в 3D. Для нескольких строк используйте правую кнопку → «Изменить номер корпуса».',
+                                  u'Click to select the box, double-click for 3D. Right-click → Change building number for multiple rows.')
             self.selection_handler=SelectionHandler(self)
             self.selection_event=ExternalEvent.Create(self.selection_handler)
         self.handler=Handler(self)
@@ -422,14 +420,15 @@ class TaskWindow(forms.WPFWindow):
             'journal_status':tr(u'Состояние отправки',u'Send status'),
             'parts_refresh':tr(u'Обновить номера корпусов',u'Refresh building numbers'),
             'journal_setup':tr(u'Подключение таблицы',u'Sheet connection')})
-        quick=('refresh','comment') if role=='VIS' else ('refresh','comment','summary')
+        self.context_buttons={}
+        quick=() if role=='VIS' else ('refresh','comment','summary')
         for title,actions in manifest.action_groups(role):
             tab=TabItem()
             tab.Header=tr(title)
             panel=WrapPanel()
             panel.Margin=Thickness(8,6,8,2)
             for action in actions:
-                if action=='change_part' or action in quick:
+                if action in quick:
                     continue
                 self.add(action,tr(labels[action]),panel)
             tab.Content=panel
@@ -488,6 +487,9 @@ class TaskWindow(forms.WPFWindow):
         button.Content=label
         button.ToolTip=manifest.action_hint(action)
         button.Click+=lambda s,e,a=action:self.dispatch(a)
+        if self.role=='VIS' and action in manifest.VIS_CONTEXT:
+            self.context_buttons[action]=button
+            button.Visibility=Visibility.Collapsed
         panel.Children.Add(button)
 
     def dispatch(self,action,rows=None):
@@ -797,8 +799,8 @@ class TaskWindow(forms.WPFWindow):
                     self.tasks.SelectedItems.Add(item)
         finally:
             self.rendering=False
+        self.show_details()
         if self.selected_rows():
-            self.show_details()
             return
         if self.role=='VIS' and not self.list_rows:
             self.details.Text=tr(u'В модели нет боксов ВИС–КР. Нажмите «Расставить боксы», чтобы создать черновики.',
@@ -808,13 +810,17 @@ class TaskWindow(forms.WPFWindow):
                              u'Total: {}. Filtered: {}. Ctrl/Shift selects multiple rows. Filters do not change task data.').format(len(self.list_rows),len(visible))
 
     def selection_changed(self,sender,event):
-        if event.OriginalSource!=self.tasks:
+        if event.OriginalSource!=self.tasks or self.rendering:
             return  # ignore SelectionChanged bubbling from a cell ComboBox
         self.queue_model_selection()
         self.show_details()
 
     def show_details(self):
         rows=self.selected_rows()
+        if self.context_buttons:
+            visible=manifest.vis_context(rows)
+            for key,button in self.context_buttons.items():
+                button.Visibility=Visibility.Visible if key in visible else Visibility.Collapsed
         if rows:
             row=rows[0]
             self.details.Text=tr(u'Выбрано: {} | {} | {}\nВыданные / ранее принятые размеры: {} мм → Текущие: {} мм\nСмещение XYZ от выдачи, мм: {}\nGUID: {} | Элемент: {}\nЗамечание получателя: {}',

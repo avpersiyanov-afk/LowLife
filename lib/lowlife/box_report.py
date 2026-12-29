@@ -130,7 +130,7 @@ def context(rows, sources, doc, warnings, hits_by_box=None):
     """Shared drawing layers for placement, revisions and KR. All output in model mm."""
     from pyrevit.api import DB
     from lowlife.ar_plan import _sections
-    from lowlife import tray_boxes as boxes, link_datums, opening_tasks_neighbors as neighbors
+    from lowlife import tray_boxes as boxes, tray_boxes_core, link_datums, opening_tasks_neighbors as neighbors
     from lowlife.tag_layout import rect_inflate, rect_union
     from lowlife.opening_tasks_core import in_primary_model
     from lowlife.opening_tasks_revit import linked_geometry
@@ -186,7 +186,8 @@ def context(rows, sources, doc, warnings, hits_by_box=None):
                 label=u'{} · ID {} · {}'.format(el.Category.Name,boxes._id_int(el.Id),link.Name if link else doc.Title)
                 try:
                     box=el.get_BoundingBox(None)
-                    z=section_height(source.to_local(centre).Z,boxes.ft(g['size_mm'][2]),box.Min.Z,box.Max.Z)
+                    probe=tray_boxes_core.slab_join_envelope(g)
+                    z=section_height(source.to_local(centre).Z,boxes.ft(probe['size_mm'][2]),box.Min.Z,box.Max.Z)
                     if z is None:
                         raise ValueError(tr(u'Нет общего диапазона высот',u'No shared elevation range'))
                     code=u'{}:{}:{}'.format(link.UniqueId if link else '',el.UniqueId,round(z,6))
@@ -194,7 +195,7 @@ def context(rows, sources, doc, warnings, hits_by_box=None):
                         shapes=cut(source,el,z)
                         if not shapes:
                             # A bounding box can include empty space above or below a cut.
-                            local=linked_geometry(g,link,inverse=True) if link else g
+                            local=linked_geometry(probe,link,inverse=True) if link else probe
                             body=neighbors.envelope_solid(local)
                             heights=[]
                             try:
@@ -260,13 +261,15 @@ def context(rows, sources, doc, warnings, hits_by_box=None):
     return dict(rings=rings,background=background,grids=axes,obstacles=obstacles)
 
 
-def pages_for(result):
+def pages_for(result, progress=None):
     from lowlife import opening_tasks_revit as api, tray_boxes as boxes
     pages=[]
     warnings=[u'ID {} · {}'.format(boxes._id_int(eid),msg) for eid,msg in result.warnings]
     warnings.extend(u'ID {} · {}'.format(boxes._id_int(route.Id),msg) for route,_,msg in result.failed)
     warnings.extend(u'ID {} · {}'.format(boxes._id_int(inst.Id),msg) for inst,msg in result.filter_errors)
     for level,rows,state,proposals,advice,sources,plan,clean in result.pages:
+        if progress:
+            progress(len(pages),len(result.pages))
         items=[]
         hosts=[]
         for inst,data in rows:
@@ -290,5 +293,5 @@ def pages_for(result):
             except Exception as exc:
                 warnings.append(u'{} · {}'.format(data['coord_position'],exc))
         layers=context(hosts,sources,plan.Document,warnings,result.report_hits)
-        pages.append(dict(name=plan.Name,plan_uid=plan.UniqueId,items=items,views=[plan.Name,clean.Name],**layers))
+        pages.append(dict(name=plan.Name,plan_uid=plan.UniqueId,items=items,views=[v.Name for v in (plan,clean) if v is not None],**layers))
     return sorted(pages,key=lambda p:p['name']),warnings

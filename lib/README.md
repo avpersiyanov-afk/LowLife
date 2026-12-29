@@ -3840,6 +3840,15 @@ uses `coordination_plans.managed_plans` to match original coordination plans by
 mode and box membership, then verifies visibility. Other callers retain control
 views and previews. The command selects and zooms without creating a view.
 
+`opening_tasks_manifest.vis_context(rows)` determines VIS actions for the entire
+selection from issue and review states. `opening_tasks_views.show_remark_group`
+expands a group from the unfiltered table and calls `highlight` for one split
+plan. It shares `coordination_plans.vis_plan_members` with remark annotations.
+On these plans only the note is colored, preserving the box clash overrides.
+`coordination_plans.report_pages` uses the same geometric checks as placement
+in read-only mode. It calls `box_report.pages_for` for existing wall and slab
+plans and leaves optional KR review, relocation and plan creation separate.
+
 `opening_tasks_core.in_primary_model` checks Revit design option membership
 for VIS–KR selection, grouping, local MEP obstacles and issue validation.
 Recalculation may drop secondary routes from a shared draft while preserving its
@@ -4467,7 +4476,7 @@ engineering_checks.eligible и current_requirement отбирают утверж
 
 ### Планы заданий и корректировки
 
-- `coordination_plans.refresh` обновляет раздельные пары планов координации и заданий для стен и перекрытий. `box_revisions.task_sets` разделяет состав предыдущей фиксации при переходе с общего плана. Координационные планы ВИС передают исходные элементы в `opening_tasks_visibility.configure`. Для проекций коммуникаций из связей КР и в HTML используйте `box_report.route_outlines`. Для обоих режимов и КР используйте `tray_boxes_core.coordination_sets` и `box_plan_name` с видом конструкции. `opening_tasks_neighbors.joined_walls` проверяет примыкания по граням стены, `route_warnings` проверяет каждую ось и свободные концы. `MoveTargets.overlapping_positions` находит наложения итоговых габаритов на одной конструкции. Действия `place`, `kr` и `move` используют общие проверки, `opening_tasks_neighbors.proposed_move` и резервирование целей. Перенос выполняется только по явной команде.
+- `coordination_plans.refresh` обновляет раздельные пары планов координации и заданий для стен и перекрытий. `box_revisions.task_sets` разделяет состав предыдущей фиксации при переходе с общего плана. Координационные планы ВИС передают исходные элементы в `opening_tasks_visibility.configure`. Для проекций коммуникаций из связей КР и в HTML используйте `box_report.route_outlines`. Для обоих режимов и КР используйте `tray_boxes_core.coordination_sets` и `box_plan_name` с видом конструкции. `opening_tasks_neighbors.joined_walls` проверяет примыкания по граням стены. Функция slab_join_envelope расширяет только проверочный объём по высоте на 0,5 мм с каждой стороны плиты для стен, несущих колонн и каркаса. Она используется при проверке соседей, подборе смещения и построении сечения помехи в HTML. Функция `route_warnings` проверяет каждую ось и свободные концы. `MoveTargets.overlapping_positions` находит наложения итоговых габаритов на одной конструкции. Действия `place`, `kr` и `move` используют общие проверки, `opening_tasks_neighbors.proposed_move` и резервирование целей. Перенос выполняется только по явной команде.
 - `box_report_sync.start(uidoc, pages)` подключает последний локальный HTML к открытому документу. `targets` фиксирует доступные переходы по UniqueId, включая экземпляр связи. `command` разрешает только POST от локального файла с ключом отчёта и известным номером перехода. Поток HttpListener работает на 127.0.0.1. `navigate` вызывается через ExternalEvent, использует `opening_tasks_views.highlight`, `linked_elements.select_items` и `zoom_to_fit_points`. Обратный выбор бокса приходит из SelectionChanged. Командам нужен persistent engine.
 - `box_report` готовит интерактивный план через `documentation_html.render_template`, `ar_plan._sections` и общую навигацию `plan_navigation.js`. Используйте `outline` для проекции бокса в SVG. Общая функция `context` собирает слои ВИС, КР и ревизии. Для осей `link_datums.collect_grids(..., include_paths=True)` сохраняет точки дуг, а `grid_paths` обрезает их по границе плана. `section_height` выбирает высоту сечения помехи в общем интервале по Z. Если сечение пусто, `overlaps_volume` передаёт объём пересечения в `on_overlap` до освобождения ресурса.
 - `box_revisions` сравнивает состав плана с последней фиксацией, включая геометрию сетей. `view_export.export_task_dwgs` собирает проверенный комплект через штатный экспорт видов. Фиксация хранится на плане и независима от реестра выдач.
