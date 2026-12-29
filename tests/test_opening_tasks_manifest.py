@@ -10,7 +10,7 @@ ROOT=Path(__file__).parents[1]
 def test_roles_have_disjoint_business_actions():
     vis={key for key,label in m.actions('VIS')}
     kr={key for key,label in m.actions('KR')}
-    assert vis=={'box_kr','box_move','box_revision','box_fix','place','issue','withdraw','confirm','remark_show','focus','control','neighbors','delete_boxes','change_part'}
+    assert vis=={'box_kr','box_move','box_revision','box_fix','place','issue','withdraw','confirm','remark_show','box_report','delete_boxes'}
     assert kr=={'vis_plans','show','agree','accept','merge','reject','remove','structures','kr_plans','kr_sections'}
     assert not vis.intersection(kr)
     for key in kr:
@@ -99,7 +99,12 @@ def test_vis_only_offers_kr_workflow_and_standalone_button_creates_same_drafts()
     actions=[action for _,group in m.action_groups('VIS') for action in group]
     assert actions.index('place') < actions.index('issue') < actions.index('box_revision')
     assert {'box_kr','box_move','box_fix','confirm','withdraw','settings','refresh'} <= set(actions)
-    for name in ('place_ar','issue_ar','confirm_ar','summary','journal_open'):
+    assert [title for title,_ in m.action_groups('VIS')]==[u'Выдача заданий',u'Контроль',u'Настройки']
+    assert {'refresh','box_report','highlight','delete_boxes'} <= set(dict(m.action_groups('VIS'))[u'Контроль'])
+    for name in ('focus','change_part'):
+        assert name not in actions
+        assert m.validate_action('VIS',name)==name
+    for name in ('place_ar','issue_ar','confirm_ar','summary','journal_open','project_code','control','neighbors'):
         assert name not in actions
         with pytest.raises(ValueError):
             m.validate_action('VIS',name)
@@ -110,3 +115,20 @@ def test_vis_only_offers_kr_workflow_and_standalone_button_creates_same_drafts()
     assert len(calls)==1
     assert ast.literal_eval(calls[0].args[0])=='VIS'
     assert ast.literal_eval(calls[0].keywords[0].value)=='place'
+
+
+def test_vis_context_requires_applicable_status_for_every_selected_task():
+    draft=dict(record=None)
+    issued=dict(record={'status':'issued'})
+    accepted=dict(issued,review_state='accepted')
+    withdrawn=dict(record={'status':'withdrawn'})
+    group=dict(issued,remark_group_id='G')
+    usual={'withdraw','comment'}
+    for rows in ([],[draft],[withdrawn],[issued,draft],[accepted,withdrawn]):
+        assert not m.vis_context(rows)
+    assert m.vis_context([accepted])==usual|{'confirm'}
+    assert m.vis_context([accepted,issued])==usual
+    assert m.vis_context([dict(accepted,review_state='confirmed')])==usual
+    assert m.vis_context([dict(accepted,missing_box=True)])==usual
+    assert m.vis_context([group,dict(group)])==usual|{'remark_show'}
+    assert m.vis_context([group,dict(group,remark_group_id='H')])==usual

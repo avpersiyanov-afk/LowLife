@@ -42,7 +42,7 @@ def test_neighbor_wall_check_excludes_own_host_and_touching_and_caches_solids():
                 cache[el.UniqueId]=solids(el,options)
             return cache[el.UniqueId]
         return NS(link=link,solids=cached,hosts=lambda cats,region:Collector(walls).WherePasses(region))
-    scope=dict(Options=lambda:None, core=NS(WALL='wall'), api=NS(metadata=lambda el:dict(owner_uid=el.UniqueId,host_link_uid='link',host_uid='host'),
+    scope=dict(Options=lambda:None, core=NS(WALL='wall',FLOOR='floor'), api=NS(metadata=lambda el:dict(owner_uid=el.UniqueId,host_link_uid='link',host_uid='host'),
                   host_geometry=lambda *a:'actual final enlarged geometry in link coordinates'),
                boxes=NS(_outline=lambda b:b,_box_points=lambda b:b,_Source=source,ft=lambda n:n),
                envelope_solid=body, BoundingBoxIntersectsFilter=lambda b:b,
@@ -252,3 +252,45 @@ def test_free_end_inside_host_but_not_connected_fitting_or_surface(monkeypatch):
     conn.IsConnected=False
     conn.Origin=Point(200)
     assert not check()
+
+
+def test_slab_checks_wall_footprints_on_both_faces_including_proposed_positions():
+    """4385868 in local axes. Both walls cover 63.54 mm but end flush with the slab."""
+    from lowlife import tray_boxes_core as core
+    cats=NS(OST_Walls=1,OST_Floors=2,OST_Roofs=3,OST_StructuralColumns=4,OST_StructuralFraming=5)
+    def element(uid,category,y,lo,hi):
+        return NS(UniqueId=uid,Category=NS(Id=category),limits=(y,lo,hi))
+    candidates=[element('host',2,0,-4550,-4300),element('below',1,405.76,-8200,-4550),
+                element('above',1,405.76,-4300,450),element('gap',1,0,-4299,0),
+                element('edge',1,469.30,-4300,0),element('stacked slab',2,0,-4300,-4200)]
+    class Body:
+        def __init__(self,g):
+            x,y,z=g['center_mm']
+            w,d,h=g['size_mm']
+            self.bounds=(y+d/2,z-h/2,z+h/2)
+        def GetBoundingBox(self):return self.bounds
+        def Dispose(self):pass
+    def overlap(body,limits,*args,**kwargs):
+        y,lo,hi=limits
+        edge,bottom,top=body.bounds
+        return edge>y and bottom<hi and top>lo
+    source=NS(link='KR',inverse=None,kr=True,solids=lambda e,o:[e.limits],
+              hosts=lambda types,bounds:[e for e in candidates if e.Category.Id in types])
+    env=dict(core=core,boxes=NS(ft=float,_outline=tuple,_box_points=tuple,_xyz=tuple,_t=tuple,_id_int=int),
+             BuiltInCategory=cats,envelope_solid=Body,overlaps_volume=overlap,unicode=str)
+    for name in ('neighbor_hits','check_sources'):
+        function(name,env)
+    data=dict(kind='floor',host_link_uid='KR',host_uid='host')
+    g=dict(data,center_mm=[0,0,-4425],size_mm=[1362.18,938.60,250])
+    def check(offset=None):
+        hits,errors=env['check_sources'](NS(Id=1),data,{'KR':source},None,offset,{'KR':g})
+        assert not errors
+        return [e.UniqueId for _,_,others in hits for e in others]
+    assert check()==['below','above']
+    assert check((0,-63,0))==['below','above']
+    assert check((0,-64,0))==[]
+    assert g['size_mm']==[1362.18,938.60,250]
+    candidates[:]=[element('column',4,0,-8000,-4550),element('beam',5,0,-4300,-4000)]
+    assert check()==['column','beam']
+    g['host_category']='roof'
+    assert check()==[]

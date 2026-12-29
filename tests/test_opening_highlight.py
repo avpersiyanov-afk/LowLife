@@ -107,3 +107,33 @@ def test_vis_control_button_uses_owned_coordination_plan_not_current_3d_or_task(
     views.remove(coord)
     with pytest.raises(ValueError,match='coordination'):
         ns['highlight'](uidoc,'VIS','P',rows,coordination=True)
+
+
+@pytest.mark.parametrize('choice,expected',[('Walls',['a','b']),('Slabs',['c']),(None,[])])
+def test_remark_on_split_coordination_plans_includes_filtered_rows(monkeypatch,choice,expected):
+    import lowlife
+    root=Path(__file__).parents[1]/'lib/lowlife'
+    plans=[(View(name),dict(role=role,mode=mode,kind=kind,members=list(ids))) for name,role,mode,kind,ids in [
+        ('Walls','coord_plan','VIS-KR','wall','abdx'),('Slabs','coord_plan','VIS-KR','floor','c'),
+        ('Legacy','coord_plan','VIS-KR',None,'abc'),('Task','box_task_plan','VIS-KR','wall','ab'),
+        ('AR','coord_plan','VIS-AR','wall','ab')]]
+    rows=[dict(uid=k,remark_group_id='G' if k!='x' else 'H',missing_box=k=='d') for k in 'abcdx']
+    calls=[];alerts=[]
+    def choose(labels,**kwargs):
+        assert len(labels)==2
+        return next((s for s in labels if choice and s.startswith(choice)),None)
+    def highlight(uidoc,role,project,members,coordination,plan_uid):
+        assert coordination and role=='VIS' and plan_uid==choice
+        calls.extend(r['uid'] for r in members)
+    ns=dict(tr=lambda ru,en:en,core=NS(WALL='wall',FLOOR='floor'),highlight=highlight,
+            forms=NS(alert=alerts.append),plan_mode=lambda *args:'VIS-KR',managed_plans=lambda doc:plans)
+    for filename,name in [('coordination_plans','vis_plan_members'),('opening_tasks_views','show_remark_group')]:
+        tree=ast.parse((root/(filename+'.py')).read_text(encoding='utf8'))
+        fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name)
+        exec(compile(ast.Module(body=[fn],type_ignores=[]),name,'exec'),ns)
+    monkeypatch.setattr(lowlife,'coordination_plans',NS(vis_plan_members=ns['vis_plan_members']),raising=False)
+    monkeypatch.setattr(lowlife,'select_list',NS(SelectFromList=NS(show=choose)),raising=False)
+    ns['show_remark_group'](NS(Document=object()),'P',rows[:1],rows)
+    assert calls==expected and len(alerts)==1
+    with pytest.raises(ValueError):
+        ns['show_remark_group'](NS(Document=object()),'P',[rows[0],rows[-1]],rows)

@@ -255,6 +255,38 @@ def run(config_mode=False):
         forms.alert(tr(u'Создание контроля отменено: {}',u'Control setup rolled back: {}').format(ex))
 
 
+def show_remark_group(uidoc,project,selected,rows):
+    """Resolve the whole remark, including rows hidden by the current filters."""
+    from lowlife import coordination_plans, select_list
+    groups=set(row.get('remark_group_id') for row in selected)
+    if len(groups)!=1 or not next(iter(groups)):
+        raise ValueError(tr(u'Выберите строку одного группового замечания.',u'Select a row from one group remark.'))
+    gid=next(iter(groups))
+    members=[row for row in rows if row.get('remark_group_id')==gid]
+    options={}
+    covered=set()
+    for plan,subset in coordination_plans.vis_plan_members(uidoc.Document,members):
+        key=u'{}  ·  {}'.format(plan.Name,len(subset))
+        options[key]=(plan,subset)
+        covered.update(row['uid'] for row in subset)
+    if not options:
+        raise ValueError(tr(u'Боксы группы не найдены на координационных планах ВИС–КР. Обновите планы.',
+                            u'Group boxes were not found on VIS–KR coordination plans. Refresh the plans.'))
+    missing=len(members)-len(covered)
+    if missing:
+        forms.alert(tr(u'Боксов группы без координационного плана или удалённых из модели — {}.',
+                       u'Group boxes deleted or missing from coordination plans — {}.').format(missing))
+    if len(options)>1:
+        choice=select_list.SelectFromList.show(sorted(options),multiselect=False,
+            title=tr(u'План группы замечания и количество боксов',u'Remark group plan and box count'))
+        if not choice:
+            return
+        plan,subset=options[choice]
+    else:
+        plan,subset=next(iter(options.values()))
+    highlight(uidoc,'VIS',project,subset,coordination=True,plan_uid=plan.UniqueId)
+
+
 def highlight(uidoc,role,project,rows,include_previews=True,coordination=False,plan_uid=None,target=None):
     """Open an already managed graphical view and select current-model elements."""
     doc=uidoc.Document

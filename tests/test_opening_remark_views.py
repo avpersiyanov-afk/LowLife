@@ -62,7 +62,9 @@ def test_labels_are_grouped_idempotent_and_removed_only_after_closure(separation
         note.AddLeader=leader;elements[uid]=note;created.append(note);return note
     store=NS(read=lambda el:getattr(el,'metadata',{}),write=lambda el,value:setattr(el,'metadata',value),
              save_registry=lambda doc,value:setattr(doc,'registry',value))
-    ns=dict(copy=copy,core=core,store=store,boxes=NS(ft=lambda v:v/304.8,_box_points=lambda bbox:bbox),
+    plan=View('wall-plan')
+    elements[plan.Id]=plan
+    ns=dict(vis_plan_members=lambda doc,rows:[(plan,rows[:1])] if rows else [],copy=copy,core=core,store=store,boxes=NS(ft=lambda v:v/304.8,_box_points=lambda bbox:bbox),
             TagItem=TagItem,find_clusters=find_clusters,layout=layout,rect_union=rect_union,View=View,View3D=View3D,ViewSchedule=Schedule,
             FillPatternElement=object,FilteredElementCollector=lambda doc,view_id=None:NS(OfClass=lambda cls:[NS(Id=1,GetFillPattern=lambda:NS(IsSolidFill=True))],WhereElementIsNotElementType=lambda:NS(ToElementIds=lambda:['box1','box2'])),
             ElementTypeGroup=NS(TextNoteType='text'),ElementId=NS(InvalidElementId=-1),
@@ -71,8 +73,12 @@ def test_labels_are_grouped_idempotent_and_removed_only_after_closure(separation
     exec(compile(ast.Module(body=[fn],type_ignores=[]),str(path),'exec'),ns)
     rows=[dict(uid=name,remark_group_id='group',remark_number='KR-001',remark_state='correction',feedback_available=True)
           for name in ['box1','box2']]
+    plan.overrides['box1']='clash'
     ns['sync'](doc,'P',rows,doc.registry)
-    assert len(created)==expected_notes and sum(len(n.leaders) for n in created)==2
+    assert plan.overrides['box1']=='clash' and 'box2' not in plan.overrides
+    assert any(k.startswith('note') for k in plan.overrides)
+    expected_notes+=1
+    assert len(created)==expected_notes and sum(len(n.leaders) for n in created)==3
     assert view.locked==1 and not foreign.overrides
     assert all('На исправление' in note.text for note in created)
     ns['sync'](doc,'P',rows,doc.registry)
@@ -91,5 +97,5 @@ def test_labels_are_grouped_idempotent_and_removed_only_after_closure(separation
     closed=[dict(row,remark_state='closed') for row in rows]
     ns['sync'](doc,'P',closed,doc.registry)
     assert doc.registry['remark_view_states']['P']['notes']==[]
-    assert 'user-note' in elements
+    assert 'user-note' in elements and plan.overrides['box1']=='clash'
     assert all(uid.startswith('note') for uid in deleted)

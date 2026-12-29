@@ -146,7 +146,7 @@ def plan_legend(doc, plan, labels, colors, entries, anchors=None):
         y -= 8*unit
 
 
-def _guidance(doc, plan, level, proposals, labels, obstacles, state):
+def _guidance(doc, plan, level, proposals, labels, obstacles, state, draw=True):
     """Draw the proposed footprint and direction. Report vertical moves in elevation."""
     from lowlife import detector_access
     frame = tags.ViewFrame(plan)
@@ -177,7 +177,7 @@ def _guidance(doc, plan, level, proposals, labels, obstacles, state):
             if dz:
                 lines.append((tr(u'Поднять', u'Raise') if dz > 0 else tr(u'Опустить', u'Lower')) +
                              tr(u' {:.0f} мм', u' {:.0f} mm').format(abs(dz)))
-            if not moved and vector.GetLength() > .5:
+            if draw and not moved and vector.GetLength() > .5:
                 start = XYZ(boxes.ft(box.center[0]), boxes.ft(box.center[1]), level.ProjectElevation)
                 end = start.Add(vector.Multiply(boxes.ft(1)))
                 curves = []
@@ -337,15 +337,67 @@ def managed_plans(doc):
             yield plan,data
 
 
+def vis_plan_members(doc, rows):
+    """Match original split coordination plans by identity, even after a view rename."""
+    by_uid={row['uid']:row for row in rows if row.get('uid') and not row.get('missing_box')}
+    matches=[]
+    if not by_uid:
+        return matches
+    mode=plan_mode({'opening_recipient':'KR'},False)
+    for plan,data in managed_plans(doc):
+        if (data.get('mode')!=mode or data.get('role')!='coord_plan'
+                or data.get('kind') not in (core.WALL,core.FLOOR)):
+            continue
+        members=[by_uid[uid] for uid in data.get('members',[]) if uid in by_uid]
+        if members:
+            matches.append((plan,members))
+    return matches
+
+
+def report_pages(doc, settings, progress=None):
+    """Rebuild the live VIS report without creating views or rerunning optional KR rules."""
+    from pyrevit.api import DB
+    from lowlife import opening_tasks_ui, box_report
+    eligible,_=opening_tasks_ui.managed_boxes(doc,settings)
+    groups=core.plan_members(((e,d) for e,level,d in eligible.values()),set(level for e,level,d in eligible.values()))
+    result=boxes.Result()
+    options=DB.Options()
+    options.DetailLevel=DB.ViewDetailLevel.Fine
+    if groups:
+        _process(doc,groups,plan_mode(settings,False),[],options,result,'report',progress=progress)
+    def drawing(index,total):
+        progress(len(groups)+index,len(groups)+total)
+    pages,warnings=box_report.pages_for(result,drawing if progress else None)
+    if progress and pages:
+        progress(len(groups)+len(pages),len(groups)+len(pages))
+    covered=set(item['box_uid'] for page in pages for item in page['items'])
+    if not covered:
+        raise ValueError(tr(u'Нет боксов на координационных планах ВИС–КР. Сначала расставьте боксы.',
+                            u'No boxes on VIS–KR coordination plans. Place boxes first.'))
+    missing=set(eligible)-covered
+    if missing:
+        warnings.append(tr(u'Нет на актуальных планах или не удалось прочитать — {}.',
+                           u'Missing from current plans or unreadable — {}.').format(
+                               u', '.join(sorted(eligible[k][2]['coord_position'] for k in missing))))
+    return pages,warnings
+
+
 def refresh(doc, placer, sources, options, action='place', movable=None):
     """Check all boxes on affected floors. One failed view never undoes placement."""
     result = placer.result
-    selected = placer.settings.get('box_plan_tag')
     mode = plan_mode(placer.settings,placer.manual)
     groups = core.plan_members(placer.managed.values(), result.touched)
+    _process(doc, groups, mode, sources, options, result, action, movable, placer)
+
+
+def _process(doc, groups, mode, sources, options, result, action, movable=None, placer=None, progress=None):
+    """Report uses the same checks, stopping before any model write."""
+    report = action == 'report'
     by_source = {s.link.UniqueId if s.link is not None else '':s for s in sources}
-    from lowlife import level_views, level_views_settings
-    template = level_views_settings.level_template()
+    if not report:
+        from lowlife import level_views, level_views_settings
+        template = level_views_settings.level_template()
+        selected = placer.settings.get('box_plan_tag')
     result.action = action
     movable = movable or set()
     plans, tasks, saved_targets = {}, {}, {}
@@ -360,13 +412,16 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
         if data.get('targets'):
             saved_targets[plan.UniqueId] = [g for g in data['targets']
                                             if doc.GetElement(g['owner_uid']) is not None]
-    solid = next((p.Id for p in FilteredElementCollector(doc).OfClass(FillPatternElement)
-                  if p.GetFillPattern().IsSolidFill), None)
-    styles = {key: views.box_style(rgb, solid).SetProjectionLineWeight(5).SetCutLineWeight(5)
-              for key, rgb in BOX_COLORS.items() if key!='target'}
+    if not report:
+        solid = next((p.Id for p in FilteredElementCollector(doc).OfClass(FillPatternElement)
+                      if p.GetFillPattern().IsSolidFill), None)
+        styles = {key: views.box_style(rgb, solid).SetProjectionLineWeight(5).SetCutLineWeight(5)
+                  for key, rgb in BOX_COLORS.items() if key!='target'}
     cache = {}
     route_sources = None
-    for level_uid, rows in sorted(groups.items()):
+    for index,(level_uid, rows) in enumerate(sorted(groups.items())):
+        if progress:
+            progress(index,len(groups)+sum(len(group) for group in plans.values()))
         level = doc.GetElement(level_uid)
         if level is None:
             continue
@@ -480,6 +535,20 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
             result.conflicts.extend(hits)
             result.warnings.extend(errors)
             state[inst.UniqueId] = 'conflict' if reasons else 'error' if errors or reviews else 'clear'
+        if report:
+            for kind,(plan,info) in existing.items():
+                if kind not in (core.WALL,core.FLOOR):
+                    continue
+                members = set(info.get('members',[]))
+                subset = [(e,d) for e,d in rows if e.UniqueId in members and d['kind']==kind]
+                if not subset:
+                    continue
+                notes = {e.UniqueId:proposals[e.UniqueId] for e,d in subset if e.UniqueId in proposals}
+                advice = _guidance(doc,plan,level,notes,None,None,state,draw=False) if notes else {}
+                clean = tasks.get(level_uid,{}).get(kind,(None,))[0]
+                result.pages.append((level,subset,state,notes,advice,plan_sources,plan,clean))
+                saved_targets[plan.UniqueId] = [g for g in targets.current if g['owner_uid'] in members]
+            continue
         sub = SubTransaction(doc)
         sub.Start()
         moved = []
