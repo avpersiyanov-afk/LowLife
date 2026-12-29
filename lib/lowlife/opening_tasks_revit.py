@@ -50,9 +50,11 @@ def host_geometry(inst, data, source):
     return result
 
 
-def linked_geometry(geometry,link):
-    """Transform a saved geometry from a linked model into this document."""
+def linked_geometry(geometry,link,inverse=False):
+    """Transform saved geometry between a linked model and this document."""
     transform=link.GetTotalTransform()
+    if inverse:
+        transform=transform.Inverse
     xyz=transform.OfPoint(boxes._xyz([boxes.ft(x) for x in geometry['center_mm']]))
     return dict(geometry,center_mm=[boxes.mm(x) for x in boxes._t(xyz)],
                 x_dir=list(boxes._t(transform.OfVector(boxes._xyz(geometry['x_dir'])))))
@@ -112,8 +114,12 @@ def prepare_drafts(doc, elements, settings):
             raise ValueError(tr(u'Получатель бокса не совпадает с командой выдачи',u'Draft recipient does not match the issue command'))
         if data['owner_uid'] != inst.UniqueId or data['source_model'] not in (model,doc.ProjectInformation.UniqueId):
             raise ValueError(tr(u'Задание скопировано: создайте новый бокс командой расстановки',u'Copied task: create a new draft with the placement command'))
-        if any(doc.GetElement(uid) is None for uid in core.source_ids(data)):
+        routes = [doc.GetElement(uid) for uid in core.source_ids(data)]
+        if any(el is None for el in routes):
             raise ValueError(tr(u'Исходный элемент ВИС удалён: отзовите или пересоздайте задание',u'Source MEP element is missing; withdraw or regenerate the draft'))
+        if data.get('recipient','KR') == 'KR' and not all(core.in_primary_model(el) for el in routes):
+            raise ValueError(tr(u'Бокс ID {} учитывает трассу из неосновного варианта. Пересчитайте бокс или удалите лишний черновик.',
+                                u'Box ID {} includes a route from a secondary design option. Recalculate the box or remove the obsolete draft.').format(boxes._id_int(inst.Id)))
         link = doc.GetElement(data['host_link_uid'])
         if link is None or link.GetLinkDocument() is None:
             raise ValueError(tr(u'Связь с конструкциями не загружена',u'Target structure link is not loaded'))

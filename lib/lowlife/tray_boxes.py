@@ -270,6 +270,8 @@ class _Source(object):
         openings, doors, heads = [], {}, {}
         for eid in wall.FindInserts(True, False, False, False):
             insert = self.doc.GetElement(eid)
+            if not tasks.in_primary_model(insert):
+                continue
             if isinstance(insert, Opening) and insert.IsRectBoundary:
                 points = [self.to_model(p) for p in insert.BoundaryRect]
                 xs = [core._dot(_t(p), axis) for p in points]
@@ -306,6 +308,7 @@ class _Source(object):
 
     def hosts(self,categories,outline):
         """Native quick queries first; batch-local bounds index for large runs."""
+        from lowlife.opening_tasks_core import in_primary_model
         key=tuple(sorted(int(c) for c in categories))
         if key not in self._host_filters:
             self._host_filters[key]=ElementMulticategoryFilter(List[BuiltInCategory](categories))
@@ -314,6 +317,8 @@ class _Source(object):
         if key not in self._host_indexes and self._host_queries[key]>=128:
             grid=BoxGrid(cell=ft(5000))
             for host in FilteredElementCollector(self.doc).WherePasses(category_filter).WhereElementIsNotElementType():
+                if not in_primary_model(host):
+                    continue
                 bounds=host.get_BoundingBox(None)
                 if bounds is None:
                     continue
@@ -323,8 +328,9 @@ class _Source(object):
                 grid.add((host,low.Z,high.Z),(low.X,low.Y,high.X,high.Y))
             self._host_indexes[key]=grid
         if key not in self._host_indexes:
-            return list(FilteredElementCollector(self.doc).WherePasses(category_filter)
-                        .WherePasses(BoundingBoxIntersectsFilter(outline)).WhereElementIsNotElementType())
+            candidates=FilteredElementCollector(self.doc).WherePasses(category_filter).WherePasses(
+                BoundingBoxIntersectsFilter(outline)).WhereElementIsNotElementType()
+            return [el for el in candidates if in_primary_model(el)]
         low,high=outline.MinimumPoint,outline.MaximumPoint
         eps=1e-9
         return [host for host,z0,z1 in self._host_indexes[key].overlapping(
@@ -705,6 +711,7 @@ class Result(object):
         self.by_box = {}
         self.text_labels = 0
         self.conflicts = []
+        self.report_hits = {}
         self.opening_conflicts = 0
         self.guidance = []
         self.warnings = []
@@ -936,7 +943,9 @@ class BoxPlacer(object):
                                     u'Multiple existing boxes match this group (IDs {}). Review before merging.').format(
                                         u', '.join(unicode(i) for i in ids)))
             previous, old = next(iter(matches.values()), (None, {}))
-            if previous is not None and not set(tasks.source_ids(old)).issubset(uids):
+            removed = set(tasks.source_ids(old)).difference(uids) if previous is not None else set()
+            if removed and (self.manual or self.settings.get('opening_recipient','KR') != 'KR'
+                            or any(tasks.in_primary_model(self.doc.GetElement(uid)) for uid in removed)):
                 raise ValueError(tr(u'Выберите все коммуникации общего бокса. Если группа разделилась, проверьте прежний бокс.',
                                     u'Select all routes in the shared box. If the group split, review the previous box.'))
             if previous is None:
@@ -963,7 +972,7 @@ class BoxPlacer(object):
             prefix = core.position_prefix(self.settings['opening_discipline'], level.Name,
                                           self.level_resolver.level_template, crossing.kind)
             position = self.positions.next(inst.UniqueId, prefix)
-            data = dict(old, schema=1, owner_uid=inst.UniqueId, source_uid=old.get('source_uid', route.UniqueId),
+            data = dict(old, schema=1, owner_uid=inst.UniqueId, source_uid=old['source_uid'] if old.get('source_uid') in uids else route.UniqueId,
                         host_uid=crossing.host.UniqueId, host_link_uid=link_uid, kind=crossing.kind,
                         origin_bottom=self.at_bottom, size_params=[name for _, name in self.params],
                         level=info, coord_position=position)
@@ -980,6 +989,8 @@ class BoxPlacer(object):
                     data.pop(name, None)
             if len(uids) > 1:
                 data['source_uids'] = uids
+            else:
+                data.pop('source_uids', None)
             if _id_int(crossing.host.Category.Id) == int(BuiltInCategory.OST_Roofs):
                 data['host_category'] = 'roof'
             if data.get('route_stamp'):
@@ -1010,6 +1021,8 @@ class BoxPlacer(object):
             del self.existing[count:]
             sub.Dispose()
         self.positions.reserve(inst.UniqueId, position)
+        for uid in removed:
+            self.managed.pop((uid, crossing.host.UniqueId, link_uid), None)
         for key in keys:
             self.managed[key] = (inst, data)
         self.result.entries.append((route, crossing, inst, box))
@@ -1052,9 +1065,12 @@ def enlarge_created(doc, result, symbol, settings, increase_mm):
 def placement_groups(routes, src, categories, options, settings, resolver, result, progress=None):
     """Group EIR footprints, apply ZNP once, then close overlaps of the final volumes."""
     passages = []
+    selected_levels = settings.get('_opening_level_uids')
     for index, route in enumerate(routes):
         if progress:
             progress(index)
+        if settings.get('opening_recipient','KR') == 'KR' and not tasks.in_primary_model(route):
+            continue
         try:
             crossings = coalesce_crossings(route, tray_crossings(route, [src], categories, options))
         except Exception as ex:
@@ -1066,6 +1082,8 @@ def placement_groups(routes, src, categories, options, settings, resolver, resul
                 if not in_scope(prepared[0], settings):
                     continue
                 level, info = resolver.resolve(crossing)
+                if selected_levels is not None and level.UniqueId not in selected_levels:
+                    continue
                 passages.append((route, crossing, prepared, level, info))
             except Exception as ex:
                 result.failed.append((route, crossing, unicode(ex)))

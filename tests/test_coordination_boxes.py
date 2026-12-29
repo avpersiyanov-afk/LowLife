@@ -236,10 +236,12 @@ def test_plan_tag_dropdown_deduplicates_and_preserves_unloaded_selection(monkeyp
     assert field.display(selected)!=field.display('')
 
 
-def test_plan_tag_auto_requires_position_explicit_accepts_other_valid_text():
+def test_plan_tag_requires_same_position_even_when_custom_type_has_extra_fields():
     assert core.accept_plan_tag('  СС-2.С.1 ', 'СС-2.С.1', '')
     assert not core.accept_plan_tag('Type A', 'СС-2.С.1', '')
-    assert core.accept_plan_tag('Type A', 'СС-2.С.1', 'Family: Type A')
+    assert not core.accept_plan_tag('Type A', 'СС-2.С.1', 'Family: Type A')
+    assert not core.accept_plan_tag('СС-2.С.12', 'СС-2.С.1', 'Family: Type A')
+    assert core.accept_plan_tag('СС-2.С.1\r200 × 150', 'СС-2.С.1', 'Family: Type A')
     for blank in (None, '', '  ', ' ? ', '?\r\n?'):
         assert not core.accept_plan_tag(blank, 'СС-2.С.1', 'Family: Type A')
 

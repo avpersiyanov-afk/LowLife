@@ -36,13 +36,13 @@ def envelope_solid(g):
 
 
 def overlaps_volume(first, second, minimum_volume=0.0, retry_scaled=False,
-                    allow_contact=None, strict=False):
+                    allow_contact=None, strict=False, on_overlap=None):
     """Test positive overlap in cubic feet. Inspect contact only in original coordinates."""
     try:
         intersection = BooleanOperationsUtils.ExecuteBooleanOperation(
             first, second, BooleanOperationsType.Intersect)
     except InvalidOperationException:
-        if not retry_scaled or allow_contact is not None:
+        if not retry_scaled or allow_contact is not None or on_overlap is not None:
             raise
         # Revit can fail on almost coincident edges. Apply the same similarity
         # to both copies near the origin, preserving contact and relative pose.
@@ -61,7 +61,10 @@ def overlaps_volume(first, second, minimum_volume=0.0, retry_scaled=False,
         volume = intersection.Volume
         if strict and not (0 <= volume < float("inf")):
             raise ValueError(tr(u"Некорректный объём пересечения.", u"Invalid intersection volume."))
-        return volume > minimum_volume and not (allow_contact and allow_contact(intersection))
+        hit = volume > minimum_volume and not (allow_contact and allow_contact(intersection))
+        if hit and on_overlap is not None:
+            on_overlap(intersection)
+        return hit
     finally:
         intersection.Dispose()
 
@@ -150,14 +153,15 @@ def joined_walls(source, own, geometry, options, adjacent, on_error):
 
 def _other_routes(source, candidates, own):
     """Only the current document contains the original routes and their layers."""
+    from lowlife.opening_tasks_core import in_primary_model
     for el in candidates:
         if source.link is None:
-            if el.UniqueId in own:
+            if el.UniqueId in own or not in_primary_model(el):
                 continue
             host_id = getattr(el, 'HostElementId', None)
             if host_id is not None:
                 host = source.doc.GetElement(host_id)
-                if host is not None and host.UniqueId in own:
+                if host is not None and (host.UniqueId in own or not in_primary_model(host)):
                     continue
         yield el
 

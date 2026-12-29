@@ -2,7 +2,7 @@
 """Authoritative ribbon entry points and role-specific opening task actions."""
 from lowlife.i18n import N_, tr
 
-VERSION=33
+VERSION=34
 INTERFACES={'VIS':'VISInterface','KR':'KRInterface','AR':'ARInterface'}
 INSTALL_DISCIPLINES={u'ОВиК':'VIS',u'ВК':'VIS',u'ЭОМ':'VIS',u'СС':'VIS',u'АК':'VIS',u'КР':'KR',u'АР':'AR'}
 COMMON=('highlight','refresh','settings','journal_setup','journal_open','journal_status','parts_refresh',
@@ -110,8 +110,8 @@ def action_hint(action):
                           u'One numbered remark for all selected tasks, including different disciplines.'),
         'ar_reject':tr(u'Назначить общее замечание АР выбранной группе заданий.',
                              u'Assign one AR remark to the selected task group.'),
-        'highlight':tr(u'Открыть ранее созданный вид контроля и выделить выбранные боксы или проёмы. Если подходящих видов несколько, предложить выбор.',
-                       u'Open an existing control view and select the chosen boxes or openings. Choose a view when several are suitable.'),
+        'highlight':tr(u'ВИС открывает координационный план и приближает выбранные боксы. КР и АР показывают проёмы на виде контроля.',
+                       u'VIS opens the coordination plan and zooms to selected boxes. KR and AR show openings in a control view.'),
         'refresh':tr(u'Перечитать задания и ответы из уже загруженных связей. Перед этим обновите связи штатной командой Revit.',
                      u'Read tasks and responses from the currently loaded links. Reload links in Revit first.'),
         'settings':tr(u'Настройки текущей роли. Под каждым полем есть пояснение; имена параметров выбираются с подсказками.',

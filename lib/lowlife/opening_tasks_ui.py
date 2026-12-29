@@ -98,10 +98,12 @@ def pick_routes(settings):
     scopes=list(FilteredElementCollector(doc).OfCategory(category).WhereElementIsNotElementType()) if category is not None else []
     settings.pop('_opening_scope_bounds',None)
     settings.pop('_opening_stage',None)
+    settings.pop('_opening_level_uids',None)
     modes=OrderedDict([
         (tr(u'Автоматически · ниже 0, включая плиты 1-го этажа',u'Automatic · below 0, including first-floor slabs'),'below'),
         (tr(u'Автоматически · от 0 и выше',u'Automatic · at or above 0'),'above'),
         (tr(u'Автоматически · вся модель',u'Automatic · entire model'),'all'),
+        (tr(u'По уровням',u'By levels'),'levels'),
         (tr(u'По выбору коммуникаций',u'Select routes'),'manual')])
     if scopes:
         modes[tr(u'По скопбоксам (областям видимости)',u'By scope boxes')]='scopes'
@@ -110,6 +112,14 @@ def pick_routes(settings):
         return []
     if mode in ('below','above'):
         settings['_opening_stage']=mode
+    if mode=='levels':
+        from lowlife.level_views import document_levels
+        levels=OrderedDict((level.Name,level.UniqueId) for level in document_levels(doc))
+        selected=choose(levels,tr(u'Выберите уровни размещения боксов в текущей модели',
+                                  u'Select box levels in the current model'),True)
+        if not selected:
+            return []
+        settings['_opening_level_uids']=set(selected)
     selection=mep.RouteSelectionFilter(settings)
     if mode=='manual':
         return selected_elements(selection)

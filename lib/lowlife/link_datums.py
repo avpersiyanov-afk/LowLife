@@ -101,13 +101,17 @@ def _grid_shape(curve, transform):
     return None, None
 
 
-def collect_grids(source_doc, transform):
+def collect_grids(source_doc, transform, include_paths=False):
     u"""[{"name", "id", "line"|"arc"}] осей документа (в плане, мм)."""
     result = []
     for grid in FilteredElementCollector(source_doc).OfClass(Grid):
         item = {"name": _safe_name(grid), "id": grid.Id, "id_int": _id_int(grid.Id)}
         try:
-            kind, shape = _grid_shape(grid.Curve, transform)
+            curve = grid.Curve
+            kind, shape = _grid_shape(curve, transform)
+            if include_paths and kind == 'arc':
+                item['path'] = [_xy_mm(transform.OfPoint(p) if transform is not None else p)
+                                for p in curve.Tessellate()]
         except Exception:
             kind, shape = None, None
         if kind:
