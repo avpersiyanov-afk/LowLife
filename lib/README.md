@@ -3777,6 +3777,12 @@ uses the shared params.read_project_parameter reader and its own parameter setti
 
 ### opening_tasks_browser.py / opening_tasks_window.py
 
+Окно ВИС остаётся видимым при вызове ExternalEvent. Пока есть активная команда,
+dispatch блокирует только содержимое окна, а on_closing защищает событие от
+освобождения до завершения обработки. finish_action восстанавливает доступ
+после выполнения, ошибки или отказа Revit принять команду. КР и АР сохраняют
+прежний режим скрытия.
+
 `select_rows` excludes missing VIS boxes unless `include_removed` is set.
 `TaskWindow.update_filters` scopes both filter options and displayed rows without
 changing the issue history used by the journal. Window references are shared

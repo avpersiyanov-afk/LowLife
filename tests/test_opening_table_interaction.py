@@ -112,3 +112,89 @@ def test_inline_building_value_bypasses_second_picker_and_uses_validated_api():
 def test_cell_combo_events_do_not_trigger_model_selection():
     window=NS(tasks=object(),queue_model_selection=lambda:(_ for _ in ()).throw(AssertionError('cell event must not select')))
     method('selection_changed',{})(window,None,NS(OriginalSource=object()))
+
+
+def modeless_window(role='VIS'):
+    import traceback
+    from lowlife import opening_tasks_manifest as manifest
+    tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_window.py').read_text(encoding='utf-8'))
+    cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='TaskWindow')
+    actions=[n for n in cls.body if isinstance(n,ast.FunctionDef)
+             and n.name in ('dispatch','finish_action','on_closing')]
+    handler=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='Handler')
+    execute=next(n for n in handler.body if isinstance(n,ast.FunctionDef) and n.name=='Execute')
+    flags=[]
+    scope=dict(manifest=manifest,unicode=str,traceback=traceback,ui_theme=NS(apply=lambda w:w),
+               journal=NS(retry_pending=lambda w:None),forms=NS(alert=lambda *a,**kw:flags.append('error')),
+               tr=lambda ru,en=None:en or ru)
+    exec(compile(ast.Module(body=actions+[execute],type_ignores=[]),'modeless','exec'),scope)
+    window=type('Window',(),{n.name:scope[n.name] for n in actions})()
+    window.role=role
+    window.document=object()
+    window.pending=window.pending_part=None
+    window.closed=False
+    window.IsEnabled=True
+    window.Content=NS(IsEnabled=True)
+    window.event=NS(Raise=lambda:'Accepted')
+    window.selected_rows=lambda:[]
+    window.Hide=lambda:flags.append('hide')
+    window.Show=lambda:flags.append('show')
+    window.refresh=lambda:flags.append('refresh')
+    app=NS(ActiveUIDocument=NS(Document=window.document))
+    return window,flags,lambda:scope['Execute'](NS(window=window),app)
+
+
+def test_vis_stays_visible_and_blocks_reentrant_commands_until_external_event_returns():
+    window,flags,execute=modeless_window()
+    assert window.dispatch('refresh')
+    assert not flags and window.IsEnabled and not window.Content.IsEnabled
+    assert not window.dispatch('place')
+    event=NS(Cancel=False)
+    window.on_closing(window,event)
+    assert event.Cancel
+    execute()
+    assert flags==['refresh'] and window.Content.IsEnabled and window.pending is None
+    event=NS(Cancel=False)
+    window.on_closing(window,event)
+    assert not event.Cancel
+    execute()  # a late duplicate notification must have no effect
+    assert flags==['refresh']
+
+
+def test_vis_recovers_after_denied_or_failed_external_event_without_hiding():
+    window,flags,execute=modeless_window()
+    for failure in (lambda:'Denied',lambda:(_ for _ in ()).throw(RuntimeError('busy'))):
+        window.event.Raise=failure
+        assert not window.dispatch('refresh')
+        assert window.Content.IsEnabled and window.pending is None
+        assert 'hide' not in flags and 'show' not in flags
+    window.closed=True
+    assert not window.dispatch('refresh')
+
+
+def test_receivers_still_hide_while_processing():
+    for role in ('KR','AR'):
+        window,flags,execute=modeless_window(role)
+        assert window.dispatch('refresh')
+        execute()
+        assert flags==['hide','refresh','show']
+        assert window.IsEnabled and not window.pending
+
+
+def test_vis_restores_table_after_refresh_error_and_document_switch():
+    window,flags,execute=modeless_window()
+    refresh=window.refresh
+    window.refresh=lambda:(_ for _ in ()).throw(RuntimeError('refresh failed'))
+    assert window.dispatch('refresh')
+    execute()
+    assert window.Content.IsEnabled and not window.pending
+    window.refresh=refresh
+    document=window.document
+    window.document=object()
+    assert window.dispatch('refresh')
+    execute()
+    assert window.Content.IsEnabled and not window.pending
+    window.document=document
+    assert window.dispatch('refresh')
+    execute()
+    assert flags==['error','error','refresh']
