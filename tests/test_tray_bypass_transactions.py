@@ -177,7 +177,16 @@ def test_detection_keeps_its_scope_but_validation_uses_each_placement(trial):
     assert sources[1][1] is sources[4][1] is ar
     links[2].GetLinkDocument = lambda: None
     assert len(api["linked_sources"](doc)) == 1
+    sources = api["_validation_sources"](doc)
+    assert [item[2] for item in sources] == [0, -1, -3, -4]
     with pytest.raises(ValueError):
+        api["slab_marks"].model_sources(doc, strict=True)
+
+    def broken_link():
+        raise RuntimeError("GetLinkDocument failed")
+
+    links[2].GetLinkDocument = broken_link
+    with pytest.raises(RuntimeError, match="GetLinkDocument failed"):
         api["_validation_sources"](doc)
 
 

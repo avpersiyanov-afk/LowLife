@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Build a local cable-tray bypass around communication in linked models."""
 
+import logging
 import math
 
 from lowlife.element_ids import id_value
@@ -18,7 +19,6 @@ from Autodesk.Revit.Exceptions import (
 )
 from System.Collections.Generic import List
 from lowlife.dialogs import Forms
-from pyrevit import script
 forms = Forms()
 
 from lowlife import fire_boxes, slab_marks, tray_boxes
@@ -28,6 +28,10 @@ from lowlife import tray_bypass_core as core
 from lowlife.i18n import tr
 from lowlife.opening_tasks_core import guid
 
+# MCP has no pyRevit command scope. Logging a rejected probe must allow retry.
+_LOGGER = logging.getLogger(__name__)
+_FATAL_ERRORS = (OperationCanceledException, RegenerationFailedException, CorruptModelException,
+                 InternalException, ModificationForbiddenException, ModificationOutsideTransactionException)
 FT_TO_MM = 304.8
 CLEARANCE_MM = 50.0
 _CONTACT_MM = 1.0
@@ -70,9 +74,10 @@ def linked_sources(doc):
 
 
 def _validation_sources(doc):
-    """Snapshot all placements once, before attempting any transaction."""
+    """Include all loaded placements and propagate API failures before editing."""
     result = []
-    for key, (source, transform) in sorted(slab_marks.model_sources(doc, strict=True).items()):
+    sources = slab_marks.model_sources(doc, strict=True, skip_unloaded=True)
+    for key, (source, transform) in sorted(sources.items()):
         link = None if key == -1 else doc.GetElement(DB.ElementId(key))
         if key != -1 and link is None:
             raise ValueError(tr(u"Недоступен экземпляр связи #{}",
@@ -227,10 +232,20 @@ def _create_segments(doc, tray, points):
 
 
 def _measure_bends(doc, tray_id, modes, angle):
-    """Measure straight and ramp takeoffs on unconnected stock, then discard it."""
+    """Each signed probe owns its stock and transaction. Only numbers survive."""
     tray = doc.GetElement(tray_id)
     if not doc.GetElement(tray.GetTypeId()).IsWithFitting:
         return {}
+    trims = {}
+    for mode in modes:
+        for sign in (1, -1):
+            trims[mode, sign] = _probe_bends(doc, tray_id, mode, sign, angle)
+    return trims
+
+
+def _probe_bends(doc, tray_id, mode, sign, angle):
+    # Reacquire the original after every rollback.
+    tray = doc.GetElement(tray_id)
     length = max(8 * max(tray.Width, tray.Height), 1500.0 / FT_TO_MM)
     curve = tray.Location.Curve
     axis = curve.Direction
@@ -238,42 +253,49 @@ def _measure_bends(doc, tray_id, modes, angle):
     straight = axis.Multiply(length)
     run = straight.Multiply(math.cos(math.radians(angle)))
     rise = length * math.sin(math.radians(angle))
-    trims = {}
+    normal = DB.XYZ.BasisZ if mode == "vertical" else _side_vector(tray)
+    delta = normal.Multiply(sign * rise)
+    points = [origin]
+    for step in (straight, run.Add(delta), straight, run.Subtract(delta), straight):
+        points.append(points[-1].Add(step))
+
     tx = DB.Transaction(doc, tr(u"Проверка размеров отводов", u"Measure tray bends"))
     try:
         if tx.Start() != DB.TransactionStatus.Started:
             raise RuntimeError(tr(u"Не удалось начать транзакцию.", u"Cannot start transaction."))
-        for mode in modes:
-            normal = DB.XYZ.BasisZ if mode == "vertical" else _side_vector(tray)
-            delta = normal.Multiply(rise)
-            points = [origin]
-            for step in (straight, run.Add(delta), straight, run.Subtract(delta), straight):
-                points.append(points[-1].Add(step))
-            segments = _create_segments(doc, tray, [fire_boxes.coords(p) for p in points])
-            try:
-                for i, point in enumerate(points[1:-1]):
-                    fire_boxes.join(doc, segments[i:i+2], point)
-                    doc.Regenerate()
-            except (OperationCanceledException, RegenerationFailedException, CorruptModelException,
-                    InternalException, ModificationForbiddenException, ModificationOutsideTransactionException):
-                raise
-            except Exception as exc:
-                script.get_logger().debug("Cannot measure %s deg: %s", angle, exc)
-                return None
-            legs = [segment.Location.Curve for segment in segments]
-            straight_trim = max(legs[i].GetEndPoint(j).DistanceTo(points[i+j])
-                                for i in (0, 2, 4) for j in (0, 1))
-            ramp_trim = max(length - legs[i].Length for i in (1, 3))
-            trims[mode] = (straight_trim, ramp_trim)
-        return trims
-    finally:
         try:
-            if tx.GetStatus() == DB.TransactionStatus.Started:
-                if tx.RollBack() != DB.TransactionStatus.RolledBack:
-                    raise RuntimeError(tr(u"Revit не завершил транзакцию.",
-                                          u"Revit has not finished the transaction."))
+            segments = _create_segments(doc, tray, [fire_boxes.coords(p) for p in points])
+            for i, point in enumerate(points[1:-1]):
+                fire_boxes.join(doc, segments[i:i+2], point)
+                doc.Regenerate()
+            legs = [segment.Location.Curve for segment in segments]
+            if any(not (0 < legs[i].Length <= length + core.EPS) for i in (1, 3)):
+                raise ValueError("Invalid probe ramp length")
+            # In travel order: outside stock, ramp, both ends of the bridge,
+            # return ramp and remaining stock. The two bends need not match.
+            return core.BendTrims(
+                legs[0].GetEndPoint(1).DistanceTo(points[1]),
+                max(0.0, length - legs[1].Length),
+                legs[2].GetEndPoint(0).DistanceTo(points[2]),
+                legs[2].GetEndPoint(1).DistanceTo(points[3]),
+                max(0.0, length - legs[3].Length),
+                legs[4].GetEndPoint(0).DistanceTo(points[4]))
+        except _FATAL_ERRORS:
+            raise
+        except Exception as exc:
+            _LOGGER.debug("Cannot measure %s deg, %s sign %s: %s",
+                          angle, mode, sign, exc)
+            return None
         finally:
-            tx.Dispose()
+            status = tx.GetStatus()
+            if status == DB.TransactionStatus.Started:
+                status = tx.RollBack()
+            if (status != DB.TransactionStatus.RolledBack or
+                    tx.GetStatus() != DB.TransactionStatus.RolledBack):
+                raise RuntimeError(tr(u"Revit не завершил транзакцию.",
+                                      u"Revit has not finished the transaction."))
+    finally:
+        tx.Dispose()
 
 
 def _connected_ends(port):
@@ -410,8 +432,7 @@ def _build_first_valid(doc, tray_id, routes, sources):
             try:
                 created = _replace_route(doc, doc.GetElement(tray_id), route, sources)
                 status = tx.Commit()
-            except (OperationCanceledException, RegenerationFailedException, CorruptModelException,
-                    InternalException, ModificationForbiddenException, ModificationOutsideTransactionException):
+            except _FATAL_ERRORS:
                 raise
             except Exception as exc:
                 last_error = unicode(exc)
@@ -431,7 +452,7 @@ def _build_first_valid(doc, tray_id, routes, sources):
             if tx.GetStatus() == DB.TransactionStatus.Started:
                 tx.RollBack()
             tx.Dispose()
-        script.get_logger().debug("Bypass %s deg: %s", angle, last_error)
+        _LOGGER.debug("Bypass %s deg: %s", angle, last_error)
     if last_error is None:
         raise ValueError(tr(u"Для отводов не хватает места между препятствиями или у конца лотка.",
                             u"Insufficient room for bends between obstacles or near a tray end."))
@@ -480,7 +501,7 @@ def run(doc, uidoc):
     except OperationCanceledException:
         return
     except Exception as exc:
-        script.get_logger().exception("Tray bypass failed")
+        _LOGGER.exception("Tray bypass failed")
         forms.alert(tr(u"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u043e\u0441\u0442\u0440\u043e\u0438\u0442\u044c \u043e\u0431\u0445\u043e\u0434 \u043b\u043e\u0442\u043a\u0430:\n{}",
                        u"Could not create the tray bypass:\n{}").format(exc))
 

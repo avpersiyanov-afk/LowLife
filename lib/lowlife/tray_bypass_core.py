@@ -2,12 +2,32 @@
 """Pure geometry for local cable-tray bypasses."""
 
 import math
+from collections import namedtuple
 from lowlife.i18n import tr
 from lowlife.tray_connection_core import offset_run
 from lowlife.tray_tags_core import clip_segment, lerp
 
 
 EPS = 1.0e-9
+BendTrims = namedtuple("BendTrims", "before ramp_in entry exit ramp_out after")
+_NO_TRIM = BendTrims(*([0.0] * 6))
+
+
+def _direction_trims(trims, mode, sign):
+    """A missing or failed signed probe is unavailable."""
+    value = trims.get((mode, sign), trims.get(mode))
+    if value is None:
+        return None
+    try:
+        if len(value) == 2:  # Legacy symmetric (straight, ramp) measurements.
+            straight, ramp = value
+            value = (straight, ramp, straight, straight, ramp, straight)
+        result = BendTrims(*map(float, value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if any(v < 0 or math.isnan(v) or math.isinf(v) for v in result):
+        return None
+    return result
 
 
 def _add(a, b):
@@ -114,11 +134,23 @@ def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
 
 def automatic_routes(start, end, perpendicular, crossings, tray_half_width,
                      clearance, tray_half_height, tolerance=1.0e-6, measure=None):
-    """Prefer 45 degrees, then steeper bends for tight spaces or gentler ramps."""
+    """measure(angle) returns {(mode, sign): BendTrims or None}, or None to skip.
+    An empty map means no fittings. Fatal API errors propagate.
+    """
     for angle in (45, 60, 30, 15):
         trims = measure(angle) if measure is not None else {}
         if trims is None:
             continue
+        if trims:
+            available = {}
+            for mode in ("vertical", "side"):
+                for sign in (1, -1):
+                    trim = _direction_trims(trims, mode, sign)
+                    if trim is not None:
+                        available[mode, sign] = trim
+            if not available:
+                continue
+            trims = available
         for route in _plan_routes(start, end, perpendicular, crossings, tray_half_width,
                                   clearance, tolerance, tray_half_height, None,
                                   None, None, angle, True, trims):
@@ -140,12 +172,24 @@ def _plan_routes(start, end, perpendicular, crossings, tray_half_width,
     if group_gap is None:
         group_gap = max(clearance * 2.0, tray_half_width * 2.0 + clearance)
     bend_gaps = {}
-    for mode, (straight_trim, ramp_trim) in (trims or {}).items():
-        # Two complete ramps must fit between groups, including the legs
-        # consumed by the fittings at both ends of the intervening straight.
-        padding = tray_half_height if mode == "vertical" else tray_half_width
-        min_run = (ramp_trim + max(tray_half_height, tolerance)) * math.cos(math.radians(angle_deg))
-        bend_gaps[mode] = 2 * (padding + 2 * straight_trim + min_run)
+    if trims:
+        projection = math.cos(math.radians(angle_deg))
+        minimum = max(tray_half_height, tolerance)
+        for mode in ("vertical", "side"):
+            padding = tray_half_height if mode == "vertical" else tray_half_width
+            entries, exits = [], []
+            for sign in (1, -1):
+                trim = trims.get((mode, sign))
+                if trim is None:
+                    continue
+                entries.append(padding + trim.before + trim.entry +
+                               (trim.ramp_in + minimum) * projection)
+                exits.append(padding + trim.exit + trim.after +
+                             (trim.ramp_out + minimum) * projection)
+            if entries:
+                # Neighbouring groups can choose different signs. Merge only
+                # if even the cheapest exit plus the cheapest entry won't fit.
+                bend_gaps[mode] = min(exits) + min(entries)
     groups = _merged_crossings(crossings, length, clearance, tolerance, group_gap, bend_gaps)
     if not groups:
         if not automatic:
@@ -176,35 +220,36 @@ def _plan_routes(start, end, perpendicular, crossings, tray_half_width,
             requested = horizontal_side
 
         if automatic:
-            offsets = (positive, -negative)
+            signs = (1, -1)
         elif requested in (-1, 1):
-            offsets = (positive if requested > 0 else -negative,)
+            signs = (requested,)
         else:
-            offsets = (positive if positive <= negative else -negative,)
+            signs = (1 if positive <= negative else -1,)
 
         padding = 0.0
         if angle_deg is not None:
             padding = tray_half_height if group["mode"] == "vertical" else tray_half_width
-        # A bend shortens both adjacent segments. Reserve its straight leg
-        # outside the protected span and account for both ends of each ramp.
-        straight_trim, ramp_trim = (trims or {}).get(group["mode"], (0.0, 0.0))
-        first = group["start"] - padding - straight_trim
-        last = group["end"] + padding + straight_trim
         candidates = []
-        for offset in offsets:
+        for sign in signs:
+            trim = trims.get((group["mode"], sign)) if trims else _NO_TRIM
+            if trim is None:
+                continue
+            offset = positive if sign > 0 else -negative
+            first = group["start"] - padding - trim.entry
+            last = group["end"] + padding + trim.exit
             run = offset_run(offset, angle_deg) if angle_deg is not None else 0.0
-            if ramp_trim and math.hypot(run, offset) - ramp_trim < max(tray_half_height, tolerance):
+            if trims and math.hypot(run, offset) - max(trim.ramp_in, trim.ramp_out) < minimum:
                 continue
             shift = _mul(detour_vector, offset)
             for cost, previous_exit, points in paths:
-                if angle_deg is not None and (first - run - straight_trim <= previous_exit + tolerance or
-                                              last + run + straight_trim >= length - tolerance):
+                if angle_deg is not None and (first - run - trim.before <= previous_exit + tolerance or
+                                              last + run + trim.after >= length - tolerance):
                     continue
                 section = [_add(start, _mul(direction, first - run)),
                            _add(_add(start, _mul(direction, first)), shift),
                            _add(_add(start, _mul(direction, last)), shift),
                            _add(start, _mul(direction, last + run))]
-                candidates.append((cost + abs(offset), last + run + straight_trim, points + section))
+                candidates.append((cost + abs(offset), last + run + trim.after, points + section))
         if not candidates:
             if automatic:
                 return

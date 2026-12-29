@@ -1001,10 +1001,11 @@ def _filled_region(doc, view, region_type_id, room, transform, z):
 # Перепады плиты
 # ------------------------------------------------------------
 
-def model_sources(doc, strict=False):
+def model_sources(doc, strict=False, skip_unloaded=False):
     """{Id связи или -1: (документ, преобразование в координаты модели)}.
 
-    В строгом режиме выгруженная или недоступная связь прерывает проверку.
+    В строгом режиме ошибки чтения связи прерывают проверку. Параметр
+    skip_unloaded разрешает пропустить выгруженную связь и в этом режиме.
     """
     sources = {-1: (doc, Transform.Identity)}
     for link in FilteredElementCollector(doc).OfClass(RevitLinkInstance):
@@ -1014,7 +1015,7 @@ def model_sources(doc, strict=False):
             if strict:
                 raise
             link_doc = None
-        if strict and link_doc is None:
+        if strict and not skip_unloaded and link_doc is None:
             raise ValueError(tr(u"Связь выгружена · {}", u"Link unloaded · {}").format(link.Id))
         if link_doc is not None:
             sources[id_value(link.Id)] = (link_doc, link.GetTotalTransform())
