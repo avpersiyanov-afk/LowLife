@@ -67,6 +67,8 @@ class Handler(IExternalEventHandler):
         return 'LowLife opening tasks'
     def Execute(self, uiapp):
         w=self.window
+        if w.closed or not w.pending:
+            return
         action=None
         try:
             if uiapp.ActiveUIDocument is None or uiapp.ActiveUIDocument.Document != w.document:
@@ -249,11 +251,7 @@ class Handler(IExternalEventHandler):
             forms.alert(tr(u'Действие не выполнено: {}',u'Action failed: {}').format(unicode(ex)),
                         expanded=traceback.format_exc())
         finally:
-            w.pending=None
-            w.pending_part=None
-            w.IsEnabled=True
-            if not w.closed:
-                ui_theme.apply(w).Show()
+            w.finish_action()
 
 
 class TaskWindow(forms.WPFWindow):
@@ -451,6 +449,8 @@ class TaskWindow(forms.WPFWindow):
         self.tasks.SelectionChanged+=self.selection_changed
         self.tasks.PreviewMouseLeftButtonUp+=self.row_clicked
         self.tasks.MouseDoubleClick+=self.open_row
+        if role=='VIS':
+            self.Closing+=self.on_closing
         self.Closed+=self.on_closed
         self.refresh()
         journal.retry_pending(self)
@@ -498,21 +498,41 @@ class TaskWindow(forms.WPFWindow):
         except ValueError as ex:
             forms.alert(unicode(ex))
             return False
-        if self.pending:
+        if self.closed or self.pending:
             return False
         self.pending=(action,self.selected_rows() if rows is None else rows)
-        self.IsEnabled=False
-        inline=action=='change_part' and self.pending_part is not None
-        if not inline:
-            self.Hide()
-        result=self.event.Raise()
-        if unicode(result) not in ('Accepted','Pending'):
-            self.pending=None
-            self.pending_part=None
+        try:
+            if self.role=='VIS':
+                # Keep the window frame movable while Revit owns selection or a dialog.
+                self.Content.IsEnabled=False
+            else:
+                self.IsEnabled=False
+                self.Hide()
+            if unicode(self.event.Raise()) in ('Accepted','Pending'):
+                return True
+        except Exception as exc:
+            self.finish_action()
+            forms.alert(tr(u'Не удалось передать команду в Revit — {}',
+                           u'Could not send the command to Revit — {}').format(unicode(exc)))
+            return False
+        self.finish_action()
+        return False
+
+    def finish_action(self):
+        self.pending=None
+        self.pending_part=None
+        if self.closed:
+            return
+        if self.role=='VIS':
+            self.Content.IsEnabled=True
+        else:
             self.IsEnabled=True
             ui_theme.apply(self).Show()
-            return False
-        return True
+
+    def on_closing(self,sender,event):
+        # Do not dispose an ExternalEvent while its handler is queued or running.
+        if self.pending:
+            event.Cancel=True
 
     def refresh(self):
         settings=cfg.for_document(cfg.make(self.role,self.document).get_settings_silent(),self.document)
