@@ -138,6 +138,7 @@ if __name__ == '__main__':
     paths = []
     # Append new groups without shifting the original ornament cycle.
     for p in sorted(pyrevit_icons(), key=lambda p: (
+            Path(p).parent.stem == 'BottomElevations',
             Path(p).parent.stem == 'AbsoluteElevation',
             Path(p).parent.stem == 'VisibilityDiagnostics',
             Path(p).parent.stem in ('BuildSecurityCircuits', 'BuildSecuritySchematic',

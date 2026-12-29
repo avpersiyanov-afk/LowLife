@@ -35,6 +35,16 @@ Sums the lengths of the selected generic models by type — for example, to quic
 
 The output window shows the length per type in metres and the total length. The length is taken along the element's line, or if it has none — from the «Длина»/«Length»/«L» parameter of the instance or type.
 
+## Update elevations
+
+**LowLife → Tools → Update elevations** updates two shared instance parameters without moving the elements. The command measures the lowest extent of the instance solids in model coordinates. It subtracts the instance level for the first value and the project base point height for the second. For example, a bottom at +0.900 m above project zero on a level at +0.050 m gives +0.850 m above the level and +0.900 m above project zero.
+
+1. Check both names in the scope dialog. Automatic matching uses the Russian suffixes “отметка от уровня” and “отметка от нуля”. **Shift+click** to enter the full names if they differ or matches are ambiguous. Use Length or Distance parameters.
+2. Choose **Selected instances or tags**, **All in active view** or **Entire model**. With an empty selection the first option prompts you to pick elements. Multiple tags pointing to the same instance count once.
+3. For the view or model, review the family list and click **Recalculate**. All families start checked. Clear any families that use these fields for the centre or insertion point.
+
+Only local instances with both parameters qualify. Linked models and types stay unchanged. Check the report for IDs and reasons when a level or solid is missing, an instance belongs to a group or a write fails. Cancelling during processing rolls back the entire operation. After completion use Ctrl+Z to undo.
+
 ## Absolute elevation
 
 1. Open **LowLife → Tools → Absolute elevation** and select one family instance in the current project. You can also select it before running the command.

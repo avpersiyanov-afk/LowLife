@@ -48,6 +48,7 @@ room_info_settings).
 """
 
 from lowlife.element_ids import id_value
+from lowlife.params import spec_is as _spec_is
 try:
     unicode  # noqa: F821 — IronPython/Python 2
 except NameError:  # Python 3
@@ -76,13 +77,7 @@ try:
 except Exception:
     _ViewDetailLevel = None
 
-# Определение «это угловой параметр?» — модульный SpecTypeId (Revit 2021+),
-# с откатом на устаревший enum ParameterType, если он ещё доступен. Оба —
-# опциональны: при неудаче число трактуется по полю «Единицы углов».
-try:
-    from Autodesk.Revit.DB import SpecTypeId as _SpecTypeId
-except Exception:
-    _SpecTypeId = None
+# Старый API нужен для проверки параметров «Да/Нет».
 
 try:
     from Autodesk.Revit.DB import ParameterType as _ParameterType
@@ -398,33 +393,6 @@ def _length_param_mm(param):
     иначе значение берётся как есть (считаем, что уже в мм)."""
     v = param.AsDouble()
     return v * 304.8 if _is_length_param(param) else v
-
-
-def _spec_is(param, spec_attr, spec_key):
-    """
-    Тип данных параметра — spec_attr (SpecTypeId.Angle/Length)? Сравнение
-    ForgeTypeId через «==» в IronPython ненадёжно (может сравнить ссылки,
-    а не значения) — поэтому основной способ — по строке TypeId
-    («autodesk.spec.aec:angle-2.0.0»), затем Equals, затем устаревший
-    ParameterType (Revit до 2022).
-    """
-    try:
-        dt = param.Definition.GetDataType()
-        tid = (dt.TypeId or u"").lower()
-        if tid.startswith(u"autodesk.spec.aec:" + spec_key + u"-") \
-                or tid == u"autodesk.spec.aec:" + spec_key:
-            return True
-        if _SpecTypeId is not None and dt.Equals(getattr(_SpecTypeId, spec_attr)):
-            return True
-    except Exception:
-        pass
-    try:
-        if _ParameterType is not None and \
-                param.Definition.ParameterType == getattr(_ParameterType, spec_attr):
-            return True
-    except Exception:
-        pass
-    return False
 
 
 def _is_length_param(param):

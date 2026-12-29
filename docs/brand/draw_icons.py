@@ -1101,7 +1101,20 @@ def absolute_elevation(c):
     c.line([(62, 54), (62, 63), (82, 63)], ORANGE, 4)
 
 
+def bottom_elevations(c):
+    # Bottom face of a box, level marker and project datum.
+    c.rect((15, 16, 49, 45))
+    c.line([(13, 45), (82, 45)])
+    c.polygon([(54, 25), (80, 25), (67, 45)], ORANGE, ORANGE, 3)
+    c.line([(13, 78), (82, 78)])
+    c.line([(32, 46), (32, 77)], ORANGE, 4)
+    c.line([(24, 56), (32, 47), (40, 56)], ORANGE, 4)
+    c.line([(24, 68), (32, 77), (40, 68)], ORANGE, 4)
+    c.dashed((53, 62), (82, 62), BLUE, w=3)
+
+
 ICONS = [
+    ("Tools.panel/BottomElevations.pushbutton", bottom_elevations),
     ("Tools.panel/AbsoluteElevation.pushbutton", absolute_elevation),
     ("Tools.panel/VisibilityDiagnostics.pushbutton", visibility_diagnostics),
     ("SKUD.panel/InspectSecurity.pushbutton", security_check),

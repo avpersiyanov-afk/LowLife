@@ -12,6 +12,44 @@ from Autodesk.Revit.DB import (StorageType, ElementId, WorksharingUtils,
                                CheckoutStatus, ModelUpdatesStatus)
 
 
+try:
+    from Autodesk.Revit.DB import SpecTypeId as _SpecTypeId
+except Exception:
+    _SpecTypeId = None
+
+try:
+    from Autodesk.Revit.DB import ParameterType as _ParameterType
+except Exception:
+    _ParameterType = None
+
+
+def spec_is(param, spec_attr, spec_key):
+    """
+    Тип данных параметра — spec_attr (SpecTypeId.Angle/Length)? Сравнение
+    ForgeTypeId через «==» в IronPython ненадёжно (может сравнить ссылки,
+    а не значения) — поэтому основной способ — по строке TypeId
+    («autodesk.spec.aec:angle-2.0.0»), затем Equals, затем устаревший
+    ParameterType (Revit до 2022).
+    """
+    try:
+        dt = param.Definition.GetDataType()
+        tid = (dt.TypeId or u"").lower()
+        if tid.startswith(u"autodesk.spec.aec:" + spec_key + u"-") \
+                or tid == u"autodesk.spec.aec:" + spec_key:
+            return True
+        if _SpecTypeId is not None and dt.Equals(getattr(_SpecTypeId, spec_attr)):
+            return True
+    except Exception:
+        pass
+    try:
+        if _ParameterType is not None and \
+                param.Definition.ParameterType == getattr(_ParameterType, spec_attr):
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def worksharing_conflict(doc, element):
     """Return a known worksharing conflict before an attempted parameter write."""
     if not doc.IsWorkshared:
