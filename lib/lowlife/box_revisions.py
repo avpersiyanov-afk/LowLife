@@ -130,7 +130,7 @@ def changes_page(doc,plan,changes,warnings):
                 reason.append(tr(u'Коммуникации изменились',u'Routes changed'))
         if row.get('stale'):
             reason.append(tr(u'Проверить трассу и повторить расстановку',u'Check the route and place boxes again'))
-        item=dict(pos=row['position'],state=state,id=row['id'],size=g['size_mm'],
+        item=dict(pos=row['position'],box_uid=row.get('owner_uid'),state=state,id=row['id'],size=g['size_mm'],
                   z=g['center_mm'][2],shape=box_report.outline(g),note=u'\n'.join(reason))
         if old and new:
             item['old']=box_report.outline(old['geometry'])
@@ -142,7 +142,11 @@ def changes_page(doc,plan,changes,warnings):
         if model and uid not in sources:
             sources[uid]=boxes._Source(model,link)
         hosts.append((dict(host_link_uid=uid,host_uid=g['host_uid'],level=row.get('level')),g,item))
-    return dict(name=plan.Name,items=items,**box_report.context(hosts,sources,doc,warnings))
+    from lowlife import coordination_plans
+    owners=set(item.get('box_uid') for item in items if item['state']!='removed')
+    coord=next((v.UniqueId for v,d in coordination_plans.managed_plans(doc)
+                if d.get('role')=='coord_plan' and owners and owners.issubset(d.get('members',[]))),None)
+    return dict(name=plan.Name,plan_uid=coord,items=items,**box_report.context(hosts,sources,doc,warnings))
 
 
 def freeze(plans, when, folder):

@@ -293,6 +293,8 @@ Choose the same stage when freezing DWGs and issuing a revision. The dialog coun
 ## Coordination plans on placement
 
 The VIS **Mark** column matches the plan. Search by full or partial mark, Revit box ID, GUID or issued task number.
+Close the placement results dialog in Revit. In the latest local HTML report, double-click a box or its row to open the corresponding coordination plan. With **Sync with Revit** enabled, one click is enough. Selecting a single local VIS box in Revit also reveals its row, clearing filters when needed. Underlined route IDs and obstruction names select the corresponding elements even when automatic sync is off. Keep the original document active on the same computer. After closing it or generating a newer report, the original file remains available offline.
+
 In the HTML report, toggle structural sections, grids and obstructions independently. Select a box to focus on its obstructions in orange. Search by an obstructing element ID to find affected boxes.
 
 In VIS, **Highlight in view** opens the existing coordination plan for the selected boxes,
