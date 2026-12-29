@@ -1,0 +1,44 @@
+<!-- lowlife:i18n -->
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Абсолютная отметка" Width="470" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize">
+    <StackPanel Margin="18,14">
+        <TextBlock x:Name="familyLabel" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock x:Name="siteLabel" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <TextBlock x:Name="fallbackHint" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,6,0,0"
+                   Text="У семейства нет доступных тел. Использован габарит Revit, который может включать условные линии."/>
+        <Grid Margin="0,16,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="1.1*"/>
+                <ColumnDefinition Width="1.1*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="32"/>
+                <RowDefinition Height="32"/>
+                <RowDefinition Height="32"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="Привязка" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="1" Text="Сейчас, м" TextAlignment="Right" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="2" Text="После сдвига, м" TextAlignment="Right" FontWeight="SemiBold"/>
+            <RadioButton x:Name="topRef" Grid.Row="1" Content="Верх" VerticalAlignment="Center"/>
+            <RadioButton x:Name="centerRef" Grid.Row="2" Content="Центр" VerticalAlignment="Center" IsChecked="True"/>
+            <RadioButton x:Name="bottomRef" Grid.Row="3" Content="Низ" VerticalAlignment="Center"/>
+            <TextBlock x:Name="topNow" Grid.Row="1" Grid.Column="1" TextAlignment="Right" VerticalAlignment="Center"/>
+            <TextBlock x:Name="centerNow" Grid.Row="2" Grid.Column="1" TextAlignment="Right" VerticalAlignment="Center"/>
+            <TextBlock x:Name="bottomNow" Grid.Row="3" Grid.Column="1" TextAlignment="Right" VerticalAlignment="Center"/>
+            <TextBlock x:Name="topNext" Grid.Row="1" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"/>
+            <TextBlock x:Name="centerNext" Grid.Row="2" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"/>
+            <TextBlock x:Name="bottomNext" Grid.Row="3" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"/>
+        </Grid>
+        <TextBlock Text="Новая отметка, м" FontWeight="SemiBold" Margin="0,0,0,5"/>
+        <TextBox x:Name="targetBox" FontSize="16" MaxLength="24"/>
+        <TextBlock x:Name="preview" TextWrapping="Wrap" Margin="0,6,0,16" MinHeight="20"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="closeButton" Content="Закрыть" MinWidth="100" Margin="0,0,8,0"/>
+            <Button x:Name="applyButton" Content="ОК" IsDefault="True" IsEnabled="False" MinWidth="110"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

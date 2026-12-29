@@ -1,0 +1,9 @@
+title: "Абсолютная\nотметка"
+title_en: "Absolute\nelevation"
+tooltip: >-
+  Показывает геодезические отметки верха, центра и низа выбранного семейства в общих координатах активной площадки. Выберите привязку, введите отметку в метрах и нажмите «ОК». Окно останется открытым для следующего выбора.
+tooltip_en: >-
+  Shows the top, centre and bottom elevations of a family instance in the active site's shared coordinates. Choose a reference, enter an elevation in metres and press OK. The window stays open for the next selection.
+context: doc-project
+engine:
+  persistent: true

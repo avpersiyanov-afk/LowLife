@@ -1089,7 +1089,20 @@ def security_frame(c):
         c.rect((x-6, y-6, x+6, y+6), ORANGE, ORANGE)
 
 
+def absolute_elevation(c):
+    # Elevation marker at the centre of a vertical dimension.
+    c.line([(14, 17), (41, 17)])
+    c.line([(14, 79), (41, 79)])
+    c.line([(27, 21), (27, 75)])
+    c.line([(19, 30), (27, 21), (35, 30)])
+    c.line([(19, 66), (27, 75), (35, 66)])
+    c.line([(41, 49), (83, 49)])
+    c.polygon([(46, 28), (78, 28), (62, 49)], ORANGE, ORANGE, 3)
+    c.line([(62, 54), (62, 63), (82, 63)], ORANGE, 4)
+
+
 ICONS = [
+    ("Tools.panel/AbsoluteElevation.pushbutton", absolute_elevation),
     ("Tools.panel/VisibilityDiagnostics.pushbutton", visibility_diagnostics),
     ("SKUD.panel/InspectSecurity.pushbutton", security_check),
     ("SKUD.panel/BuildSecurityCircuits.pushbutton", security_connections),

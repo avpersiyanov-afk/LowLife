@@ -247,6 +247,7 @@ THEMES = {
         (u"Tools", u"VISBox3D"),
         (u"Tools", u"CopyElementId"),
         (u"Tools", u"FamilySection"),
+        (u"Tools", u"AbsoluteElevation"),
         (u"Tools", u"AlignViewRange"),
         (u"Tools", u"LevelViews"),
         (u"Tools", u"LinkViews"),

@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 """Modeless window. Access the model only in Revit callbacks."""
 import os
-import sys
 
-from pyrevit import forms
 from Autodesk.Revit.UI import IExternalEventHandler, ExternalEvent, ExternalEventRequest
 from System import Array, String
-from System.Windows import Visibility, WindowState, GridLength, GridUnitType
+from System.Windows import Visibility, GridLength, GridUnitType
 from System.Windows.Controls import DataGridLength, DataGridRow
 from lowlife import circuit_load
 from lowlife.circuit_load import reading_text
@@ -66,15 +64,7 @@ class Manager(object):
     def __init__(self, uidoc, load_settings=None):
         self.load_settings = load_settings
         self.load_view = load_settings is not None
-        source = xaml_i18n.load(_XAML)
-        if sys.version_info[0] == 2:
-            self.window = forms.WPFWindow(source, literal_string=True)
-        else:
-            # pyRevit's CPython engine exposes WPFWindow as an unsupported stub.
-            from System.Windows.Markup import XamlReader
-            from System.Windows.Interop import WindowInteropHelper
-            self.window = XamlReader.Parse(source)
-            WindowInteropHelper(self.window).Owner = uidoc.Application.MainWindowHandle
+        self.window = xaml_i18n.load_window(_XAML, uidoc)
         self.editor = None
         self.hint = self.feedback.Text
         if self.load_view:
@@ -473,9 +463,7 @@ def show(uidoc, load_settings=None):
     key = load_settings is not None
     existing = _WINDOWS.get(key)
     if existing is not None and existing.document == uidoc.Document:
-        if existing.window.WindowState == WindowState.Minimized:
-            existing.window.WindowState = WindowState.Normal
-        existing.window.Activate()
+        ui_theme.activate_window(existing.window)
         return
     if existing is not None:
         existing.window.Close()

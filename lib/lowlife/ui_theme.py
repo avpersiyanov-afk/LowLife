@@ -190,6 +190,14 @@ def _decorate(root, resources, settings=False):
         pending.extend(LogicalTreeHelper.GetChildren(item))
 
 
+def activate_window(window):
+    """Bring an existing modeless window back without creating another one."""
+    from System.Windows import WindowState
+    if window.WindowState == WindowState.Minimized:
+        window.WindowState = WindowState.Normal
+    window.Activate()
+
+
 def apply(surface, theme=None, heading=None, banner=True):
     """Frame a new LowLife window once, before showing it in Revit.
 

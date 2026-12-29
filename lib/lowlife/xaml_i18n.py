@@ -48,3 +48,18 @@ def translate(source):
 def load(path):
     with io.open(path, encoding='utf-8-sig') as stream:
         return translate(stream.read())
+
+
+def load_window(path, uidoc):
+    """Open translated WPF markup with a Revit owner on both pyRevit engines."""
+    import sys
+    source = load(path)
+    if sys.version_info[0] == 2:
+        from pyrevit import forms
+        return forms.WPFWindow(source, literal_string=True)
+    # pyRevit's CPython engine exposes WPFWindow as an unsupported stub.
+    from System.Windows.Markup import XamlReader
+    from System.Windows.Interop import WindowInteropHelper
+    window = XamlReader.Parse(source)
+    WindowInteropHelper(window).Owner = uidoc.Application.MainWindowHandle
+    return window

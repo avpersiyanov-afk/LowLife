@@ -35,6 +35,16 @@ Sums the lengths of the selected generic models by type — for example, to quic
 
 The output window shows the length per type in metres and the total length. The length is taken along the element's line, or if it has none — from the «Длина»/«Length»/«L» parameter of the instance or type.
 
+## Absolute elevation
+
+1. Open **LowLife → Tools → Absolute elevation** and select one family instance in the current project. You can also select it before running the command.
+2. Check the site name and elevations in shared coordinates. Survey elevations depend on the shared coordinates configured in the project.
+3. Choose **Top**, **Centre** or **Bottom**. The centre is halfway between the upper and lower extents of the family solids. The insertion point may be at a different height. If no solids are available, the window flags the use of the Revit bounding box.
+4. Enter the target in metres using a dot or comma. For example, changing the bottom from 125.950 to 126.500 m previews a shift of +550 mm and the resulting elevations for all three references.
+5. Press **OK**. As soon as Revit accepts the command, it moves the instance vertically. The window updates and stays open. Use Ctrl+Z in Revit to undo the move.
+
+Selecting a different element clears the entry. Pinned, grouped and nested instances are read-only here. If the host prevents movement or the measured elevations differ from the preview, the command rolls back the move.
+
 ## Section by family
 
 Builds a section through the selected element, already cropped, with a view template, a section type and a name by mask.
