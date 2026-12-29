@@ -695,7 +695,7 @@ def _writable(param):
     return param is not None and not param.IsReadOnly
 
 
-def _shift(doc, instance, delta_ft):
+def shift_instance_z(doc, instance, delta_ft):
     """Сдвиг точки вставки по Z: параметром смещения, иначе переносом. Ошибка — текст."""
     host = None
     try:
@@ -772,7 +772,7 @@ def move_detectors(doc, detectors, settings, probe, progress=None):
     # не перемежается с изменениями модели (с прежними лучами по 3D-виду
     # чередование «луч — сдвиг» стоило пересборки вида на каждом шаге).
     for detector, delta_mm, z_mm in shifts:
-        error = _shift(doc, detector, ft(delta_mm))
+        error = shift_instance_z(doc, detector, ft(delta_mm))
         if error:
             result.failed.append((detector, error))
         else:

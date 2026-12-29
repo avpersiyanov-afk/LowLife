@@ -15,21 +15,23 @@ def get_single_selection(
     doc,
     uidoc,
     empty_message=N_(u"Сначала выберите элемент в Revit, потом запустите кнопку."),
-    multiple_message=N_(u"Выберите только один элемент.")
+    multiple_message=N_(u"Выберите только один элемент."),
+    silent=False
 ):
-    """Возвращает единственный выбранный элемент либо останавливает скрипт."""
+    """В режиме наблюдения (silent) при пустом или множественном выборе возвращает None."""
+    selected_ids = uidoc.Selection.GetElementIds()
+    if len(selected_ids) == 1:
+        return doc.GetElement(next(iter(selected_ids)))
+    if silent:
+        return None
+
     from lowlife.dialogs import Forms
     forms = Forms()
-    selected_ids = uidoc.Selection.GetElementIds()
 
     if not selected_ids:
         forms.alert(tr(empty_message), exitscript=True)
-
-    if len(selected_ids) > 1:
+    else:
         forms.alert(tr(multiple_message), exitscript=True)
-
-    el_id = list(selected_ids)[0]
-    return doc.GetElement(el_id)
 
 
 def pick_point(uidoc, prompt):

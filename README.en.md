@@ -184,6 +184,7 @@ Five panels (ladder / perforated / solid / wire mesh / on the roof), each with f
 
 - **Worksets and links filter** — dockable workset/link visibility panel with search, masks, presets and copying to views. Workset management provides creation, renaming and rule-based element transfers with preview. [Instructions →](docs/en/model-filter.md)
 
+- **Absolute elevation** — shows the top, centre and bottom elevations of a family instance. OK moves the instance by the chosen reference and keeps the window open. [Guide →](docs/en/tools-panel.md#absolute-elevation)
 - **Element ID** — shows and copies to the clipboard the ID of the selected element, including inside a linked model.
 - **Dimension grids** — dimensions the selected grids in the view: a chain between neighbouring grids and an overall dimension.
 - **Line length** — total length of the selected generic models by type.

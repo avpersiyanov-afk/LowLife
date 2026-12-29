@@ -417,7 +417,7 @@ symbol_id, code, content, point)` — экземпляр уже существу
 
 | Функция | Сигнатура | Что делает |
 |---|---|---|
-| `get_single_selection` | `get_single_selection(doc, uidoc, empty_message=..., multiple_message=...)` | Возвращает единственный выбранный элемент; если выделено 0 или >1 — показывает `forms.alert` и останавливает скрипт (`exitscript=True`) |
+| `get_single_selection` | `get_single_selection(doc, uidoc, empty_message=..., multiple_message=..., silent=False)` | Возвращает единственный выбранный элемент. При пустом или множественном выборе показывает предупреждение и останавливает скрипт. При `silent=True` возвращает `None` без диалога. |
 | `pick_point` | `pick_point(uidoc, prompt)` | Точка, указанная кликом на виде (`uidoc.Selection.PickPoint`); `None`, если отменено (Esc) |
 
 ## view_crop.py / view_crop_dialog.py
@@ -3166,6 +3166,16 @@ previous_state, unmatched_report, stats, **аргументы sync_levels)`: к�
 | `recreate_with_level(doc, el, level)` | `(новый, None, предупреждения)` или `(None, ошибка, [])` |
 | `copy_instance_params(old, new)` | Копия редактируемых параметров экземпляра (кроме уровня/смещений/типа); число неудачных |
 | `assign_levels(doc, elements, fixed_level, allow_recreate)` | Всё вместе → `AssignResult` (`by_param`, `recreated`, `levels`, `failed`, `warnings`) |
+
+## absolute_elevation.py / absolute_elevation_ui.py
+
+`measure` возвращает отметки верха, середины высоты и низа в общих координатах
+активной площадки (мм) и признак применения габарита экземпляра вместо тел.
+`shift_mm` переводит целевую отметку в метрах в сдвиг. `move` сверяет замер,
+вызывает общий `slab_marks.shift_instance_z` и проверяет результат до фиксации.
+Немодальное окно использует `xaml_i18n.load_window` и `ui_theme.activate_window`
+совместно с менеджером цепей. Через Idling отслеживает выбор, через DocumentChanged
+помечает данные для обновления. Только «ОК» запрашивает запись через ExternalEvent.
 
 ## family_section.py / family_section_settings.py
 Разрез по экземпляру семейства — кнопка `Tools.panel/FamilySection`
