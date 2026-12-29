@@ -170,7 +170,7 @@ def build(doc,settings,incoming,releases=None):
             half=b.ft(g['size_mm'][2])/2
             lower.append(z-half)
             upper.append(z+half)
-            item=dict(pos=caption,id=int(b._id_int(inst.Id)) if inst else record['task_id'],state=state,
+            item=dict(pos=caption,box_uid=inst.UniqueId if inst else '',link_uid=link.UniqueId,id=int(b._id_int(inst.Id)) if inst else record['task_id'],state=state,
                       shape=box_report.outline(g),size=g['size_mm'],z=g['center_mm'][2],note=link.Name)
             if state!='removed':
                 item['routes']=box_report.route_outlines(link.GetLinkDocument(),record,warnings,
@@ -190,7 +190,7 @@ def build(doc,settings,incoming,releases=None):
         if not entries:
             continue
         layers=box_report.context(hosts,{'':b._Source(doc)},doc,warnings)
-        pages.append(dict(name=plan.Name,items=items,**layers))
+        pages.append(dict(name=plan.Name,plan_uid=plan.UniqueId,items=items,**layers))
         output.append(plan)
     return output,pages,warnings
 

@@ -7,8 +7,17 @@ from lowlife.i18n import tr
 from lowlife.documentation_html import render_template
 
 
-def render(title, pages, warnings):
+def render(title, pages, warnings, endpoint=None):
     labels = dict(
+        sync=tr(u'Синхронизация с Revit',u'Sync with Revit'),
+        help=tr(u'Включите для выбора одним кликом. Без синхронизации дважды щёлкните бокс для перехода в Revit.',
+                u'Enable for single-click navigation. Otherwise double-click a box to show it in Revit.'),
+        offline=tr(u'Нет связи с Revit. Откройте свежий отчёт из модели.',u'Revit disconnected. Open a new report from the model.'),
+        document=tr(u'Переключитесь в исходную модель Revit.',u'Activate the original Revit model.'),
+        stale=tr(u'Бокс, вид или связь недоступны. Обновите отчёт.',u'Box, view or link unavailable. Refresh the report.'),
+        busy=tr(u'Revit занят. Повторите выбор.',u'Revit is busy. Select again.'),
+        unselected=tr(u'Проверьте видимость элемента на плане.',u'Check element visibility on the plan.'),
+        ok=tr(u'Выбран в Revit',u'Selected in Revit'),
         title=tr(u'Отверстия',u'Openings'), all=tr(u'Все боксы',u'All boxes'),
         clear=tr(u'Без замечаний',u'Clear'), conflict=tr(u'Конфликт',u'Clash'),
         error=tr(u'Проверить',u'Review'), moved=tr(u'Смещён',u'Moved'),
@@ -23,14 +32,22 @@ def render(title, pages, warnings):
         hint=tr(u'Выберите бокс на плане или в списке. Масштаб меняется колесом мыши.',
                 u'Select a box on the plan or in the list. Scroll to zoom.'),
         warnings=tr(u'Предупреждения и пропуски',u'Warnings and omissions'))
-    return render_template('box_report.html',dict(title=title,pages=pages,warnings=warnings,labels=labels))
+    return render_template('box_report.html',dict(title=title,pages=pages,warnings=warnings,labels=labels,endpoint=endpoint))
 
 
 def show(title, pages, warnings):
     folder=tempfile.mkdtemp(prefix='LowLife-Openings-')
     path=os.path.join(folder,'index.html')
+    endpoint=None
+    try:
+        from pyrevit import revit
+        from lowlife import box_report_sync
+        endpoint=box_report_sync.start(revit.uidoc,pages)
+    except Exception as exc:
+        warnings=list(warnings)+[tr(u'Синхронизация с Revit недоступна — {}',
+                                    u'Revit sync unavailable — {}').format(exc)]
     with io.open(path,'w',encoding='utf-8') as stream:
-        stream.write(render(title,pages,warnings))
+        stream.write(render(title,pages,warnings,endpoint))
     os.startfile(path)
     return path
 
@@ -192,7 +209,8 @@ def context(rows, sources, doc, warnings, hits_by_box=None):
                                     break
                         if not shapes:
                             raise ValueError(tr(u'Нет сечения',u'No section'))
-                        obstacles[code]=dict(label=label,rings=shapes)
+                        obstacles[code]=dict(label=label,rings=shapes,uid=el.UniqueId,
+                                             link_uid=link.UniqueId if link else '')
                     item.setdefault('blockers',[]).append(code)
                 except Exception as ex:
                     warnings.append(u'{} · {} · {}'.format(item['pos'],label,ex))
@@ -256,7 +274,7 @@ def pages_for(result):
             try:
                 g=api.host_geometry(inst,data,None)
                 delta=proposals[uid][2] if uid in proposals else None
-                item=dict(id=int(boxes._id_int(inst.Id)),pos=data['coord_position'],state=state[uid],
+                item=dict(id=int(boxes._id_int(inst.Id)),box_uid=uid,pos=data['coord_position'],state=state[uid],
                           note=advice.get(uid,u''),shape=outline(g),size=g['size_mm'],z=g['center_mm'][2])
                 item['routes']=route_outlines(inst.Document,data,warnings,item['pos'])
                 if delta:
@@ -272,5 +290,5 @@ def pages_for(result):
             except Exception as exc:
                 warnings.append(u'{} · {}'.format(data['coord_position'],exc))
         layers=context(hosts,sources,plan.Document,warnings,result.report_hits)
-        pages.append(dict(name=plan.Name,items=items,views=[plan.Name,clean.Name],**layers))
+        pages.append(dict(name=plan.Name,plan_uid=plan.UniqueId,items=items,views=[plan.Name,clean.Name],**layers))
     return sorted(pages,key=lambda p:p['name']),warnings

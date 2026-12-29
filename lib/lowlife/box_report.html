@@ -4,6 +4,14 @@
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",sans-serif;color:#142a3e;background:#f4f7fa}
 header,nav,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 header{background:#102f40;color:white;padding:13px 22px}header b{font-size:20px}header span{opacity:.8}
+.revit-panel{margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.revit-panel label{cursor:pointer;display:flex;gap:7px;align-items:center;font-weight:600}
+#sync{appearance:none;min-width:34px;width:34px;height:19px;border:0;border-radius:20px;padding:3px;background:#8194a1;cursor:pointer}
+#sync:before{display:block;content:'';width:13px;height:13px;background:white;border-radius:50%}
+#sync:checked{background:#099977}#sync:checked:before{transform:translateX(15px)}
+#sync:disabled{opacity:.55;cursor:default}
+#sync-state{font-size:12px;color:#a6f2de;max-width:380px}#sync-state.error{color:#ffd799}
+.nav-target{cursor:pointer;text-decoration:underline;text-underline-offset:2px}.nav-target:hover{color:#1264ae}
 nav,footer{padding:10px 20px;background:white}nav{border-bottom:1px solid #d6dfeb}
 select,input,button{background:white;border:1px solid #cbd6dd;color:inherit;padding:8px 11px;font:inherit;border-radius:6px;max-width:100%}
 button,select{cursor:pointer}button:hover,button.active{background:#ecf6fb;border-color:#207692}
@@ -31,7 +39,7 @@ svg.hide-structures .structure,svg.hide-grids .axes,svg.hide-obstacles .blocker{
 footer{color:#536677;font-size:12px}details{padding:12px 20px;background:white}summary{cursor:pointer;color:#ad4021}
 @media(max-width:740px){main{grid-template-columns:1fr;grid-template-rows:45vh 38vh;height:auto}section{grid-row:1}}
 </style></head>
-<body><header><b></b><span></span></header>
+<body><header><b></b><span></span><div class="revit-panel"><output id="sync-state" aria-live="polite"></output><label><input id="sync" type="checkbox" role="switch" autocomplete="off"><span id="sync-label"></span></label></div></header>
 <nav><select id="level"></select><select id="filter"></select><input id="q" type="search"><b id="count"></b><label><input type="checkbox" checked id="structures"></label><label><input type="checkbox" checked id="grids"></label><label><input type="checkbox" checked id="obstacles"></label></nav>
 <main><aside></aside><section><svg xmlns="http://www.w3.org/2000/svg"></svg>
 <div class="tools"><button id="plus">+</button><button id="minus">−</button><button id="fit"></button></div></section></main>
@@ -89,7 +97,70 @@ function sizeLabels(){
 new MutationObserver(sizeLabels).observe(svg,{attributes:true,attributeFilter:['viewBox']});
 window.addEventListener('resize',sizeLabels);
 const norm=s=>String(s).toLowerCase().replace(/[‑–—]/g,'-').replace(/c/g,'с');
+const sync=$('#sync'),notice=$('#sync-state'),local=data.endpoint;
+sync.checked=false;
+$('#sync-label').textContent=L.sync;sync.disabled=!local;
+sync.parentNode.title=local?L.help:L.offline;
+let version='',timer=0,request=0,activeBox='',polling=false,focusTimer=0;
+function status(message,error=false){
+ notice.textContent=message;
+ notice.classList.toggle('error',error)
+}
+async function send(key){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12500);
+ try{
+   const res=await fetch(local+key,{method:'POST',credentials:'omit',cache:'no-store',
+     redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+   if(!res.ok)throw Error();
+   return await res.text()
+ }finally{clearTimeout(timeout)}
+}
+function disconnected(){
+ clearInterval(timer);sync.checked=false;status(L.offline,true)
+}
+async function go(key,label){
+ if(!local||!key){status(local?L.stale:L.offline,true);return}
+ const seq=++request;
+ status('Revit …');
+ try{
+   const result=await send(key);
+   if(seq===request)status(result==='ok'?L.ok+' · '+label:L[result]||L.stale,result!=='ok')
+ }catch(e){if(seq===request)disconnected()}
+}
+async function poll(){
+ if(polling||!sync.checked||document.hidden)return;
+ polling=true;
+ try{
+   const state=await send('state');
+   if(!sync.checked||state===version)return;
+   version=state;
+   const key=state.split(':')[1];
+   if(!key){activeBox='';return}
+   if(key===activeBox)return;
+   const level=data.pages.findIndex(p=>p.items.some(r=>r.nav&&r.nav.box===key));
+   if(level<0)return;
+   $('#level').selectedIndex=level;
+   $('#q').value='';$('#filter').value='';redraw();
+   const btn=document.querySelector('aside [data-box="'+key+'"]');
+   if(btn){btn.focusBox();status('Revit → '+btn.querySelector('b').textContent)}
+ }catch(e){if(sync.checked)disconnected()}
+ finally{polling=false}
+}
+sync.onchange=()=>{
+ clearInterval(timer);version='';activeBox='';status('');
+ if(sync.checked){poll();timer=setInterval(poll,900)}
+};
+function targetLink(node,text,key,focus){
+ const a=add(node,'span',text);
+ if(!key||!local)return;
+ a.className='nav-target';a.setAttribute('role','link');a.tabIndex=0;
+ a.title='Revit · '+text;
+ a.onclick=e=>{e.stopPropagation();clearTimeout(focusTimer);focus();if(e.detail<2)go(key,text.split(' · ').slice(0,2).join(' · '))};
+ a.ondblclick=e=>e.stopPropagation();
+ a.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();a.click()}}
+}
 function redraw(event){
+ clearTimeout(focusTimer);activeBox='';
  const words=norm($('#q').value).trim().split(/\s+/);
  const matches=(p,r)=>{
    if($('#filter').value && r.state!==$('#filter').value)return false;
@@ -134,8 +205,19 @@ function redraw(event){
    const btn=add(list,'button',''),row=add(btn,'span','');row.className='row';
    add(row,'b',r.pos);add(row,'span',L[r.state]).style.color=colors[r.state];
    add(btn,'small','ID '+r.id+' · '+r.size.map(Math.round).join(' × ')+' '+L.mm+' · Z '+Math.round(r.z));
-   if(sources.length)add(btn,'small',L.route+' · ID '+Object.keys(r.routes).join(', '));
-   for(const label of labels)add(btn,'small',L.obstacle+' · '+label).className='obstacle';
+   const nav=r.nav||{};
+   if(nav.box)btn.dataset.box=nav.box;
+   if(sources.length){
+     const line=add(btn,'small',L.route+' · ID ');
+     sources.forEach(([id],i)=>{
+       if(i)line.append(', ');
+       targetLink(line,id,nav.routes&&nav.routes[id],()=>btn.focusBox())
+     })
+   }
+   keys.forEach((key,i)=>{
+     const line=add(btn,'small',L.obstacle+' · ');line.className='obstacle';
+     targetLink(line,labels[i],nav.blockers&&nav.blockers[key],()=>btn.focusBox())
+   });
    if(r.note)add(btn,'span',r.note).className='note';
    const g=draw(layer,'g',{class:'mark',color:colors[r.state]}),[x,y]=middle(r.shape);
    draw(g,'title',{}).textContent=r.pos+' · '+r.note;
@@ -146,13 +228,29 @@ function redraw(event){
    }
    draw(g,'polygon',{points:r.shape.join(' ')});
    draw(g,'text',{x,y:Math.min(...r.shape.map(p=>p[1]))-55,'text-anchor':'middle'}).textContent=r.pos;
-   btn.onclick=g.onclick=()=>{
+   btn.focusBox=()=>{
+     activeBox=nav.box||'';
      document.querySelectorAll('.active').forEach(e=>e.classList.remove('active'));
      g.classList.add('active');btn.classList.add('active');layer.append(g);
      for(const [key,paths] of shown)for(const path of paths){
        path.classList.toggle('dim',!keys.includes(key));path.classList.toggle('focused',keys.includes(key));
      }
      btn.scrollIntoView({block:'nearest'});fit(g);zoom(2.6)
+   };
+   btn.onclick=g.onclick=e=>{
+     clearTimeout(focusTimer);
+     // Keep the hit area under the pointer until the second click.
+     if(!sync.checked && local && e.detail===1){
+       focusTimer=setTimeout(btn.focusBox,360);return
+     }
+     if(e.detail<2){
+       btn.focusBox();
+       if(sync.checked)go(nav.box,r.pos)
+     }
+   };
+   btn.ondblclick=g.ondblclick=()=>{
+     clearTimeout(focusTimer);
+     if(!sync.checked && local){btn.focusBox();go(nav.box,r.pos)}
    }
  }
  $('#count').textContent=n+' / '+p.items.length;

@@ -255,7 +255,7 @@ def run(config_mode=False):
         forms.alert(tr(u'Создание контроля отменено: {}',u'Control setup rolled back: {}').format(ex))
 
 
-def highlight(uidoc,role,project,rows,include_previews=True,coordination=False):
+def highlight(uidoc,role,project,rows,include_previews=True,coordination=False,plan_uid=None,target=None):
     """Open an already managed graphical view and select current-model elements."""
     doc=uidoc.Document
     if coordination and role=='VIS' and not rows:
@@ -291,6 +291,7 @@ def highlight(uidoc,role,project,rows,include_previews=True,coordination=False):
         members=set(row['uid'] for row in rows)
         for plan,data in coordination_plans.managed_plans(doc):
             if (data.get('role')=='coord_plan' and data.get('mode')==mode
+                    and (not plan_uid or plan.UniqueId==plan_uid)
                     and members.issubset(data.get('members',[]))):
                 managed[project+'/coord/'+plan.UniqueId]=plan.UniqueId
     elif role=='VIS' and include_previews:
@@ -331,8 +332,12 @@ def highlight(uidoc,role,project,rows,include_previews=True,coordination=False):
                 return
             view=options[choice]
     uidoc.ActiveView=view
-    ids=List[ElementId](list(elements))
-    uidoc.Selection.SetElementIds(ids)
+    if target is None:
+        ids=List[ElementId](list(elements))
+        uidoc.Selection.SetElementIds(ids)
+    else:
+        from lowlife.linked_elements import select_items
+        select_items(uidoc,[target])
     uidoc.RefreshActiveView()
     from lowlife.route_preview import zoom_to_fit_points
     points=[]

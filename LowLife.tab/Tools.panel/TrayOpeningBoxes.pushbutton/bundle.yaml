@@ -8,3 +8,5 @@ tooltip_en: |
   Create or update VIS–KR drafts, positions and tagged plans.
   Choose a stage, the whole model, individual routes or scope boxes.
   Open VIS to issue or revise tasks. Shift+click for VIS settings.
+engine:
+  persistent: true
