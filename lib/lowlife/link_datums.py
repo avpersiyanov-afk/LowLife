@@ -60,12 +60,17 @@ def matching_links(links, keyword):
     return result
 
 
-def _base_z(doc):
+def project_base_z(doc, strict=False):
     u"""Отметка базовой точки проекта во внутренних координатах, футы."""
     try:
         return BasePoint.GetProjectBasePoint(doc).Position.Z
     except Exception:
+        if strict:
+            raise
         return 0.0
+
+
+_base_z = project_base_z  # Existing opening and revision tools.
 
 
 def _xy_mm(point):
@@ -124,7 +129,7 @@ def compare(doc, link, tolerance_mm):
     u"""(строки уровней, строки осей) — модель против связи link."""
     link_doc = link.GetLinkDocument()
     transform = link.GetTotalTransform()
-    base_z = _base_z(doc)
+    base_z = project_base_z(doc)
     levels = link_datums_core.compare_levels(
         collect_levels(doc, None, base_z), collect_levels(link_doc, transform, base_z),
         tolerance_mm)

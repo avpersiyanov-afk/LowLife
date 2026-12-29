@@ -3167,6 +3167,14 @@ previous_state, unmatched_report, stats, **аргументы sync_levels)`: к�
 | `copy_instance_params(old, new)` | Копия редактируемых параметров экземпляра (кроме уровня/смещений/типа); число неудачных |
 | `assign_levels(doc, elements, fixed_level, allow_recreate)` | Всё вместе → `AssignResult` (`by_param`, `recreated`, `levels`, `failed`, `warnings`) |
 
+## bottom_elevations.py
+
+`mapping` определяет два GUID по именам общих параметров, `collect` собирает
+экземпляры из выделения (включая марки), вида либо модели. `pending` берёт
+низ по `absolute_elevation.solid_points` и возвращает только изменяемые
+поля в футах Revit. `update` записывает пару в отдельной подтранзакции
+для каждого экземпляра и откатывает общую транзакцию при отмене.
+
 ## absolute_elevation.py / absolute_elevation_ui.py
 
 `measure` возвращает отметки верха, середины высоты и низа в общих координатах

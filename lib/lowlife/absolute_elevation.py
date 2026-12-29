@@ -22,13 +22,20 @@ def shared_marks(location, points):
     return top, (top + bottom) / 2.0, bottom
 
 
-def measure(doc, instance):
-    """Тела исключают условные линии. Для семейства без тел явно отмечаем резерв."""
+def solid_points(instance):
+    """Углы габаритов твёрдых тел в координатах модели, без условных линий."""
     from lowlife.equipment_tags_links import bbox_points
     from lowlife.loi_fill import get_element_solids
 
-    points = [p for solid in get_element_solids(instance)
-              for p in bbox_points(solid.GetBoundingBox())]
+    return [p for solid in get_element_solids(instance)
+            for p in bbox_points(solid.GetBoundingBox())]
+
+
+def measure(doc, instance):
+    """Тела исключают условные линии. Для семейства без тел явно отмечаем резерв."""
+    from lowlife.equipment_tags_links import bbox_points
+
+    points = solid_points(instance)
     fallback = not points
     if fallback:
         box = instance.get_BoundingBox(None)

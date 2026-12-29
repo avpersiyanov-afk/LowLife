@@ -248,6 +248,7 @@ THEMES = {
         (u"Tools", u"CopyElementId"),
         (u"Tools", u"FamilySection"),
         (u"Tools", u"AbsoluteElevation"),
+        (u"Tools", u"BottomElevations"),
         (u"Tools", u"AlignViewRange"),
         (u"Tools", u"LevelViews"),
         (u"Tools", u"LinkViews"),

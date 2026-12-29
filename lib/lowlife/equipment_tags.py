@@ -241,11 +241,12 @@ def family_group(el):
     return (el.Category.Name, fam)
 
 
-def elements_for_family_group(doc, view, group=None):
-    """Видимое оборудование на виде, при необходимости только одного семейства."""
+def elements_for_family_group(doc, view, group=None, matches=is_equipment):
+    """Экземпляры на виде или во всём проекте (view=None), по умолчанию оборудование."""
     result = []
-    for element in FilteredElementCollector(doc, view.Id).OfClass(FamilyInstance):
-        if is_equipment(element) and (group is None or family_group(element) == group):
+    collector = FilteredElementCollector(doc, view.Id) if view is not None else FilteredElementCollector(doc)
+    for element in collector.OfClass(FamilyInstance):
+        if matches(element) and (group is None or family_group(element) == group):
             result.append(element)
     return result
 
