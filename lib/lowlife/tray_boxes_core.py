@@ -515,10 +515,10 @@ class Positions(object):
 
 
 def accept_plan_tag(text, position, selected):
-    """Automatic labels must show the position. Explicit types define their own fields."""
+    """Explicit types may add fields, but the complete plan mark must match."""
     value = (text or u'').strip()
     if selected:
-        return bool(value.replace(u'?', u'').strip())
+        return bool(position and re.search(u'(?<![\\w.-])'+re.escape(position)+u'(?![\\w.-])',value,re.U))
     return value == position
 
 

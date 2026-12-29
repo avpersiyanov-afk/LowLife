@@ -7,7 +7,7 @@ from lowlife import tray_boxes_core as core
 ROOT=Path(__file__).parents[1]
 
 
-def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", centers=None, stage=None, zero=0):
+def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", centers=None, stage=None, zero=0, selected_levels=None, other_level=None):
     """All four axes are inside the neighboring family's expanded bounds."""
     import sys
     from unittest.mock import Mock
@@ -20,6 +20,9 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", c
     level=NS(UniqueId='level',Name='Этаж 1',ProjectElevation=-1000)
     resolver=NS(level_template=LevelNameTemplate(DEFAULT_TEMPLATE),
                 resolve=lambda c:(level,dict(box_level_uid='level')))
+    if other_level:
+        second=NS(host=NS(UniqueId='other-wall',Category=NS(Id=1)),kind='wall',link=None)
+        resolver.resolve=lambda c:(other_level,dict(box_level_uid=other_level.UniqueId)) if c is second else (level,dict(box_level_uid=level.UniqueId))
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_revit.py').read_text(encoding='utf-8'))
     methods=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('place','placement_groups','draft_writer')]
     monkeypatch.setitem(sys.modules,'lowlife.opening_levels',NS(assign_level=lambda *a:None,Resolver=lambda d:resolver))
@@ -29,8 +32,9 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", c
     crossing=NS(host=host,kind='wall')
     source=NS(UniqueId='link',GetLinkDocument=lambda:object())
     crossing.link=source
+    if other_level:second.link=source
     routes=[NS(UniqueId=str(i),Id=i,element=i,Category=NS(Id=1),Location=NS(Curve=NS(Direction=None))) for i in range(4)]
-    doc=Mock()
+    doc=Mock(GetElement=lambda uid:next((r for r in routes if r.UniqueId==uid),None))
     existing=NS(Id=22,UniqueId='old',data=dict(role='draft',owner_uid='old',task_id='old-task',source_uid='0',
                 host_uid='wall',host_link_uid='link',recipient='KR'),Location=Mock())
     existing.Location.Rotation=0
@@ -65,7 +69,7 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", c
              cfg=NS(ORIGIN_BOTTOM='bottom'),safe_element_name=str,LocationPoint=object,
              FilteredElementCollector=lambda doc:NS(OfClass=collect),FamilyInstance=object,
              Options=NS,ViewDetailLevel=Mock(),_Source=lambda d,l:NS(doc=d,link=l,wall_openings=lambda *a:(openings or [],[])),
-             _host_categories=lambda *a,**kw:[],tray_crossings=lambda *a:[crossing],
+             _host_categories=lambda *a,**kw:[],tray_crossings=lambda *a:[crossing,second] if other_level else [crossing],
              coalesce_crossings=lambda r,c:c,SubTransaction=lambda doc:Mock(Commit=lambda:1),
              TransactionStatus=NS(Committed=1,Started=0),tr=lambda ru,en:en,
              BuiltInCategory=NS(OST_Roofs=2,OST_PipeCurves=3))
@@ -83,6 +87,7 @@ def placement_fixture(monkeypatch, spacing=70, openings=None, increase="auto", c
     settings=dict(opening_increase=increase,opening_json_param='',box_width_param='w',
                   box_depth_param='d',box_height_param='h')
     settings.update(box_family_words='box',opening_discipline='СС',_opening_stage=stage,_opening_zero_mm=zero)
+    if selected_levels is not None:settings['_opening_level_uids']=selected_levels
     def place(rr):
         result=scope['place'](doc,rr,source,symbol,settings,None)
         return result.entries,[(r.Id,msg) for r,c,msg in result.failed]
@@ -210,7 +215,7 @@ def test_scope_check_excludes_crossings_outside_selected_area():
     assert scope['in_scope'](NS(center=(0,7,5)),settings)
 
 
-def test_scope_picker_offers_existing_areas_and_filters_eligible_routes():
+def test_scope_picker_offers_existing_areas_and_filters_eligible_routes(monkeypatch):
     tree=ast.parse((ROOT/'lib/lowlife/opening_tasks_ui.py').read_text(encoding='utf-8'))
     fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='pick_routes')
     fn.body=[n for n in fn.body if not isinstance(n,ast.ImportFrom)]
@@ -224,8 +229,13 @@ def test_scope_picker_offers_existing_areas_and_filters_eligible_routes():
         def WherePasses(self,flt):return self
     class Generic:
         def __class_getitem__(cls,t):return list
+    monkey_levels=NS(document_levels=lambda doc:levels)
+    import sys
+    monkeypatch.setitem(sys.modules,'lowlife.level_views',monkey_levels)
+    levels=[NS(Name='B2',UniqueId='a'),NS(Name='B1',UniqueId='b')]
     mode=['all'];offered=[]
     def choose(options,title,multiple=False):
+        if multiple and mode[0]=='levels':return list(options.values())
         if multiple:return [area]
         offered.append(list(options.values()));return mode[0]
     scope=dict(OrderedDict=OrderedDict,List=Generic,ElementId=int,ElementFilter=object,
@@ -240,7 +250,13 @@ def test_scope_picker_offers_existing_areas_and_filters_eligible_routes():
     exec(compile(ast.Module(body=[fn],type_ignores=[]),'pick','exec'),scope)
     settings={}
     assert scope['pick_routes'](settings)==[routes[0]]
-    assert {'scopes','manual','below','above','all'} <= set(offered[-1])
+    assert {'scopes','manual','below','above','all','levels'} <= set(offered[-1])
+    mode[0]='levels'
+    assert scope['pick_routes'](settings)==[routes[0]]
+    assert settings['_opening_level_uids']=={'a','b'}
+    levels.clear()
+    assert scope['pick_routes'](settings)==[]
+    assert '_opening_level_uids' not in settings
     mode[0]='scopes'
     assert scope['pick_routes'](settings)==[routes[0]]
     assert settings['_opening_scope_bounds']==[bounds]
@@ -301,3 +317,25 @@ def test_automatic_stage_uses_final_shared_box_at_project_zero(monkeypatch):
             assert instances[0].data['source_uids']==['0','1']
         else:
             assert 'source_uids' not in instances[0].data
+
+
+def test_secondary_route_does_not_enlarge_box_or_survive_recalculation(monkeypatch):
+    routes,instances,placer,place=placement_fixture(monkeypatch)
+    routes[0].DesignOption=NS(IsPrimary=False)
+    routes[1].DesignOption=NS(IsPrimary=True)
+    instances[0].data['source_uids']=['0','1']
+    entries,errors=place(routes[:2])
+    assert not errors and len(entries)==1
+    assert instances[0].data['source_uid']=='1'
+    assert 'source_uids' not in instances[0].data
+    assert instances[0].sizes['w']==200
+    assert instances[0].data['task_id']=='old-task'
+
+
+def test_level_scope_checks_each_crossing_of_one_route_before_merging(monkeypatch):
+    other=NS(UniqueId='upper',Name='Этаж 2',ProjectElevation=1000)
+    routes,instances,placer,place=placement_fixture(monkeypatch,selected_levels={'level'},other_level=other)
+    entries,errors=place(routes)
+    assert not errors and len(entries)==1
+    assert entries[0][1].host.UniqueId=='wall'
+    assert instances[0].data['source_uids']==['0','1','2','3']

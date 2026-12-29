@@ -37,6 +37,7 @@ class Resolver(object):
 
     def resolve(self,crossing):
         from lowlife import tray_boxes as boxes
+        from lowlife.opening_tasks_core import in_primary_model
         key,source=self.source(crossing)
         support=crossing.host
         support_elevation=None
@@ -47,6 +48,8 @@ class Resolver(object):
             hits=[]
             for distance,floor in self.probe(key,source).floor_hits_below(point.X,point.Y,point.Z,
                     support_categories=[BuiltInCategory.OST_Floors,BuiltInCategory.OST_StructuralFoundation,BuiltInCategory.OST_Roofs]):
+                if not in_primary_model(floor):
+                    continue
                 level=get_element_level(source.doc,floor)
                 hits.append(dict(distance=distance,host_uid=floor.UniqueId,
                     level_uid=level.UniqueId if isinstance(level,Level) else None,element=floor,

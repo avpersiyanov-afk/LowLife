@@ -161,7 +161,7 @@ class Handler(IExternalEventHandler):
                 return
             if action=='highlight':
                 from lowlife.opening_tasks_views import highlight
-                highlight(uidoc,w.role,settings['opening_project'],rows)
+                highlight(uidoc,w.role,settings['opening_project'],rows,coordination=w.role=='VIS')
                 return
             if action in ('comment','agree'):
                 flow.review_selection(w.document,w.role,settings,'agreed' if action=='agree' else action,rows)
@@ -349,7 +349,9 @@ class TaskWindow(forms.WPFWindow):
             ('result',self.result_filter,tr(u'Все ответы',u'All responses'))]
         self.attention.Content=tr(u'Требуют внимания',u'Need attention')
         self.reset.Content=tr(u'Сбросить фильтры',u'Reset filters')
-        self.search.ToolTip=tr(u'Поиск по номеру, GUID, модели, уровню и размерам',u'Search number, GUID, model, level and sizes')
+        self.search.ToolTip=(tr(u'Поиск по марке на плане, ID бокса, номеру задания, GUID, уровню и размерам',
+                                u'Search plan mark, box ID, task number, GUID, level and sizes') if role=='VIS' else
+                             tr(u'Поиск по номеру, GUID, модели, уровню и размерам',u'Search number, GUID, model, level and sizes'))
         self.columns=[('ObjectPart',tr(u'Номер корпуса',u'Building number'),100),('Number',tr(u'Задание',u'Task'),150),('Status',tr(u'Статус',u'Status'),170),
             ('Result',tr(u'Ответ получателя',u'Recipient response'),205),
             ('Discussion',tr(u'Последний комментарий',u'Latest comment'),195),
@@ -361,6 +363,8 @@ class TaskWindow(forms.WPFWindow):
             ('ReplyRevision',tr(u'Ревизия ответа',u'Reply revision'),100),
             ('Comment',tr(u'Замечание',u'Comment'),220),
             ('Date',tr(u'Дата выдачи',u'Issue date'),155),('Sizes',tr(u'Размеры, мм',u'Sizes, mm'),150)]
+        if role=='VIS':
+            self.columns.insert(1,('Position',tr(u'Марка',u'Mark'),150))
         for key,label,width in self.columns:
             if role=='VIS' and key=='Recipient':
                 continue
@@ -606,8 +610,7 @@ class TaskWindow(forms.WPFWindow):
                 self.remark_annotation_error=error
         for row in self.rows:
             row.setdefault('discussion','')
-            row['search_text']=u' '.join(unicode(row.get(key,'')) for key in
-                ('remark_number','object_part','number','task_id','status','result','comment','discussion','next_action','recipient','discipline','model','level','kind','issue','date','sizes'))
+            row['search_text']=browser.search_text(row)
         if self.role=='VIS':
             removed=sum(1 for row in self.rows if row.get('missing_box'))
             self.show_removed.Content=tr(u'Показать удалённые ({})',u'Show deleted boxes ({})').format(removed)
@@ -678,7 +681,9 @@ class TaskWindow(forms.WPFWindow):
             level=host_doc.GetElement(host.LevelId) if host is not None else None
         kind=geometry['kind'] if geometry else data.get('kind','') if data else ''
         discipline=r.get('discipline','') if r else settings.get('opening_discipline','')
-        number=api.core.task_label(discipline,(r or {}).get('task_number'),u'{}-{}'.format(discipline,tid[:8]))
+        position=(data or {}).get('coord_position','')
+        element_id=unicode(api.boxes._id_int(inst.Id)) if inst is not None else ''
+        number=api.core.task_label(discipline,(r or {}).get('task_number'),u'{}-{}'.format(discipline,tid[:8])) if r or not position else ''
         displacement=u'—'
         if inst and r and data:
             if current_geometry is not None:
@@ -687,7 +692,7 @@ class TaskWindow(forms.WPFWindow):
                     displacement=api.core.displacement(current,r['geometry']['center_mm'])
                 except Exception:
                     pass
-        return dict(missing_box=self.role=='VIS' and missing,
+        return dict(missing_box=self.role=='VIS' and missing,position=position,element_id=element_id,
                     remark_group_id='',remark_number='',remark_state='',remark_group_state='',task_id=tid,uid=uid,status=status,record=r,key=browser.row_key(r,tid),displacement=displacement,
                     object_part=(data.get('object_part','') if self.role=='VIS' and data else r.get('object_part','') if r else ''),
                     result='',next_action='',reply_revision='',number=number,recipient=(r.get('recipient','KR') if r else data.get('recipient','KR') if data else 'KR'),discipline=discipline,model=self.document.Title,
@@ -775,6 +780,8 @@ class TaskWindow(forms.WPFWindow):
         for row in visible:
             item=table.NewRow()
             item['Key']=row['key']
+            if self.role=='VIS':
+                item['Position']=row['position']
             for column,key in [('Discussion','discussion'),('ObjectPart','object_part'),('Number','number'),('Status','status'),('Recipient','recipient'),('Discipline','discipline'),('Model','model'),
                                ('Result','result'),('RemarkNumber','remark_number'),('ReplyRevision','reply_revision'),('Comment','comment'),('NextAction','next_action'),
                                ('Level','level'),('Kind','kind'),('Issue','issue'),('Revision','revision'),('Date','date'),('Sizes','sizes')]:
@@ -812,7 +819,9 @@ class TaskWindow(forms.WPFWindow):
             row=rows[0]
             self.details.Text=tr(u'Выбрано: {} | {} | {}\nВыданные / ранее принятые размеры: {} мм → Текущие: {} мм\nСмещение XYZ от выдачи, мм: {}\nGUID: {} | Элемент: {}\nЗамечание получателя: {}',
                                 u'Selected: {} | {} | {}\nIssued / previously accepted sizes: {} mm → Current: {} mm\nXYZ movement since issue, mm: {}\nGUID: {} | Element: {}\nRecipient comment: {}').format(
-                len(rows),row['number'],row['status'],row['previous_sizes'],row['sizes'],row['displacement'],row['task_id'],row['uid'],row.get('comment','') or u'—')
+                len(rows),row['position'] or row['number'],row['status'],row['previous_sizes'],row['sizes'],row['displacement'],row['task_id'],row['uid'],row.get('comment','') or u'—')
+            if row['element_id']:
+                self.details.Text+=tr(u'\nID бокса: {}',u'\nBox ID: {}').format(row['element_id'])
             if row.get('remark_number'):
                 self.details.Text+=tr(u'\nГруппа: {} · {}',u'\nGroup: {} · {}').format(row['remark_number'],
                     tr(u'Закрыта',u'Closed') if row.get('remark_group_state')=='closed' else tr(u'На рассмотрении',u'Open'))

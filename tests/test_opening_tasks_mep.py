@@ -110,3 +110,12 @@ def test_selection_filter_accepts_inclined_routes_and_rejects_wrong_categories(a
     floor_only=Filter(dict(box_hosts='floors',max_slope_deg=1))
     assert not floor_only.AllowElement(element(1))
     assert floor_only.AllowElement(tilted)
+
+
+@pytest.mark.parametrize('primary,expected',[(None,True),(True,True),(False,False)])
+def test_kr_selection_uses_main_and_primary_design_options(adapter,primary,expected):
+    Route,_=adapter
+    selection=Route.__init__.__globals__['RouteSelectionFilter'](dict(opening_recipient='KR'))
+    duct=element(2)
+    duct.DesignOption=None if primary is None else NS(IsPrimary=primary)
+    assert selection.AllowElement(duct) is expected

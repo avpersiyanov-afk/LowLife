@@ -65,7 +65,9 @@ class RouteSelectionFilter(ISelectionFilter):
     def AllowReference(self, reference, point):
         return False
     def AllowElement(self, element):
-        if not supported(element):
+        from lowlife.opening_tasks_core import in_primary_model
+        if not supported(element) or (self.settings.get('opening_recipient','KR')=='KR'
+                                      and not in_primary_model(element)):
             return False
         key=boxes._id_int(element.Id)
         if key not in self.cache:

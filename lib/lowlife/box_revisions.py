@@ -61,7 +61,10 @@ def revision_scope(plans):
 def current_routes(doc,data):
     from lowlife import opening_tasks_mep as mep
     try:
-        return route_stamp([mep.Route(doc.GetElement(k)) for k in core.source_ids(data)])
+        elements=[doc.GetElement(k) for k in core.source_ids(data)]
+        if data.get('recipient','KR')=='KR' and not all(core.in_primary_model(el) for el in elements):
+            return {}
+        return route_stamp([mep.Route(el) for el in elements])
     except Exception:
         return {}
 
@@ -108,7 +111,7 @@ def geometry_note(current,previous):
     return u' · '.join(details)
 
 
-def changes_page(doc,plan,changes):
+def changes_page(doc,plan,changes,warnings):
     from lowlife import box_report, tray_boxes as boxes, opening_tasks_ui as ui
     sources={}
     hosts=[]
@@ -138,9 +141,8 @@ def changes_page(doc,plan,changes):
         model=link.GetLinkDocument() if link else doc
         if model and uid not in sources:
             sources[uid]=boxes._Source(model,link)
-        hosts.append((dict(host_link_uid=uid,host_uid=g['host_uid']),g))
-    rings,missed=box_report.context(hosts,sources)
-    return dict(name=plan.Name,items=items,rings=rings)
+        hosts.append((dict(host_link_uid=uid,host_uid=g['host_uid'],level=row.get('level')),g,item))
+    return dict(name=plan.Name,items=items,**box_report.context(hosts,sources,doc,warnings))
 
 
 def freeze(plans, when, folder):
@@ -219,10 +221,10 @@ def preview_revision(doc,settings,plans):
         return [],[]
     changed={p.UniqueId:keys for p,_,keys in scope}
     affected=[row for row in plans if row[0].UniqueId in changed]
-    pages=[changes_page(doc,p,changes) for p,changes,_ in scope if changes]
     warnings=[tr(u'Позиция отсутствует на планах — {}. Отзыв выполняется отдельно.',
                  u'Position missing from plans — {}. Withdraw separately.').format(r['position'])
               for r in missing.values()]
+    pages=[changes_page(doc,p,changes,warnings) for p,changes,_ in scope if changes]
     title=tr(u'Ревизия задания',u'Task revision')
     box_report.show(doc.Title+u' · '+title,pages,warnings)
     validate_plans(doc,settings,affected)
@@ -441,18 +443,15 @@ def stage_plans(plans, template, zero_mm, choose_stage):
 def run(doc,settings,action):
     import os
     from datetime import datetime
-    from pyrevit import DB, forms, revit
+    from pyrevit import forms, revit
     from lowlife import select_list
     from lowlife import opening_tasks_storage as store, opening_tasks_revit as api, coordination_plans
     mode=coordination_plans.plan_mode(settings,settings.get('_coordination',False))
     revision=action=='box_revision'
     staged = settings.get('opening_recipient')=='KR' and not settings.get('_coordination')
     options={}
-    for plan in DB.FilteredElementCollector(doc).OfClass(DB.ViewPlan):
-        if plan.IsTemplate:
-            continue
-        info=store.read(plan) or {}
-        if (info.get('owner_uid')==plan.UniqueId and info.get('role')=='box_task_plan'
+    for plan,info in coordination_plans.managed_plans(doc):
+        if (info.get('role')=='box_task_plan'
                 and info.get('mode')==mode and (info.get('members') or info.get('baseline') or (staged and revision))):
             options[plan.Name]=(plan,info)
     if not options:

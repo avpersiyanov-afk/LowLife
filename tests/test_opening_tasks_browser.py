@@ -40,3 +40,14 @@ def test_deleted_vis_boxes_are_opt_in_and_keep_their_issue_history():
     assert b.select_rows(data,query='700',include_removed=True)==[missing]
     assert b.select_rows(data,include_removed=True)==data
     assert data==before
+
+
+def test_search_position_numeric_id_and_issued_number_with_filters():
+    row=dict(position='СС-П2.С.17',number='СС-ОТВ-00035',element_id='4379061',uid='uid-1',
+             task_id='guid-1',level='Этаж П2',status='issued',revision=2)
+    row['search_text']=b.search_text(row)
+    for query in ('сс-п2.с.17','П2.С.17','С.17 П2','СС‑П2.С.17','CC-П2.C.17','4379061',
+                  'СС-ОТВ-00035','uid-1','guid-1'):
+        assert b.select_rows([row],query=query)==[row]
+    assert not b.select_rows([row],query='П2.С.19')
+    assert not b.select_rows([row],filters={'status':'draft'},query='4379061')

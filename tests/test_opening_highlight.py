@@ -57,3 +57,53 @@ def test_highlight_uses_created_view_and_actual_current_model_element(role,monke
     assert queried==['managed-view']
     with pytest.raises(ValueError):ns['highlight'](uidoc,role,'P',[])
     with pytest.raises(ValueError):ns['highlight'](uidoc,role,'MISSING',rows)
+
+
+@pytest.mark.parametrize('from_model',[False,True])
+def test_vis_control_button_uses_owned_coordination_plan_not_current_3d_or_task(monkeypatch,from_model):
+    import lowlife,sys
+    root=Path(__file__).parents[1]/'lib/lowlife'
+    active=View('preview')
+    coord=View('renamed plan')
+    task=View('task')
+    wrong=View('another level')
+    foreign=View('other mode')
+    copied=View('copy')
+    box=NS(Id='id',UniqueId='uid',get_BoundingBox=lambda view:'bounds')
+    views=[active,task,wrong,foreign,copied,coord]
+    doc=NS(GetElement=lambda key:box if key in ('uid','id') else next(v for v in views if v.Id==key))
+    selected=[]
+    uidoc=NS(Document=doc,ActiveView=active,RefreshActiveView=lambda:None,
+             Selection=NS(GetElementIds=lambda:['id'],SetElementIds=selected.append))
+    meta=dict(role='coord_plan',mode='VIS-KR',members=['uid'],owner_uid=coord.UniqueId)
+    data={coord:meta,task:dict(meta,role='box_task_plan',owner_uid=task.UniqueId),
+          wrong:dict(meta,members=['different'],owner_uid=wrong.UniqueId),
+          foreign:dict(meta,mode='manual',owner_uid=foreign.UniqueId),copied:meta}
+    registry=dict(control_views={'P/view':active.UniqueId},box_previews={'uid':active.UniqueId})
+    store=NS(registry=lambda doc:registry,read=data.get)
+    queried=[]
+    def collector(doc,view_id=None):
+        if not view_id:
+            return NS(OfClass=lambda typ:views)
+        queried.append(view_id)
+        return NS(WhereElementIsNotElementType=lambda:NS(ToElementIds=lambda:['id']))
+    def method(name,file):
+        tree=ast.parse((root/file).read_text(encoding='utf8'))
+        return next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name)
+    zoomed=[]
+    monkeypatch.setitem(sys.modules,'lowlife.route_preview',NS(zoom_to_fit_points=lambda *a:zoomed.append(a)))
+    ns=dict(store=store,api=NS(core=core,boxes=NS(_box_points=lambda b:[b]),
+            metadata=lambda el:dict(recipient='KR',owner_uid='uid')),View=View,ViewPlan=View,
+            ViewSchedule=Schedule,FilteredElementCollector=collector,List=GenericList,
+            ElementId=str,tr=lambda ru,en=None:en or ru)
+    functions=[method('highlight','opening_tasks_views.py'),method('managed_plans','coordination_plans.py')]
+    exec(compile(ast.Module(body=functions,type_ignores=[]),'views','exec'),ns)
+    monkeypatch.setattr(lowlife,'coordination_plans',NS(managed_plans=ns['managed_plans'],
+                        plan_mode=lambda *args:'VIS-KR'),raising=False)
+    rows=[] if from_model else [{'uid':'uid'}]
+    ns['highlight'](uidoc,'VIS','P',rows,coordination=True)
+    assert uidoc.ActiveView is coord and queried==[coord.Id]
+    assert selected==[['id']] and zoomed==[(uidoc,coord,['bounds'])]
+    views.remove(coord)
+    with pytest.raises(ValueError,match='coordination'):
+        ns['highlight'](uidoc,'VIS','P',rows,coordination=True)

@@ -76,6 +76,12 @@ def geometry_equal(a, b, tolerance_mm=0.1):
             and all(abs(x-y) < 1e-8 for x, y in zip(a['x_dir'], b['x_dir'])))
 
 
+def in_primary_model(element):
+    """The main model and each set's primary option coexist in a standard plan."""
+    option = getattr(element, 'DesignOption', None)
+    return option is None or option.IsPrimary
+
+
 def source_ids(record):
     """Keep the original single-source format readable across revisions."""
     return sorted(set(record.get('source_uids', [])) | set([record['source_uid']]))

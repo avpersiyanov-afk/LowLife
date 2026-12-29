@@ -18,18 +18,18 @@ def test_row_reads_metadata_and_geometry_only_once(preloaded,status):
     geometry=dict(kind='wall',center_mm=[0,0,1000],size_mm=[400,200,300],
                   x_dir=[1,0,0],host_uid='wall',host_model='KR')
     data=dict(host_link_uid='link',host_uid='wall',size_params=['w','d','h'],
-              kind='wall',level={'name':'AR ground'})
+              kind='wall',level={'name':'AR ground'},coord_position='СС-П2.С.17')
     current=dict(geometry,center_mm=[10,0,1000])
     record=dict(task_id='task',source_model='VIS',status=status,geometry=geometry,
                 level=data['level'],revision=2,issued_at='now',discipline='VK')
-    inst=object()
+    inst=NS(Id=4379061)
     linked=NS(GetElement=lambda uid:NS(LevelId='level') if uid=='wall' else NS(Name='AR ground'))
     link=NS(GetLinkDocument=lambda:linked)
     doc=NS(Title='VIS',GetElement=lambda uid:{'box':inst,'link':link}[uid])
     def metadata(el):calls.append('metadata');return data
     def host_geometry(*args):calls.append('geometry');return current
     def forbidden(*args):raise AssertionError('Redundant dimension read')
-    api=NS(metadata=metadata,host_geometry=host_geometry,core=core,read_size=forbidden)
+    api=NS(metadata=metadata,host_geometry=host_geometry,core=core,read_size=forbidden,boxes=NS(_id_int=int))
     ns=dict(api=api,browser=browser,tr=lambda ru,en=None:ru,unicode=str)
     exec(compile(ast.Module(body=[fn],type_ignores=[]),str(path),'exec'),ns)
     window=NS(document=doc,role='VIS',sizes=lambda values:' / '.join(str(v) for v in values))
@@ -39,6 +39,11 @@ def test_row_reads_metadata_and_geometry_only_once(preloaded,status):
     assert calls.count('geometry')==1
     assert row['displacement']=='+10.0 / +0.0 / +0.0'
     assert row['sizes']=='400 / 200 / 300'
+    assert row['position']=='СС-П2.С.17'
+    assert row['element_id']=='4379061'
+    assert row['number']=='VK-task'
+    draft=ns['row'](window,'draft','box',None,dict(opening_discipline='СС'),inst=inst,data=data)
+    assert draft['position']==row['position'] and draft['number']==''
     assert row['status']==('Изменено после выдачи' if status=='issued' else 'Отозвано')
 
 

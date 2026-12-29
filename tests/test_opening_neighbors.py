@@ -138,6 +138,8 @@ def test_move_excludes_only_own_routes_and_their_insulation_in_local_model():
     local = list(others(NS(link=None,doc=doc),items,own))
     assert [i.UniqueId for i in local] == ['other','ins_other']
     assert list(others(NS(link='link',doc=doc),items,own)) == items
+    items[3].DesignOption=NS(IsPrimary=False)
+    assert not list(others(NS(link=None,doc=doc),items,own))
 
 
 def test_move_uses_other_route_solids_for_the_whole_translated_box():

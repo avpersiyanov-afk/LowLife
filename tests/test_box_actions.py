@@ -91,13 +91,12 @@ def test_frozen_plan_is_updated_only_for_current_complete_package(monkeypatch,ca
     modules=dict(box_report=NS(),select_list=NS(choose=lambda options,*a,**kw:list(options.values())),
                  view_export=NS(export_task_dwgs=export),
                  opening_tasks_storage=NS(read=lambda plan:info,write=lambda plan,data:info.update(data)),
-                 opening_tasks_revit=NS(now=lambda:'now'),coordination_plans=NS(plan_mode=lambda *a:'VIS'),
+                 opening_tasks_revit=NS(now=lambda:'now'),coordination_plans=NS(plan_mode=lambda *a:'VIS',managed_plans=lambda doc:[(p,info)]),
                  opening_tasks_ui=NS(managed_boxes=lambda *a:(actual,{})))
     for name,value in modules.items():
         monkeypatch.setattr(lowlife,name,value,raising=False)
     monkeypatch.setitem(sys.modules,'pyrevit',NS(
-        DB=NS(FilteredElementCollector=lambda doc:NS(OfClass=lambda typ:[p]),ViewPlan=object),
-        forms=NS(pick_folder=lambda **kw:str(tmp_path),alert=lambda *a:None),
+        DB=NS(),forms=NS(pick_folder=lambda **kw:str(tmp_path),alert=lambda *a:None),
         revit=NS(Transaction=lambda *a:nullcontext())))
     monkeypatch.setattr(revisions,'snapshot',lambda *a:{'task':record})
     doc=NS(GetElement=lambda uid:None if case=='mark' else object())
@@ -215,7 +214,7 @@ def test_revision_preview_reviews_only_affected_plans_before_confirmation(monkey
         return confirmed
 
     monkeypatch.setitem(sys.modules,'pyrevit',NS(forms=NS(alert=confirm)))
-    monkeypatch.setattr(revisions,'changes_page',lambda doc,p,changes:p.Name)
+    monkeypatch.setattr(revisions,'changes_page',lambda doc,p,changes,warnings:p.Name)
     for name,value in dict(box_report=NS(show=show),
           opening_tasks_storage=NS(registry=lambda doc:dict(tasks={})),
           opening_tasks_ui=NS(managed_boxes=lambda *a:({u:(None,'L2',{}) for u in 'bc'},{}),
@@ -450,3 +449,39 @@ def test_revision_uses_issued_records_only_not_dwg_or_another_building():
     moved_plans=[('vacated',dict(info,members=[]),{}),('target',target,{'A':current['A']})]
     scoped=issued_plans(moved_plans,registry,settings,None)
     assert [plan for plan,_,_ in revision_scope(scoped)[0]]==['vacated','target']
+
+
+def test_secondary_option_invalidates_old_kr_plan_even_if_route_did_not_move(monkeypatch):
+    import lowlife
+    from lowlife import box_revisions
+    from types import SimpleNamespace as NS
+    duct=NS(UniqueId='duct',DesignOption=NS(IsPrimary=False))
+    doc=NS(GetElement=lambda uid:duct)
+    monkeypatch.setattr(lowlife,'opening_tasks_mep',NS(Route=lambda el:el),raising=False)
+    monkeypatch.setattr(box_revisions,'route_stamp',lambda rr:{r.UniqueId:1 for r in rr})
+    data=dict(source_uid='duct',recipient='KR')
+    assert box_revisions.current_routes(doc,data)=={}
+    duct.DesignOption.IsPrimary=True
+    assert box_revisions.current_routes(doc,data)=={'duct':1}
+
+
+def test_report_context_clips_grids_and_keeps_real_arc_segments():
+    from lowlife import box_report
+    grids=[dict(name='А',line=((-100,10),(100,10))),dict(name='1',path=[(10,0),(12,5),(10,10)]),
+           dict(name='far',line=((-100,300),(100,300)))]
+    axes=box_report.grid_paths(grids,(-20,-20,20,20))
+    assert axes==[dict(name='А',points=[[-20,-10],[20,-10]]),dict(name='1',points=[[10,0],[12,-5],[10,-10]])]
+
+
+def test_report_adjacent_slice_hits_slab_above_box_center():
+    from lowlife import box_report
+    assert box_report.section_height(-4700,550,-4550,-4300)==-4487.5
+    assert box_report.section_height(3000,350,0,3200)==3000
+    assert box_report.section_height(3000,350,3200,3500) is None
+
+
+def test_report_draws_grid_and_per_box_blockers_in_shared_svg():
+    from lowlife import box_report
+    html=box_report.render('Plan',[dict(name='B2',items=[],rings=[],grids=[],obstacles={})],[])
+    for key in ('p.grids','p.obstacles','r.blockers','grid-label','blocker','background'):
+        assert key in html

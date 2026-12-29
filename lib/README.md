@@ -3835,9 +3835,18 @@ keeps its original behaviour unless `include_inside=True` is explicitly passed.
 
 
 `opening_tasks_views.highlight(uidoc, role, project, rows)` resolves selected
-VIS boxes or KR/AR receipt opening IDs and reuses project-managed graphical
-control views or selected-box previews. Keeps a suitable active view, otherwise
-asks to choose; selects and zooms the elements without creating a new view.
+VIS boxes or KR/AR receipt opening IDs. With `coordination=True` the VIS button
+uses `coordination_plans.managed_plans` to match original coordination plans by
+mode and box membership, then verifies visibility. Other callers retain control
+views and previews. The command selects and zooms without creating a view.
+
+`opening_tasks_core.in_primary_model` checks Revit design option membership
+for VIS–KR selection, grouping, local MEP obstacles and issue validation.
+Recalculation may drop secondary routes from a shared draft while preserving its
+identity. A partial selection of the remaining routes still blocks replacement.
+`pick_routes` stores selected VIS level IDs for this run only. `placement_groups`
+checks each mapped crossing before grouping. `opening_tasks_browser.search_text`
+caches marks, Revit IDs and task metadata after recipient feedback is merged.
 
 
 Opening task window refresh reuses each box metadata and geometry result within
@@ -4459,7 +4468,7 @@ engineering_checks.eligible и current_requirement отбирают утверж
 ### Планы заданий и корректировки
 
 - `coordination_plans.refresh` обновляет раздельные пары планов координации и заданий для стен и перекрытий. `box_revisions.task_sets` разделяет состав предыдущей фиксации при переходе с общего плана. Координационные планы ВИС передают исходные элементы в `opening_tasks_visibility.configure`. Для проекций коммуникаций из связей КР и в HTML используйте `box_report.route_outlines`. Для обоих режимов и КР используйте `tray_boxes_core.coordination_sets` и `box_plan_name` с видом конструкции. `opening_tasks_neighbors.joined_walls` проверяет примыкания по граням стены, `route_warnings` проверяет каждую ось и свободные концы. `MoveTargets.overlapping_positions` находит наложения итоговых габаритов на одной конструкции. Действия `place`, `kr` и `move` используют общие проверки, `opening_tasks_neighbors.proposed_move` и резервирование целей. Перенос выполняется только по явной команде.
-- `box_report` готовит интерактивный план через `documentation_html.render_template`, `ar_plan._sections` и общую навигацию `plan_navigation.js`. Используйте `outline` для проекции бокса в SVG.
+- `box_report` готовит интерактивный план через `documentation_html.render_template`, `ar_plan._sections` и общую навигацию `plan_navigation.js`. Используйте `outline` для проекции бокса в SVG. Общая функция `context` собирает слои ВИС, КР и ревизии. Для осей `link_datums.collect_grids(..., include_paths=True)` сохраняет точки дуг, а `grid_paths` обрезает их по границе плана. `section_height` выбирает высоту сечения помехи в общем интервале по Z. Если сечение пусто, `overlaps_volume` передаёт объём пересечения в `on_overlap` до освобождения ресурса.
 - `box_revisions` сравнивает состав плана с последней фиксацией, включая геометрию сетей. `view_export.export_task_dwgs` собирает проверенный комплект через штатный экспорт видов. Фиксация хранится на плане и независима от реестра выдач.
 - `opening_coordination_kr` оформляет сводные планы из `opening_tasks_revit.incoming`. Для сравнения объединённых позиций используйте `opening_tasks_core.received_task`. Состояние приёма остаётся в реестре КР.
 

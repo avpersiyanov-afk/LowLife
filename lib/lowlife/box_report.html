@@ -7,7 +7,7 @@ header{background:#102f40;color:white;padding:13px 22px}header b{font-size:20px}
 nav,footer{padding:10px 20px;background:white}nav{border-bottom:1px solid #d6dfeb}
 select,input,button{background:white;border:1px solid #cbd6dd;color:inherit;padding:8px 11px;font:inherit;border-radius:6px;max-width:100%}
 button,select{cursor:pointer}button:hover,button.active{background:#ecf6fb;border-color:#207692}
-input{flex:1;min-width:135px}main{display:grid;grid-template-columns:clamp(300px,31vw,480px) 1fr;height:calc(100vh - 190px);min-height:400px}
+#q{flex:1;min-width:135px}nav label{display:flex;align-items:center;gap:4px;cursor:pointer}input[type=checkbox]{accent-color:#207692}main{display:grid;grid-template-columns:clamp(300px,31vw,480px) 1fr;height:calc(100vh - 190px);min-height:400px}
 aside{overflow:auto;background:white;border-right:1px solid #d7e1ea;padding:10px 14px}
 aside button{text-align:left;display:block;width:100%;margin-bottom:7px;white-space:normal;overflow-wrap:anywhere}
 .row{justify-content:space-between;font-weight:600}.note{display:block;white-space:pre-line;margin-top:6px}
@@ -17,6 +17,14 @@ path,polygon,line{vector-effect:non-scaling-stroke}path{fill:#c4cfdb45;stroke:#8
 polygon{fill:currentColor;fill-opacity:.27;stroke:currentColor;stroke-width:2}
 text{font-size:var(--font);paint-order:stroke;stroke:#fff;stroke-width:5;fill:#162f43}
 .small .mark:not(.active) text{display:none}.active polygon{stroke-width:4;fill-opacity:.55}.mark:hover polygon{stroke-width:4}
+.background{fill:#c5d0da25;stroke:#9aaab7;stroke-width:.8}
+.grid-axis{fill:none;stroke:#7891a4;stroke-width:.9;stroke-dasharray:12 4 2 4}
+.grid-label{fill:#305469;text-anchor:middle;dominant-baseline:central;font-weight:600;stroke:none;font-size:12px}
+.grid-bubble{stroke:#668294;fill:#faffff;stroke-width:1.2}
+.blocker{stroke:#dc650c;stroke-width:2;fill:#f18021;fill-opacity:.09;pointer-events:none}
+.blocker.focused{stroke-width:3;fill-opacity:.20}.blocker.dim{display:none}
+.obstacle{color:#ac4c04;overflow-wrap:anywhere}
+svg.hide-structures .structure,svg.hide-grids .axes,svg.hide-obstacles .blocker{display:none}
 .route{stroke:#8728af;fill:#8728af12;stroke-width:1.6;pointer-events:none}
 .target,.old{fill:none;stroke-dasharray:6 3}.target{stroke:#00805a}.old{stroke:#8055ba}
 .tools{position:absolute;right:14px;top:14px;display:flex;gap:4px}
@@ -24,7 +32,7 @@ footer{color:#536677;font-size:12px}details{padding:12px 20px;background:white}s
 @media(max-width:740px){main{grid-template-columns:1fr;grid-template-rows:45vh 38vh;height:auto}section{grid-row:1}}
 </style></head>
 <body><header><b></b><span></span></header>
-<nav><select id="level"></select><select id="filter"></select><input id="q" type="search"><b id="count"></b></nav>
+<nav><select id="level"></select><select id="filter"></select><input id="q" type="search"><b id="count"></b><label><input type="checkbox" checked id="structures"></label><label><input type="checkbox" checked id="grids"></label><label><input type="checkbox" checked id="obstacles"></label></nav>
 <main><aside></aside><section><svg xmlns="http://www.w3.org/2000/svg"></svg>
 <div class="tools"><button id="plus">+</button><button id="minus">−</button><button id="fit"></button></div></section></main>
 <footer></footer><details><summary></summary><ol></ol></details>
@@ -44,23 +52,90 @@ data.pages.forEach((p,i)=>$('#level').add(new Option(p.name+' · '+p.items.lengt
 for(const k in colors)if(data.pages.some(p=>p.items.some(r=>r.state===k)))$('#filter').add(new Option(L[k],k));
 const middle=pts=>pts[0].map((x,i)=>(x+pts[2][i])/2);
 __PLAN_NAVIGATION__
-function redraw(){
- const p=data.pages[$('#level').selectedIndex], list=$('aside');
+for(const [id,label] of [['structures',L.structure],['grids',L.grid],['obstacles',L.obstacle]]){
+ const input=$('#'+id);input.parentNode.append(label);
+ input.onchange=()=>svg.classList.toggle('hide-'+id,!input.checked)
+}
+const contour=(layer,rings,cls)=>draw(layer,'path',{d:rings.map(r=>'M'+r.join('L')+'Z').join(''),class:cls});
+let bubbles=[];
+function sizeLabels(){
+ const m=svg.getScreenCTM(),rect=svg.getBoundingClientRect(),placed=[];
+ if(!m||m.a<=0)return;
+ const dx=m.e-rect.left,dy=m.f-rect.top,w=rect.width,h=rect.height;
+ for(const [g,pts,r] of bubbles){
+   const ends=[];
+   for(let i=1;i<pts.length;i++){
+     const x=pts[i-1][0]*m.a+dx,y=pts[i-1][1]*m.a+dy,
+           u=pts[i][0]*m.a+dx-x,v=pts[i][1]*m.a+dy-y;
+     let lo=0,hi=1;
+     for(const [a,d,len] of [[x,u,w],[y,v,h]]){
+       if(!d){if(a<r||a>len-r)hi=-1;continue}
+       const t=(r+2-a)/d,s=(len-r-2-a)/d;
+       lo=Math.max(lo,Math.min(t,s));hi=Math.min(hi,Math.max(t,s))
+     }
+     if(lo<=hi)ends.push([x+lo*u,y+lo*v],[x+hi*u,y+hi*v])
+   }
+   g.style.display='none';
+   if(!ends.length)continue;
+   const edge=([x,y])=>Math.min(x,w-x,y,h-y);
+   for(const [x,y] of [ends[0],ends[ends.length-1]].sort((a,b)=>edge(a)-edge(b))){
+     if(placed.some(([a,b,k])=>Math.hypot(x-a,y-b)<r+k+1))continue;
+     placed.push([x,y,r]);g.style.display='';
+     g.setAttribute('transform','translate('+((x-dx)/m.a)+' '+((y-dy)/m.a)+') scale('+1/m.a+')');
+     break
+   }
+ }
+}
+new MutationObserver(sizeLabels).observe(svg,{attributes:true,attributeFilter:['viewBox']});
+window.addEventListener('resize',sizeLabels);
+const norm=s=>String(s).toLowerCase().replace(/[‑–—]/g,'-').replace(/c/g,'с');
+function redraw(event){
+ const words=norm($('#q').value).trim().split(/\s+/);
+ const matches=(p,r)=>{
+   if($('#filter').value && r.state!==$('#filter').value)return false;
+   const labels=(r.blockers||[]).map(k=>p.obstacles[k].label);
+   const text=norm([r.pos,r.id,r.note,...labels,...Object.keys(r.routes||{})].join(' '));
+   return words.every(w=>text.includes(w))
+ };
+ const level=$('#level'), list=$('aside');
+ if(event && event.target===$('#q') && $('#q').value.trim()){
+   const first=data.pages.findIndex(p=>p.items.some(r=>matches(p,r)));
+   if(first>=0 && !data.pages[level.selectedIndex].items.some(r=>matches(data.pages[level.selectedIndex],r)))level.selectedIndex=first
+ }
+ const p=data.pages[level.selectedIndex];
  svg.replaceChildren();list.replaceChildren();$('footer').replaceChildren();
  if(!p){list.textContent=L.empty;return}
- for(const rings of p.rings)draw(svg,'path',{d:rings.map(r=>'M'+r.join('L')+'Z').join('')});
- let n=0; const words=$('#q').value.toLowerCase().trim().split(/\s+/);
+ const ground=draw(svg,'g',{class:'structure'}),axes=draw(svg,'g',{class:'axes'});
+ bubbles=[];
+ for(const rings of p.background||[])contour(ground,rings,'background');
+ for(const rings of p.rings||[])contour(ground,rings,'host');
+ for(const axis of p.grids||[]){
+   const pts=axis.points;
+   draw(axes,'path',{d:'M'+pts.join('L'),class:'grid-axis'});
+   const g=draw(axes,'g',{transform:'translate('+pts[0].join(' ')+')'}),r=Math.max(10,axis.name.length*3.4+3);
+   bubbles.push([g,pts,r]);
+   draw(g,'circle',{r,class:'grid-bubble'});
+   draw(g,'text',{class:'grid-label',x:0,y:0}).textContent=axis.name;
+ }
+ const obstacles=draw(svg,'g',{}),shown=new Map();
+ let n=0;
  const routes=draw(svg,'g',{}),layer=draw(svg,'g',{});
  for(const r of p.items){
-   if($('#filter').value && r.state!==$('#filter').value)continue;
+   if(!matches(p,r))continue;
    const sources=Object.entries(r.routes||{});
-   if(!words.every(w=>[r.pos,r.id,r.note,...Object.keys(r.routes||{})].join(' ').toLowerCase().includes(w)))continue;
+   const keys=(r.blockers||[]).filter(k=>p.obstacles[k]);
+   const labels=keys.map(k=>p.obstacles[k].label);
+   for(const k of keys)if(!shown.has(k)){
+     const paths=p.obstacles[k].rings.map(rings=>contour(obstacles,rings,'blocker'));
+     shown.set(k,paths);
+   }
    for(const [id,pts] of sources)draw(routes,'path',{d:'M'+pts.join('L')+'Z',class:'route'});
    n++;
    const btn=add(list,'button',''),row=add(btn,'span','');row.className='row';
    add(row,'b',r.pos);add(row,'span',L[r.state]).style.color=colors[r.state];
    add(btn,'small','ID '+r.id+' · '+r.size.map(Math.round).join(' × ')+' '+L.mm+' · Z '+Math.round(r.z));
    if(sources.length)add(btn,'small',L.route+' · ID '+Object.keys(r.routes).join(', '));
+   for(const label of labels)add(btn,'small',L.obstacle+' · '+label).className='obstacle';
    if(r.note)add(btn,'span',r.note).className='note';
    const g=draw(layer,'g',{class:'mark',color:colors[r.state]}),[x,y]=middle(r.shape);
    draw(g,'title',{}).textContent=r.pos+' · '+r.note;
@@ -74,17 +149,25 @@ function redraw(){
    btn.onclick=g.onclick=()=>{
      document.querySelectorAll('.active').forEach(e=>e.classList.remove('active'));
      g.classList.add('active');btn.classList.add('active');layer.append(g);
-     btn.scrollIntoView({block:'nearest'});fit(g);zoom(1.7)
+     for(const [key,paths] of shown)for(const path of paths){
+       path.classList.toggle('dim',!keys.includes(key));path.classList.toggle('focused',keys.includes(key));
+     }
+     btn.scrollIntoView({block:'nearest'});fit(g);zoom(2.6)
    }
  }
  $('#count').textContent=n+' / '+p.items.length;
  if(!n)list.textContent=L.empty;
  for(const k of Object.keys(colors))if(p.items.some(r=>r.state===k))add($('footer'),'b','■ '+L[k]).style.color=colors[k];
+ if(shown.size)add($('footer'),'b','▧ '+L.obstacle).style.color='#ac4c04';
  if(routes.childElementCount)add($('footer'),'b','━ '+L.route).style.color='#8728af';
  add($('footer'),'span',L.hint);
  for(const k of ['old','target'])if(p.items.some(r=>r[k]))add($('footer'),'b','┄ '+L[k]).style.color=k==='old'?'#8055ba':'#00805a';
  for(const name of p.views||[])add($('footer'),'span',name);
- fit(n?layer:svg)
+ $('#fit').onclick=()=>{
+   for(const paths of shown.values())for(const path of paths)path.classList.remove('dim','focused');
+   fit(svg)
+ };
+ fit(n && ($('#q').value.trim()||$('#filter').value)?layer:svg)
 }
 $('#level').onchange=$('#filter').onchange=$('#q').oninput=redraw;
 redraw();

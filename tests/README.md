@@ -251,7 +251,9 @@ python -m pytest tests -v
 
 - `test_opening_tasks_core.py` — competing move targets, rotated volumes, KR clearances, immutable VIS issues, stable revisions, explicit withdrawals,
   deleted-box history, geometry validation, same-host merge and revision-specific receipts.
-- `test_opening_tasks_mep.py` — connector envelopes, insulation and unsupported-route rejection
+- `test_opening_placement_scope.py` проверяет выбор уровней по пересечению и пересчёт смешанных вариантов. Поиск по марке и ID проверяют `test_opening_tasks_browser.py` и `test_opening_window_performance.py`. Оси и сечения помех в HTML проверяет `test_box_actions.py`.
+- `test_opening_highlight.py` — выбор исходного координационного плана по боксам из таблицы или модели, проверка видимости и приближения.
+- `test_opening_tasks_mep.py` — connector envelopes, insulation, primary design options and unsupported-route rejection
   with an API substitute; native Revit placement/openings are not exercised.
 - `test_coordination_boxes.py` — наклонные проходы, проверка створа без смещения, направления переноса в плоскости конструкции, зазоры и зоны опор КР, отказ от неподтверждённого варианта, нумерация, выбор типа марки, состав планов и соседние конструкции. Проверка занятости предлагаемого места сетями в модели и связях, исключение собственных участков и изоляции — в `test_opening_neighbors.py`. Смешанные группы и сохранение EIR проверяются в `test_opening_placement_scope.py`.
 - `test_opening_tasks_coordinates.py` — host-local snapshot coordinates under link rotation,

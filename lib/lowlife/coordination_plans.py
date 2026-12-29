@@ -13,7 +13,7 @@ from lowlife import equipment_tags as tags, equipment_tags_settings
 from lowlife import opening_tasks_storage as store, opening_tasks_neighbors as neighbors
 from lowlife import opening_tasks_views as views, tray_boxes as boxes, tray_boxes_core as core
 from lowlife.ar_task_annotations import TextAnnotation
-from lowlife.opening_tasks_core import MoveTargets, geometry_equal, source_ids
+from lowlife.opening_tasks_core import MoveTargets, geometry_equal, source_ids, in_primary_model
 from lowlife.box_revisions import task_sets
 from lowlife.i18n import source_text, tr
 
@@ -265,7 +265,7 @@ def _plan(doc, level, rows, mode, found, cache, styles, state, selected, proposa
     links = set(data['host_link_uid'] for inst, data in rows)
     route_ids = set(uid for inst,data in rows for uid in source_ids(data)) if not task else set()
     routes = [doc.GetElement(uid) for uid in sorted(route_ids)]
-    routes = [route for route in routes if route is not None and route.Category is not None]
+    routes = [route for route in routes if route is not None and route.Category is not None and in_primary_model(route)]
     views.configure(doc, plan, instances + routes, structures=True, cache=cache, source_ids=links)
     if routes:
         plan.DetailLevel = ViewDetailLevel.Fine
@@ -327,6 +327,16 @@ def plan_mode(settings, manual):
     return source_text(u'Боксы') if manual else source_text(u'ВИС-') + settings.get('opening_recipient','KR')
 
 
+def managed_plans(doc):
+    """Only original plans, even when a user renames or duplicates a view."""
+    for plan in FilteredElementCollector(doc).OfClass(ViewPlan):
+        if plan.IsTemplate:
+            continue
+        data = store.read(plan)
+        if data and data.get('owner_uid') == plan.UniqueId:
+            yield plan,data
+
+
 def refresh(doc, placer, sources, options, action='place', movable=None):
     """Check all boxes on affected floors. One failed view never undoes placement."""
     result = placer.result
@@ -340,12 +350,7 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
     movable = movable or set()
     plans, tasks, saved_targets = {}, {}, {}
     registry = store.registry(doc) if action == 'move' and not placer.manual else None
-    for plan in FilteredElementCollector(doc).OfClass(ViewPlan):
-        if plan.IsTemplate:
-            continue
-        data = store.read(plan)
-        if not data or data.get('owner_uid') != plan.UniqueId:
-            continue
+    for plan,data in managed_plans(doc):
         if data.get('role') == 'box_task_plan' and data['mode'] == mode:
             tasks.setdefault(data['level_uid'], {})[data.get('kind')] = (plan,data)
         if data.get('role') != 'coord_plan':
@@ -471,6 +476,7 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
                 proposals[inst.UniqueId] = (u'\r'.join(reasons+reviews), box, delta, bool(reasons), rules is not None)
                 if move and delta is not None:
                     transfers.append((inst,data,src,delta,proposals[uid][0]))
+            result.report_hits[uid] = hits
             result.conflicts.extend(hits)
             result.warnings.extend(errors)
             state[inst.UniqueId] = 'conflict' if reasons else 'error' if errors or reviews else 'clear'
@@ -521,8 +527,8 @@ def refresh(doc, placer, sources, options, action='place', movable=None):
                         result.guidance.append((inst.Id,data['coord_position'],built[2][inst.UniqueId]))
                 if selected and built[1]:
                     result.warnings.append((built[0].Id, tr(
-                        u'Марка «{}» недоступна или не вывела значение. Выносок с позицией на плане — {}.',
-                        u'Tag “{}” is unavailable or has no value. Position text leaders on this plan — {}.'
+                        u'Марка «{}» недоступна или не вывела позицию бокса. Выносок с позицией на плане — {}.',
+                        u'Tag “{}” is unavailable or did not display the box mark. Position text leaders on this plan — {}.'
                     ).format(selected, built[1])))
         except Exception as ex:
             if sub.GetStatus() == TransactionStatus.Started:

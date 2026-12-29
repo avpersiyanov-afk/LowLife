@@ -255,12 +255,22 @@ def run(config_mode=False):
         forms.alert(tr(u'Создание контроля отменено: {}',u'Control setup rolled back: {}').format(ex))
 
 
-def highlight(uidoc,role,project,rows,include_previews=True):
+def highlight(uidoc,role,project,rows,include_previews=True,coordination=False):
     """Open an already managed graphical view and select current-model elements."""
+    doc=uidoc.Document
+    if coordination and role=='VIS' and not rows:
+        rows=[]
+        for eid in uidoc.Selection.GetElementIds():
+            inst=doc.GetElement(eid)
+            data=api.metadata(inst) if inst is not None else None
+            if data and data.get('owner_uid')==inst.UniqueId and data.get('recipient','KR')=='KR':
+                rows.append(dict(uid=inst.UniqueId))
+        if not rows:
+            raise ValueError(tr(u'Выберите бокс ВИС–КР в модели или строку в таблице.',
+                                u'Select a VIS–KR box in the model or a task in the table.'))
     if not rows:
         raise ValueError(tr(u'Выберите строки для подсветки.',u'Select rows to highlight.'))
-    doc=uidoc.Document
-    registry=store.registry(doc)
+    registry={} if coordination and role=='VIS' else store.registry(doc)
     receipts=api.core.receipts(registry,role) if role in ('KR','AR') else {}
     elements={}
     for row in rows:
@@ -275,7 +285,15 @@ def highlight(uidoc,role,project,rows,include_previews=True):
                                 u'A selected row has no box or created opening in the current model. Refresh the list.'))
         elements[element.Id]=element
     managed=dict(registry.get('control_views' if role=='VIS' else 'kr_control_views',{}))
-    if role=='VIS' and include_previews:
+    if role=='VIS' and coordination:
+        from lowlife import coordination_plans
+        mode=coordination_plans.plan_mode({'opening_recipient':'KR'},False)
+        members=set(row['uid'] for row in rows)
+        for plan,data in coordination_plans.managed_plans(doc):
+            if (data.get('role')=='coord_plan' and data.get('mode')==mode
+                    and members.issubset(data.get('members',[]))):
+                managed[project+'/coord/'+plan.UniqueId]=plan.UniqueId
+    elif role=='VIS' and include_previews:
         for row in rows:
             preview=registry.get('box_previews',{}).get(row['uid'])
             if preview:
@@ -295,6 +313,9 @@ def highlight(uidoc,role,project,rows,include_previews=True):
             if view.UniqueId==current.UniqueId:
                 break
     if not views:
+        if role=='VIS' and coordination:
+            raise ValueError(tr(u'Нет общего координационного плана с выбранными боксами. Выберите боксы одного этажа и вида конструкции или обновите планы.',
+                                u'No coordination plan shows all selected boxes. Select boxes on one level and host type or refresh plans.'))
         raise ValueError(tr(u'Нет созданного вида, на котором видны все выбранные элементы. Создайте виды контроля или выберите строки одного вида.',
                             u'No created view shows all selected elements. Create control views or select rows from one view.'))
     view=views.get(current.UniqueId)

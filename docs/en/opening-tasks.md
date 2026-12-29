@@ -271,7 +271,7 @@ VIS checks doors and rectangular Revit openings within a 1,000 mm horizontal edg
 
 ## Two-stage VIS–KR issue
 
-Use **Place boxes** from Tools or from VIS. Both create the same drafts. Choose a building and search the entire model, either stage, selected routes or one or more scope boxes. Stage selection uses the final merged opening. Scope boxes limit crossings by centre, including rotation and height. Choose the KR link and review the results. Refresh the VIS list, select the building and drafts, click **Issue VIS-KR tasks** and choose the stage. Each new task starts at revision 1. The initial issue command skips previously issued tasks.
+Use **Place boxes** from Tools or from VIS. Both create the same drafts. Choose a building and search the entire model, either stage, selected levels, selected routes or one or more scope boxes. **By levels** uses the mapped VIS level of each individual penetration, including multiple crossings along the same riser. Stage selection uses the final merged opening. Scope boxes limit crossings by centre, including rotation and height. Choose the KR link and review the results. Refresh the VIS list, select the building and drafts, click **Issue VIS-KR tasks** and choose the stage. Each new task starts at revision 1. The initial issue command skips previously issued tasks.
 
 - **Issue below 0** includes wall boxes centred below VIS project zero, slabs on KR levels below zero and all first-floor slabs.
 - **Issue above 0** includes wall boxes centred at or above project zero and the remaining slabs.
@@ -292,6 +292,18 @@ Choose the same stage when freezing DWGs and issuing a revision. The dialog coun
 
 ## Coordination plans on placement
 
+The VIS **Mark** column matches the plan. Search by full or partial mark, Revit box ID, GUID or issued task number.
+In the HTML report, toggle structural sections, grids and obstructions independently. Select a box to focus on its obstructions in orange. Search by an obstructing element ID to find affected boxes.
+
+In VIS, **Highlight in view** opens the existing coordination plan for the selected boxes,
+selects them and zooms in. Select table rows or clear the row selection and pick the box
+in Revit. Multiple boxes must share a plan. Renaming a plan preserves its association.
+KR and AR continue to highlight the local opening in a control view.
+
+VIS–KR placement includes the main model and the primary option of each set for all
+selection modes. Recalculate mixed drafts using all remaining primary routes. Review
+and remove obsolete drafts based entirely on secondary options before issuing.
+
 Coordination plans use wireframe with heavier colored box outlines. The scale is 1∶50 or larger for positions and 1∶25 or larger with review notes. Labels avoid other labels, box projections and proposed green footprints. Coincident projections have individual leaders. Check their elevations in section.
 
 Each VIS plan shows all loaded architectural and structural link instances
@@ -303,7 +315,7 @@ which tasks appear. Context links do not change clash checks or issue routing.
 
 VIS shares placement and route grouping with [Place boxes](tray-opening-boxes.md). VIS retains drafts for subsequent issue. A coordination position is separate from task number and status. Repeating placement does not publish a revision.
 
-VIS refreshes a floor plan for each affected level and recipient, showing structures and labeled boxes. In **Settings → Coordination plans → Box tag type**, select a loaded tag or keep **Automatic by position**. The selected type displays its own fields. If it is unavailable or empty, VIS adds a position text leader and a warning. VIS saves the choice independently and applies it on the next placement. Red indicates overlap with a neighboring wall, slab or roof in the checked links. Blue means clear and orange means an incomplete check. The report lists plan links and neighboring element IDs. Status-based 3D views remain a separate command.
+VIS refreshes a floor plan for each affected level and recipient, showing structures and labeled boxes. In **Settings → Coordination plans → Box tag type**, select a loaded tag or keep **Automatic by position**. Custom tags may display extra fields. If the tag is unavailable or lacks the complete box mark, VIS adds a position text leader and a warning. VIS saves the choice independently and applies it on the next placement. Red indicates overlap with a neighboring wall, slab or roof in the checked links. Blue means clear and orange means an incomplete check. The report lists plan links and neighboring element IDs. Status-based 3D views remain a separate command.
 
 ## Group remarks
 
@@ -344,7 +356,7 @@ legacy schedules are retained to avoid breaking sheets.
 
 Before placement, the existing tray-box dimension diagram explains EIR and ZNP.
 It uses an explicitly labelled 400 × 200 mm example; actual boxes follow route
-geometry. After Continue, choose the entire project, existing scope boxes, or
+geometry. After Continue, choose the entire project, levels, existing scope boxes, or
 manual selection. Scope-box placement checks the opening center against selected
 bounds so a long route cannot place openings outside the chosen scope. Cancelling
 the diagram or scope selector makes no model changes.

@@ -170,7 +170,6 @@ def build(doc,settings,incoming,releases=None):
             half=b.ft(g['size_mm'][2])/2
             lower.append(z-half)
             upper.append(z+half)
-            hosts.append((dict(host_link_uid='',host_uid=g['host_uid']),g))
             item=dict(pos=caption,id=int(b._id_int(inst.Id)) if inst else record['task_id'],state=state,
                       shape=box_report.outline(g),size=g['size_mm'],z=g['center_mm'][2],note=link.Name)
             if state!='removed':
@@ -181,6 +180,8 @@ def build(doc,settings,incoming,releases=None):
             if previous:
                 item['old']=box_report.outline(previous)
             items.append(item)
+            hosts.append((dict(host_link_uid='',host_uid=g['host_uid'],
+                               level=dict(elevation_mm=b.mm(level.ProjectElevation))),g,item))
         views.set_plan_range(plan,level,max(upper)+b.ft(350),max(upper)+b.ft(50),min(lower)-b.ft(100))
         doc.Regenerate()
         labels=_draw(doc,plan,entries,contours) if entries else []
@@ -188,8 +189,8 @@ def build(doc,settings,incoming,releases=None):
                               level_uid=uid,kind=kind,labels=labels,requested_name=name))
         if not entries:
             continue
-        rings,missed=box_report.context(hosts,{'':b._Source(doc)})
-        pages.append(dict(name=plan.Name,items=items,rings=rings))
+        layers=box_report.context(hosts,{'':b._Source(doc)},doc,warnings)
+        pages.append(dict(name=plan.Name,items=items,**layers))
         output.append(plan)
     return output,pages,warnings
 
