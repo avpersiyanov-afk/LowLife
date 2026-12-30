@@ -15,6 +15,7 @@ from lowlife import text_search, view_export_check, view_export_settings as sett
 from lowlife.file_names import open_path
 from lowlife.i18n import tr
 from lowlife.link_datums_core import natural_key
+from lowlife.settings_core import _replace_file
 
 
 class _Option(object):
@@ -58,8 +59,8 @@ def _file_stem(name, invalid_chars, fallback=u"View"):
     return stem or fallback
 
 
-def _create_export_folder(folder, formats):
-    """Prepare a set's format folders and reserve existing names across formats."""
+def _create_export_folder(folder, formats, overwrite=False):
+    """Reserve names across formats, counting only this batch for sheets."""
     targets = {}
     used = set()
     for fmt in formats:
@@ -70,8 +71,9 @@ def _create_export_folder(folder, formats):
             if exc.errno != errno.EEXIST or not os.path.isdir(target):
                 raise
         targets[fmt] = target
-        used.update(os.path.splitext(name)[0].lower() for name in os.listdir(target)
-                    if name.lower().endswith("." + fmt.lower()))
+        if not overwrite:
+            used.update(os.path.splitext(name)[0].lower() for name in os.listdir(target)
+                        if name.lower().endswith("." + fmt.lower()))
     return targets, used
 
 
@@ -86,7 +88,7 @@ def _reserve_stem(name, invalid_chars, used):
     return stem
 
 
-def _export_view(doc, view, folder, stem, format_name, options, inspector=None):
+def _export_view(doc, view, folder, stem, format_name, options, inspector=None, overwrite=False):
     from pyrevit import DB
     from System.Collections.Generic import List
 
@@ -106,10 +108,12 @@ def _export_view(doc, view, folder, stem, format_name, options, inspector=None):
             raise IOError(tr(u"Revit не создал файл.", u"Revit did not create an output file."))
         checked = view_export_check.check_staged(work, stem, format_name, inspector)
         name = checked.filename
-        if os.path.lexists(os.path.join(folder, name)):
+        destination = os.path.join(folder, name)
+        if os.path.lexists(destination) and (
+                not overwrite or os.path.islink(destination) or not os.path.isfile(destination)):
             raise IOError(tr(u"Имя уже занято: {}", u"Output already exists: {}").format(name))
-        # On Windows rename fails if the destination appeared after the check.
-        os.rename(os.path.join(work, name), os.path.join(folder, name))
+        publish = _replace_file if overwrite else os.rename
+        publish(os.path.join(work, name), destination)
         return checked
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -203,6 +207,7 @@ def run(doc, config_mode=False):
                            u"The active view or sheet cannot be exported."), title=title)
             return
         selected = [active]
+        sheets = isinstance(active.value, DB.ViewSheet)
     else:
         sheets = mode == sheet_mode
         views = _view_options(doc, DB, sheets)
@@ -267,7 +272,7 @@ def run(doc, config_mode=False):
             folder = os.path.join(day, kit_name)
             key = os.path.normcase(folder)
             if key not in groups:
-                groups[key] = _create_export_folder(folder, formats)
+                groups[key] = _create_export_folder(folder, formats, overwrite=sheets)
             planned.append((option, key))
         for option, key in planned:
             targets, used = groups[key]
@@ -276,7 +281,8 @@ def run(doc, config_mode=False):
             for format_name, export_options in options:
                 try:
                     checked = _export_view(doc, option.value, targets[format_name], stem,
-                                           format_name, export_options, inspector=inspector)
+                                           format_name, export_options, inspector=inspector,
+                                           overwrite=sheets)
                     results.append((format_name, checked, None))
                 except Exception as exc:
                     results.append((format_name, None, unicode(exc)))

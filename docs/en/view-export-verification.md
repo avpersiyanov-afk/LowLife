@@ -1,9 +1,11 @@
 # Verifying exported views and sheets
 
 **Export views and sheets** checks each result of `Document.Export` in a
-private folder before moving it into the dated sheet set folder. It keeps
-the current export settings and the Good_Export to DWG profile. Verification
-requires no changes to the Revit project.
+private folder before moving it into the dated sheet set folder. Exporting
+a sheet again replaces matching files in the selected formats after they
+pass verification. This also applies to **Export current** on a sheet.
+If verification fails or the file is locked, the previous version stays
+in place. The report flags the error and excludes that version from the pair.
 
 ## Reading the report
 
@@ -65,8 +67,9 @@ For the end-to-end check use a disposable Revit 2024 model.
    Export both formats to an empty folder.
 2. Check for one single-page PDF and one standalone 2013 DWG per sheet.
    Inspect the layers and drawing visually in AutoCAD and compare the report.
-3. Export again. Confirm the original files are unchanged and each new pair
-   shares a suffix.
+3. Change the sheet contents and export again to the same folder. Confirm
+   both files have updated under their original names with no `(2)` copies.
+   Export only the PDF and confirm the DWG stays unchanged.
 4. Test Xref rejection, a missing console, a timeout, a truncated report,
    an unexpected file and a failure of only one format. Check the statuses,
    preservation of older outputs and continued processing of later items.

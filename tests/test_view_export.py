@@ -30,7 +30,7 @@ def _write_pdf(path, pages=1, content=True):
         writer.write(stream)
 
 
-def _fake_checked_export(doc, view, folder, stem, fmt, options, inspector=None):
+def _fake_checked_export(doc, view, folder, stem, fmt, options, inspector=None, overwrite=False):
     """Orchestration tests mock export but still make an owned final artifact."""
     path = Path(folder) / (stem + "." + fmt.lower())
     path.write_bytes(b"mock")
@@ -472,7 +472,7 @@ def test_no_export_for_unprintable_current(export_ui, view):
 
 
 @pytest.mark.parametrize("sheet,stem", [(True, "01_План - этаж 1"), (False, "План - этаж 1")])
-def test_current_uses_builtin_dwg_and_named_pdf_with_matching_free_names(export_ui, sheet, stem):
+def test_current_uses_matching_names_and_replaces_only_sheets(export_ui, sheet, stem):
     ui = export_ui
     ui.switch.show.return_value = "Экспорт текущего"
     cls = ui.db.ViewSheet if sheet else ui.db.View
@@ -511,9 +511,13 @@ def test_current_uses_builtin_dwg_and_named_pdf_with_matching_free_names(export_
 
     ui.doc.Export = export
     run(ui.doc)
-    assert old.read_bytes() == b"old"
-    assert (ui.batch / "DWG" / (stem + " (2).dwg")).read_bytes() == _DWG
-    assert (ui.batch / "PDF" / (stem + " (2).pdf")).read_bytes().startswith(b"%PDF-")
+    if sheet:
+        assert not list(ui.batch.rglob("* (2).*"))
+    else:
+        assert old.read_bytes() == b"old"
+        stem += " (2)"
+    assert (ui.batch / "DWG" / (stem + ".dwg")).read_bytes() == _DWG
+    assert (ui.batch / "PDF" / (stem + ".pdf")).read_bytes().startswith(b"%PDF-")
     rows = ui.output.print_table.call_args.kwargs["table_data"]
     assert [row[3] for row in rows] == ["Не полностью проверен", "Проверен", "Пара комплектна"]
     ui.clock.now.assert_called_once()
@@ -610,6 +614,38 @@ def test_dwg_batch_ignores_old_setup_and_embeds_links(export_ui, saved):
     ui.db.DWGExportOptions.assert_called_once_with()
     ui.db.DWGExportOptions.GetPredefinedOptions.assert_not_called()
     opts.Dispose.assert_called_once()
+
+
+def test_repeat_sheet_export_keeps_old_copy_and_reports_locked_target(monkeypatch, export_ui):
+    ui = export_ui
+    ui.switch.show.return_value = "Листы"
+    ui.collector.return_value.OfClass.return_value = [
+        ui.db.ViewSheet(Id=1, SheetNumber="01", Name="План")]
+    ui.picker.show.side_effect = lambda rows, **kw: [r.item for r in rows["К1"]]
+    root = ui.batch / "DWG"
+    original = root / "01_План.dwg"
+    copy = root / "01_План (2).dwg"
+
+    def export(folder, stem, ids, opts):
+        (Path(folder) / (stem + ".dwg")).write_bytes(_DWG + revision)
+        return True
+
+    ui.doc.Export = export
+    revision = b"first"
+    run(ui.doc)
+    assert original.read_bytes() == _DWG + revision
+    copy.write_bytes(b"archived")
+    revision = b"second"
+    run(ui.doc)
+    assert original.read_bytes() == _DWG + revision
+
+    monkeypatch.setattr("lowlife.view_export._replace_file", Mock(side_effect=OSError("locked")))
+    revision = b"third"
+    run(ui.doc)
+    assert original.read_bytes() == _DWG + b"second"
+    assert copy.read_bytes() == b"archived"
+    assert set(root.iterdir()) == {original, copy}
+    assert ui.output.print_table.call_args.kwargs["table_data"][0][3:] == ["Ошибка", "locked"]
 
 
 def test_failed_host_does_not_block_next_view_or_publish_its_reference(export_ui):
@@ -761,7 +797,7 @@ def test_postcheck_full_run_with_core_and_cyrillic_names(monkeypatch, export_ui)
     sheet = ui.db.ViewSheet
     sheets = [sheet(Id=1, SheetNumber="01", Name="План/1", kit="К1"),
               sheet(Id=2, SheetNumber="01", Name="План/1", kit="К2")]
-    old = ui.batch / "DWG" / "01_План_1.dwg"
+    old = ui.batch / "DWG" / "01_План_1.DWG"
     old.parent.mkdir(parents=True)
     old.write_bytes(b"old")
     calls = []
@@ -792,10 +828,12 @@ def test_postcheck_full_run_with_core_and_cyrillic_names(monkeypatch, export_ui)
         return True
 
     rows = _run_both(monkeypatch, ui, sheets, export)
-    assert old.read_bytes() == b"old"
+    assert old.read_bytes() == _DWG
+    assert not list(ui.batch.rglob("* (2).*"))
     assert len(set(calls)) == 2 and not any(root.exists() for root in calls)
     assert [row[3] for row in rows] == ["Проверен", "Проверен", "Пара комплектна"] * 2
-    for kit, stem in [("К1", "01_План_1 (2)"), ("К2", "01_План_1")]:
+    stem = "01_План_1"
+    for kit in ("К1", "К2"):
         root = ui.batch.parent / kit
         assert (root / "DWG" / (stem + ".DWG")).read_bytes() == _DWG
         assert (root / "PDF" / (stem + ".pdf")).read_bytes().startswith(b"%PDF-")
@@ -856,11 +894,14 @@ def test_postcheck_current_batch_pairs_and_errors(monkeypatch, export_ui, proble
         return True
 
     rows = _run_both(monkeypatch, ui, sheets, export)
-    assert old.read_bytes() == b"old PDF must not satisfy new pair"
     pdf_bad = problem in ("wrong_pdf_name", "zero_pdf", "multiple_pages", "bad_pdf", "extra_pdf")
     dwg_bad = problem in ("xref", "core_error")
-    assert (ui.batch / "PDF" / "01_План (2).pdf").exists() is not pdf_bad
-    assert (ui.batch / "DWG" / "01_План (2).dwg").exists() is not dwg_bad
+    if pdf_bad:
+        assert old.read_bytes() == b"old PDF must not satisfy new pair"
+    else:
+        assert old.read_bytes().startswith(b"%PDF-")
+    assert (ui.batch / "DWG" / "01_План.dwg").exists() is not dwg_bad
+    assert not list(ui.batch.rglob("* (2).*"))
     assert rows[2][3] == ("Неполная пара" if pdf_bad or dwg_bad else "Пара комплектна")
     assert rows[5][3] == "Пара комплектна"
     assert rows[1][3] == ("Ошибка" if pdf_bad else "Проверен")
