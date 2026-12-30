@@ -18,6 +18,10 @@ from lowlife.link_datums_core import natural_key
 from lowlife.settings_core import _replace_file
 
 
+class _SheetOverwriteError(Exception):
+    """A checked sheet could not replace an existing file at the destination."""
+
+
 class _Option(object):
     def __init__(self, name, value, file_name=None):
         self.name = name
@@ -109,11 +113,18 @@ def _export_view(doc, view, folder, stem, format_name, options, inspector=None, 
         checked = view_export_check.check_staged(work, stem, format_name, inspector)
         name = checked.filename
         destination = os.path.join(folder, name)
-        if os.path.lexists(destination) and (
+        exists = os.path.lexists(destination)
+        if exists and (
                 not overwrite or os.path.islink(destination) or not os.path.isfile(destination)):
             raise IOError(tr(u"Имя уже занято: {}", u"Output already exists: {}").format(name))
-        publish = _replace_file if overwrite else os.rename
-        publish(os.path.join(work, name), destination)
+        source = os.path.join(work, name)
+        if exists:
+            try:
+                _replace_file(source, destination)
+            except Exception as exc:
+                raise _SheetOverwriteError(destination, unicode(exc))
+        else:
+            os.rename(source, destination)
         return checked
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -261,6 +272,7 @@ def run(doc, config_mode=False):
                     set_background(False)
         invalid_chars = set(unicode(char) for char in Path.GetInvalidFileNameChars())
         batches = []
+        failed_overwrites = []
         inspector = view_export_check.DwgInspector() if "DWG" in formats else None
         kit_param = settings.kit_parameter(config)
         no_kit = tr(u"Без комплекта", u"No set")
@@ -284,6 +296,10 @@ def run(doc, config_mode=False):
                                            format_name, export_options, inspector=inspector,
                                            overwrite=sheets)
                     results.append((format_name, checked, None))
+                except _SheetOverwriteError as exc:
+                    path, reason = exc.args
+                    failed_overwrites.append(os.path.relpath(path, day))
+                    results.append((format_name, None, reason))
                 except Exception as exc:
                     results.append((format_name, None, unicode(exc)))
             batches.append((option.name, stem, targets, results))
@@ -296,6 +312,15 @@ def run(doc, config_mode=False):
     finally:
         for _, export_options in options:
             export_options.Dispose()
+
+    if failed_overwrites:
+        forms.alert(
+            tr(u"Файлы листов не перезаписаны", u"Sheet files were not overwritten"),
+            title=title, sub_msg=u"\n".join(failed_overwrites),
+            footer=tr(u"Файлы заблокированы или недоступны для записи. "
+                      u"Закройте их, проверьте права на запись и повторите экспорт.",
+                      u"The files are locked or cannot be written to. "
+                      u"Close them, check write permissions and export again."))
 
     if completed and config["open_folder"]:
         if len(groups) > 1:
