@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Connect two cable trays or two ducts with a fixed-angle segment."""
 
+from itertools import combinations
+from lowlife.element_ids import id_value
 from lowlife.i18n import tr
 from lowlife import fire_boxes, tray_connection_core
 
@@ -37,9 +39,7 @@ def _free(connector):
     return not connector.IsConnected
 
 
-def _end_pair(first, second):
-    first_ports = [c for c in fire_boxes.connectors(first) if _free(c)]
-    second_ports = [c for c in fire_boxes.connectors(second) if _free(c)]
+def _end_pair(first_ports, second_ports):
     if not first_ports or not second_ports:
         raise ValueError(tr(
             u"У выбранных участков нет двух свободных торцевых соединителей.",
@@ -101,7 +101,40 @@ def _create_segments(doc, source_port, points, end_level_id, system_type):
     return segments
 
 
-def create_connection(doc, first, second, angle_deg):
+def connection_pairs(doc, selected, angle_deg):
+    """Plan a batch before changing the model. Keep the original two-piece flow."""
+    if len(selected) == 2:
+        return [(selected[0], selected[1], None)]
+    items = sorted(selected, key=lambda el: id_value(el.Id))
+    ports = [[c for c in fire_boxes.connectors(el) if _free(c)] for el in items]
+    candidates = []
+    for i, j in combinations(range(len(items)), 2):
+        first, second = items[i], items[j]
+        if not (isinstance(first, CableTray) and isinstance(second, CableTray)
+                or isinstance(first, Duct) and isinstance(second, Duct)):
+            continue
+        try:
+            a, b = _end_pair(ports[i], ports[j])
+            start, end = a.Origin, b.Origin
+            delta = end.Subtract(start)
+            if (a.CoordinateSystem.BasisZ.DotProduct(delta) < -_POINT_TOLERANCE
+                    or b.CoordinateSystem.BasisZ.DotProduct(delta) > _POINT_TOLERANCE):
+                continue
+            if not fire_boxes.matching_sections(a, b):
+                continue
+            if isinstance(first, Duct):
+                _duct_system_type(doc, first, second)
+            tray_connection_core.plan_points(
+                (start.X, start.Y, start.Z), (end.X, end.Y, end.Z), angle_deg,
+                direction=_horizontal_direction(a))
+        except ValueError:
+            continue
+        candidates.append((delta.GetLength(), (i, a.Id), (j, b.Id)))
+    pairs = tray_connection_core.mutual_pairs(candidates, _POINT_TOLERANCE)
+    return [(items[i], items[j], (a, b)) for (i, a), (j, b) in pairs]
+
+
+def create_connection(doc, first, second, angle_deg, port_ids=None):
     """Create the planned segments and connect every endpoint with fittings.
 
     The angle is measured from horizontal on the first, sloped piece.  The
@@ -120,7 +153,11 @@ def create_connection(doc, first, second, angle_deg):
             u"Нужно выбрать два разных участка.",
             u"Select two different segments."
         ))
-    first_port, second_port = _end_pair(first, second)
+    # Re-read connectors after Regenerate and fitting placement on adjacent pieces.
+    free = [[c for c in fire_boxes.connectors(el) if _free(c)
+             and (port_ids is None or c.Id == port_ids[index])]
+            for index, el in enumerate((first, second))]
+    first_port, second_port = _end_pair(*free)
     if not fire_boxes.matching_sections(first_port, second_port):
         raise ValueError(tr(
             u"У выбранных участков должны совпадать форма и размеры сечения.",
