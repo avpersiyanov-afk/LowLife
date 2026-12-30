@@ -37,11 +37,13 @@ The output window shows the length per type in metres and the total length. The 
 
 ## Update elevations
 
-**LowLife → Tools → Update elevations** updates two shared instance parameters without moving the elements. The command measures the lowest extent of the instance solids in model coordinates. It subtracts the instance level for the first value and the project base point height for the second. For example, a bottom at +0.900 m above project zero on a level at +0.050 m gives +0.850 m above the level and +0.900 m above project zero.
+**LowLife → Tools → Update elevations** writes the centre elevation to two shared instance parameters without moving the elements. The centre lies halfway between the lowest and highest extents of all instance solids.
+
+The first value uses the instance level, independently of the active plan level. The second uses the project base point. For example, with a bottom at +0.200 m, a top at +0.400 m and an instance level at −0.800 m, the tag shows **1.100 m above the level and 0.300 m above project zero**.
 
 1. Check both names in the scope dialog. Automatic matching uses the Russian suffixes “отметка от уровня” and “отметка от нуля”. **Shift+click** to enter the full names if they differ or matches are ambiguous. Use Length or Distance parameters.
-2. Choose **Selected instances or tags**, **All in active view** or **Entire model**. With an empty selection the first option prompts you to pick elements. Multiple tags pointing to the same instance count once.
-3. For the view or model, review the family list and click **Recalculate**. All families start checked. Clear any families that use these fields for the centre or insertion point.
+2. Choose a scope. **Selected instances or tags** uses your selection or prompts you to pick elements. **Tagged instances in active view** uses only the targets of tags in that view. **All in active view** includes untagged instances in the view range. **Entire model** covers the current project.
+3. For bulk updates review the list of families and click **Recalculate**. All families start checked. Edits affect tags on every view referencing the same instance. Label prefixes in tag families remain unchanged.
 
 Only local instances with both parameters qualify. Linked models and types stay unchanged. Check the report for IDs and reasons when a level or solid is missing, an instance belongs to a group or a write fails. Cancelling during processing rolls back the entire operation. After completion use Ctrl+Z to undo.
 

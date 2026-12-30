@@ -13,13 +13,18 @@ TARGET = NumberField("target_m", u"", N_(u"Новая отметка, м"))
 TOL_MM = 0.01
 
 
+def height_marks(bottom, top):
+    """Верх, середина высоты и низ в исходной системе координат."""
+    return top, (top + bottom) / 2.0, bottom
+
+
 def shared_marks(location, points):
     """Переводим крайние точки из внутренних координат в общие только один раз."""
     if not points:
         raise ValueError(tr(u"Не удалось определить габариты семейства."))
     ends = (min(points, key=lambda p: p.Z), max(points, key=lambda p: p.Z))
     bottom, top = [location.GetProjectPosition(p).Elevation * MM_IN_FOOT for p in ends]
-    return top, (top + bottom) / 2.0, bottom
+    return height_marks(bottom, top)
 
 
 def solid_points(instance):

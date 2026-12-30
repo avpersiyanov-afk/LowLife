@@ -1102,13 +1102,14 @@ def absolute_elevation(c):
 
 
 def bottom_elevations(c):
-    # Bottom face of a box, level marker and project datum.
-    c.rect((15, 16, 49, 45))
-    c.line([(13, 45), (82, 45)])
-    c.polygon([(54, 25), (80, 25), (67, 45)], ORANGE, ORANGE, 3)
+    # Centre of a box, level marker and project datum.
+    c.rect((15, 16, 49, 52))
+    c.dashed((10, 34), (51, 34), BLUE, w=3)
+    c.line([(50, 34), (82, 34)])
+    c.polygon([(54, 14), (80, 14), (67, 34)], ORANGE, ORANGE, 3)
     c.line([(13, 78), (82, 78)])
-    c.line([(32, 46), (32, 77)], ORANGE, 4)
-    c.line([(24, 56), (32, 47), (40, 56)], ORANGE, 4)
+    c.line([(32, 35), (32, 77)], ORANGE, 4)
+    c.line([(24, 44), (32, 35), (40, 44)], ORANGE, 4)
     c.line([(24, 68), (32, 77), (40, 68)], ORANGE, 4)
     c.dashed((53, 62), (82, 62), BLUE, w=3)
 
