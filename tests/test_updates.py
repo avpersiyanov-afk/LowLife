@@ -1,4 +1,5 @@
 """Revit-free tests of the exact Git and idle decisions used on startup."""
+import json
 import sys
 from types import SimpleNamespace as Obj
 from unittest.mock import Mock
@@ -102,6 +103,100 @@ def test_failed_intent_write_prevents_install(checkout, monkeypatch):
     monkeypatch.setattr(u.settings_core, '_write_file_atomically', lambda *args: False)
     assert u._install(repo, lib, ('old', 'new'), None) == 'failed'
     repo.Merge.assert_not_called()
+
+
+def test_locked_file_stops_before_first_write(checkout, tmp_path, monkeypatch):
+    repo, lib = checkout
+    repo.Head.Tip.Tree['config.json'] = True
+    (tmp_path / 'config.json').write_bytes(b'old')
+    file_api = Obj(File=Obj(Open=Mock(side_effect=IOError('locked'))),
+                   FileMode=Obj(Open='open'), FileAccess=Obj(Read='read'),
+                   FileShare=Obj(**{'None': 0}), IOException=IOError)
+    monkeypatch.setitem(sys.modules, 'System.IO', file_api)
+    assert u._install(repo, lib, ('old', 'new'), None) == 'locked'
+    assert not (tmp_path / '.git' / u._INSTALL_INTENT).exists()
+    repo.Merge.assert_not_called()
+    repo.Branches.Add.assert_not_called()
+
+
+@pytest.fixture
+def partial(checkout, tmp_path, monkeypatch):
+    repo, lib = checkout
+    lib.FileStatus = Obj(ModifiedInWorkdir='workdir', Ignored='ignored')
+    lib.ObjectType = Obj(Commit='commit')
+    repo.Info.CurrentOperation = 'None'
+    old = repo.Head.Tip
+    new = repo.Branches['refs/remotes/origin/main'].Tip
+    mid = Obj(Sha='mid', Tree=dict(new.Tree, **{'config.json': None}))
+    repo.Lookup = lambda sha, kind: mid if sha == 'mid' else None
+    repo.ObjectDatabase.FindMergeBase = lambda a, b: a
+    repo.Branches.__getitem__.side_effect = {
+        'refs/remotes/origin/main': Obj(Tip=new), 'lowlife-backup/old': Obj(Tip=old)
+    }.get
+    intent = tmp_path / '.git' / u._INSTALL_INTENT
+    intent.write_text(json.dumps({'before': 'old', 'after': 'mid'}))
+    old.Tree['script.py'] = True
+    # Git blob ID of b'hello\n'.
+    mid.Tree['script.py'] = Obj(Target=Obj(Sha='ce013625030ba8dba906f756967f9e9ca394464a'))
+    (tmp_path / 'script.py').write_bytes(b'hello\n')
+    change = Obj(FilePath='script.py', State='workdir')
+    dirty = [Obj(FilePath='LowLife.tab/MyPanel1.panel/', State='ignored'), change]
+    repo.RetrieveStatus.side_effect = lambda _: dirty if repo.Head.Tip is old else Obj(IsDirty=False)
+    monkeypatch.setitem(sys.modules, 'System.IO', Obj(IOException=IOError))
+    monkeypatch.setattr(u, '_checkout_lock', lambda root: Mock())
+    return repo, lib, intent, change
+
+
+def test_manual_check_finishes_verified_partial_then_latest_main(partial):
+    repo, lib, intent, _ = partial
+    git = Obj(get_repo=lambda root: Obj(repo=repo), libgit=lib)
+    assert u._fetch(git) == 'repair'
+    revisions = u._fetch(git, manual=True)
+    assert revisions == ('old', 'new')
+    assert repo.Head.Tip.Sha == 'old'
+    assert u._install(repo, lib, revisions, None, manual=True) == 'updated'
+    assert [call.args[0].Sha for call in repo.Merge.call_args_list] == ['mid', 'new']
+    assert repo.Head.Tip.Sha == 'new'
+    assert not intent.exists()
+    repo.Reset.assert_not_called()
+    u.favorites.reload_pyrevit.assert_called_once()
+
+
+def test_second_step_collision_leaves_original_marker_and_head(partial, tmp_path):
+    repo, lib, intent, _ = partial
+    (tmp_path / 'config.json').write_bytes(b'personal')
+    repo.Diff.Compare[tuple] = lambda a, b: [Obj(Path='config.json')] if b is repo.Branches[
+        'refs/remotes/origin/main'].Tip.Tree else []
+    assert u._install(repo, lib, ('old', 'new'), None, manual=True) == 'local'
+    assert repo.Head.Tip.Sha == 'old'
+    assert json.loads(intent.read_text()) == {'before': 'old', 'after': 'mid'}
+
+
+@pytest.mark.parametrize('reason', ['edited', 'staged', 'other', 'backup', 'history',
+                                    'operation', 'bad_json', 'wrong_head'])
+def test_manual_recovery_protects_unknown_state(partial, tmp_path, reason):
+    repo, lib, intent, change = partial
+    if reason == 'edited':
+        (tmp_path / 'script.py').write_bytes(b'mine\n')
+    elif reason == 'staged':
+        change.State = 'index'
+    elif reason == 'other':
+        change.FilePath = 'config.json'
+    elif reason == 'backup':
+        repo.Branches.__getitem__.side_effect = {
+            'refs/remotes/origin/main': repo.Branches['refs/remotes/origin/main']}.get
+    elif reason == 'history':
+        repo.ObjectDatabase.FindMergeBase = lambda a, b: None
+    elif reason == 'operation':
+        repo.Info.CurrentOperation = 'Merge'
+    elif reason == 'bad_json':
+        intent.write_text('{')
+    else:
+        intent.write_text(json.dumps({'before': 'other', 'after': 'mid'}))
+    assert u._install(repo, lib, ('old', 'new'), None, manual=True) == 'repair'
+    assert intent.exists()
+    repo.Merge.assert_not_called()
+    repo.Reset.assert_not_called()
 
 
 @pytest.mark.parametrize('edited', [False, True])
