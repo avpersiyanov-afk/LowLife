@@ -6,6 +6,9 @@ a sheet again replaces matching files in the selected formats after they
 pass verification. This also applies to **Export current** on a sheet.
 If verification fails or the file is locked, the previous version stays
 in place. The report flags the error and excludes that version from the pair.
+If existing sheet files could not be replaced, one warning at the end of
+the batch lists the affected paths by set and format. Close those files,
+check write permissions and export the affected sheets again.
 
 ## Reading the report
 

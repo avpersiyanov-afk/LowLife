@@ -638,6 +638,7 @@ def test_repeat_sheet_export_keeps_old_copy_and_reports_locked_target(monkeypatc
     revision = b"second"
     run(ui.doc)
     assert original.read_bytes() == _DWG + revision
+    ui.forms.alert.assert_not_called()
 
     monkeypatch.setattr("lowlife.view_export._replace_file", Mock(side_effect=OSError("locked")))
     revision = b"third"
@@ -646,6 +647,46 @@ def test_repeat_sheet_export_keeps_old_copy_and_reports_locked_target(monkeypatc
     assert copy.read_bytes() == b"archived"
     assert set(root.iterdir()) == {original, copy}
     assert ui.output.print_table.call_args.kwargs["table_data"][0][3:] == ["Ошибка", "locked"]
+    ui.forms.alert.assert_called_once()
+    alert = ui.forms.alert.call_args
+    assert "не перезаписаны" in alert.args[0]
+    assert alert.kwargs["sub_msg"] == str(original.relative_to(ui.batch.parent))
+    assert "заблокированы" in alert.kwargs["footer"]
+    assert "повторите экспорт" in alert.kwargs["footer"]
+
+
+@pytest.mark.parametrize("blocked", [["PDF"], ["DWG", "PDF"]])
+def test_current_sheet_warns_once_only_for_blocked_formats(monkeypatch, export_ui, blocked):
+    ui = export_ui
+    ui.switch.show.return_value = "Экспорт текущего"
+    ui.doc.ActiveView = ui.db.ViewSheet(Id=1, SheetNumber="01", Name="План")
+    ui.db.PDFExportOptions = Mock()
+    ui.config.update(formats=["DWG", "PDF"], open_folder=False)
+    assert settings._STORE.write(ui.config)
+    paths = [ui.batch / fmt / ("01_План." + fmt.lower()) for fmt in ui.config["formats"]]
+    locked = [path for path in paths if path.parent.name in blocked]
+    for path in locked:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"old")
+
+    def export(folder, *args):
+        if len(args) == 3:
+            (Path(folder) / paths[0].name).write_bytes(_DWG)
+        else:
+            _write_pdf(Path(folder) / paths[1].name)
+        return True
+
+    ui.doc.Export = export
+    monkeypatch.setattr("lowlife.view_export._replace_file",
+                        Mock(side_effect=[IOError(32, "busy"), PermissionError(13, "access")]))
+    run(ui.doc)
+    ui.forms.alert.assert_called_once()
+    assert ui.forms.alert.call_args.kwargs["sub_msg"].splitlines() == [
+        str(path.relative_to(ui.batch.parent)) for path in locked]
+    assert all(path.read_bytes() == b"old" for path in locked)
+    if "DWG" not in blocked:
+        assert paths[0].read_bytes() == _DWG
+    ui.open_path.assert_not_called()
 
 
 def test_failed_host_does_not_block_next_view_or_publish_its_reference(export_ui):
