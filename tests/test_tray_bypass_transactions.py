@@ -441,3 +441,17 @@ def test_real_replacement_checks_regenerated_route_before_commit(trial, geometry
     routes = [(45, [(0, 0, 0), (1, 0, z), (2, 0, 0)]) for z in (1, -1, 2)]
     assert build(doc, 1, routes, sources) == [tray, segment]
     assert doc.attempts == [1, -1] and doc.tray == -1
+
+
+
+def test_column_clash_preserves_link_transform_and_excludes_remote_objects(geometry):
+    api, host, sources, ns = geometry
+    tray = host.add(1, Body(10))
+    link = Document("structure")
+    column = link.add(2, Body(3))
+    link.add(3, Body(5))
+    inverse = lambda x: 13 - x
+    sources.append((Obj(Id=7), link, inverse))
+    found = list(ns["_clashes"](tray, sources, {}, set(), strict_options=Obj(),
+                                return_elements=True))
+    assert found == [(column, inverse)]

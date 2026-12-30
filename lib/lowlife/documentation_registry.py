@@ -150,7 +150,7 @@ def _suppression(doc, index, devices, speech, issue, counts, notes):
 
 
 def _clashes(element, links, cache, notes, exclusions=(), category_filter=None,
-             strict_options=None, allow_contact=None):
+             strict_options=None, allow_contact=None, return_elements=False):
     """Compare in each source's coordinates. None denotes the host instance.
 
     With strict_options, require complete solids and propagate API failures to
@@ -205,9 +205,13 @@ def _clashes(element, links, cache, notes, exclusions=(), category_filter=None,
                     if host and allow_contact is not None:
                         contact = lambda hit: allow_contact(element, other, hit)
                     try:
-                        if any(overlaps_volume(local, solid, allow_contact=contact, strict=strict)
+                        if any(overlaps_volume(local, solid, allow_contact=contact, strict=strict,
+                                               retry_scaled=strict and not host)
                                for solid in solids):
-                            yield u"{} · {} · #{}".format(label, safe_name(other), other.Id)
+                            if return_elements:
+                                yield other, inverse
+                            else:
+                                yield u"{} · {} · #{}".format(label, safe_name(other), other.Id)
                     except Exception as exc:
                         if strict:
                             raise

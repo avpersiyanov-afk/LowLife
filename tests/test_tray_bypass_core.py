@@ -177,3 +177,24 @@ def test_vertical_side_can_be_forced_below():
           "vertical_min": 1.0, "vertical_max": 3.0}],
         0.25, 0.1, tray_half_height=0.25, vertical_side=-1)
     assert route[2][2] < 2.0
+
+
+
+def test_column_and_overhead_pipes_need_separate_horizontal_and_vertical_bends():
+    pipes = [dict(mode="vertical", start=1432, end=2120, vertical_min=-71, vertical_max=21)]
+    upper = [dict(mode="vertical", start=a, end=b, vertical_min=lo, vertical_max=hi)
+             for a, b, lo, hi in [(1029, 1207, 41, 202), (1322, 1450, 30, 141),
+                                  (1803, 1981, 96, 257), (3093, 3211, 71, 179)]]
+    column = dict(mode="side", start=1658, end=2611, perp_min=8, perp_max=963)
+    routes = automatic_routes((0, 0, 0), (0, 4480, 0), (-1, 0, 0), pipes,
+                              50, 50, 25, columns=[column], nearby=upper,
+                              measure=lambda angle: {"vertical": (28, 56), "side": (49, 98)})
+    angle, points = next((a, p) for a, p in routes if len(p) == 10 and p[4][2] > 0)
+    assert angle == 45
+    assert len(points) == 10
+    assert points[0] == (0, 0, 0) and points[-1] == (0, 4480, 0)
+    assert all(p[0] == 92 for p in points[2:8])
+    assert points[4][2] == points[5][2] == 332
+    assert points[4][1] < 1029 and 2120 < points[5][1] < 3093
+    assert all(a[1] < b[1] and (a[0] == b[0] or a[2] == b[2])
+               for a, b in zip(points, points[1:]))
