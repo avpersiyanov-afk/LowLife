@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Расчёт отметок низа экземпляров для марок."""
+"""Отметки центра экземпляра от его уровня и нуля проекта."""
 
-from lowlife.absolute_elevation import TOL_MM, MM_IN_FOOT
+from lowlife.absolute_elevation import TOL_MM, MM_IN_FOOT, height_marks
 from lowlife.element_ids import id_value
 from lowlife.i18n import N_, tr
 from lowlife.settings_core import TextField, TextSettings
@@ -12,8 +12,8 @@ FIELDS = (("bottom_level_param", u"отметка от уровня"),
           ("bottom_zero_param", u"отметка от нуля"))
 SETTINGS = TextSettings(
     "LowLifeBottomElevations_settings.json", TITLE, N_(u"Общие параметры экземпляра"),
-    TITLE, [TextField(FIELDS[0][0], u"", N_(u"Низ от уровня экземпляра")),
-            TextField(FIELDS[1][0], u"", N_(u"Низ от нуля проекта"))],
+    TITLE, [TextField(FIELDS[0][0], u"", N_(u"Отметка относительно уровня экземпляра")),
+            TextField(FIELDS[1][0], u"", N_(u"Отметка относительно нуля проекта"))],
     intro=N_(u"Укажите параметры длины или расстояния. Пустое поле включает поиск по окончанию имени."))
 
 
@@ -28,12 +28,12 @@ def parameter_names(names, settings):
     return tuple(result)
 
 
-def bottom_values(heights, level_z, zero_z):
-    """Все координаты и оба результата в одних единицах, в Revit это футы."""
+def elevation_values(heights, level_z, zero_z):
+    """Центр общего габарита тел относительно уровня экземпляра и нуля проекта."""
     if not heights:
-        raise ValueError(tr(u"Нет твёрдых тел для определения низа."))
-    bottom = min(heights)
-    return bottom - level_z, bottom - zero_z
+        raise ValueError(tr(u"Нет твёрдых тел для определения центра."))
+    center = height_marks(min(heights), max(heights))[1]
+    return center - level_z, center - zero_z
 
 
 def changes(fields, values):
@@ -62,6 +62,10 @@ def collect(doc, uidoc, scope, guids, picked=None):
                 and el.Category is not None
                 and all(el.get_Parameter(g) is not None for g in guids))
 
+    if scope == "tags":
+        from Autodesk.Revit.DB import FilteredElementCollector, IndependentTag
+        tags = FilteredElementCollector(doc, doc.ActiveView.Id).OfClass(IndependentTag)
+        return resolve_tagged_selection(doc, tags, matches)
     if scope == "selection":
         if picked is None:
             picked = [doc.GetElement(i) for i in uidoc.Selection.GetElementIds()]
@@ -96,7 +100,7 @@ def pending(doc, el, guids, zero_z):
         if (p is None or p.StorageType != StorageType.Double or
                 not (spec_is(p, "Distance", "distance") or spec_is(p, "Length", "length"))):
             raise ValueError(tr(u"Нужны два параметра длины или расстояния."))
-    values = bottom_values([p.Z for p in solid_points(el)], level.ProjectElevation, zero_z)
+    values = elevation_values([p.Z for p in solid_points(el)], level.ProjectElevation, zero_z)
     edits = changes(fields, values)
     if edits:
         if id_value(el.GroupId) != -1:
@@ -173,14 +177,14 @@ def run(doc, uidoc, settings_only=False):
         return
     try:
         names, guids = mapping(doc, SETTINGS.get_settings_silent())
-        labels = [tr(u"Выбранные экземпляры или марки"), tr(u"Все на активном виде"),
-                  tr(u"Все в модели")]
+        labels = [tr(u"Выбранные экземпляры или марки"), tr(u"По маркам активного вида"),
+                  tr(u"Все на активном виде"), tr(u"Все в модели")]
         choice = CommandSwitchWindow.show(
             labels, show_filter=False,
-            message=tr(u"Обновить отметки\n{}\n{}").format(*names))
+            message=tr(u"Отметки центра от уровня экземпляра и от нуля проекта\n{}\n{}").format(*names))
         if not choice:
             return
-        scope = ("selection", "view", "model")[labels.index(choice)]
+        scope = ("selection", "tags", "view", "model")[labels.index(choice)]
         picked = None
         if scope == "selection" and not list(uidoc.Selection.GetElementIds()):
             refs = uidoc.Selection.PickObjects(

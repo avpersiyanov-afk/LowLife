@@ -3,17 +3,25 @@ import pytest
 from lowlife import bottom_elevations as marks
 
 
-def test_recalculate_from_lowest_solid_not_instance_origin():
-    assert marks.bottom_values([1000, 900, 1100], 50, 0) == (850, 900)
+def test_box_on_negative_level_measures_center_from_instance_level():
+    assert marks.elevation_values([400, 200], -800, 0) == (1100, 300)
+
+
+def test_different_box_heights_keep_the_same_center():
+    assert marks.elevation_values([125, 475], -800, 0) == (1100, 300)
+
+
+def test_use_extremes_of_all_solids_not_mean_of_points():
+    assert marks.elevation_values([900, 920, 920, 1100], 50, 0) == (950, 1000)
 
 
 def test_separate_project_zero_and_level_with_signed_offsets():
-    assert marks.bottom_values([1.25, 1.5], 2.0, 1.0) == (-0.75, 0.25)
+    assert marks.elevation_values([1.25, 1.5], 2.0, 1.0) == (-0.625, 0.375)
 
 
 def test_no_guess_without_solid():
     with pytest.raises(ValueError):
-        marks.bottom_values([], 50, 0)
+        marks.elevation_values([], 50, 0)
 
 
 def test_detect_only_unambiguous_names_and_respect_custom_mapping():
@@ -64,6 +72,14 @@ def test_scope_does_not_expand_empty_selection_or_invalid_scope(monkeypatch):
 
     db = ModuleType("Autodesk.Revit.DB")
     db.FamilyInstance = object
+    db.IndependentTag = object()
+    class ViewCollector(object):
+        def __init__(self, document, view_id):
+            self.view_id = view_id
+
+        def OfClass(self, cls):
+            return ["local-tag"] if self.view_id == 42 and cls is db.IndependentTag else []
+    db.FilteredElementCollector = ViewCollector
     monkeypatch.setitem(sys.modules, db.__name__, db)
     tags = ModuleType("lowlife.tray_tags")
     tags.resolve_tagged_selection = lambda doc, picked, matches: list(picked)
@@ -71,7 +87,8 @@ def test_scope_does_not_expand_empty_selection_or_invalid_scope(monkeypatch):
     equipment = ModuleType("lowlife.equipment_tags")
     equipment.elements_for_family_group = lambda doc, view, matches: [view]
     monkeypatch.setitem(sys.modules, equipment.__name__, equipment)
-    doc = type("Doc", (), {"ActiveView": object()})()
+    doc = type("Doc", (), {"ActiveView": type("View", (), {"Id": 42})()})()
+    assert marks.collect(doc, None, "tags", ()) == ["local-tag"]
     assert marks.collect(doc, None, "selection", (), picked=[]) == []
     assert marks.collect(doc, None, "view", ()) == [doc.ActiveView]
     assert marks.collect(doc, None, "model", ()) == [None]

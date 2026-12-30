@@ -1,10 +1,10 @@
 title: "Обновить\nотметки"
 title_en: "Update\nelevations"
 tooltip: |
-  Пересчитывает две отметки низа семейства от уровня и от нуля проекта.
-  Выберите экземпляры или марки, активный вид либо всю модель.
+  Пересчитывает отметки центра от уровня экземпляра и от нуля проекта.
+  Выберите элементы вручную, по маркам вида, на всём виде или во всей модели.
   Shift+клик открывает настройки общих параметров.
 tooltip_en: |
-  Updates the bottom elevation of each instance relative to its level and project zero.
-  Choose selected instances or tags, the active view or the entire model.
+  Updates the centre elevation of each instance relative to its level and project zero.
+  Choose a selection, tagged instances in the view, the entire view or the model.
   Shift+click to configure the shared parameters.
