@@ -3544,8 +3544,10 @@ ID категории приводится к Python `int` перед сериа
 
 ## tray_connection_core.py / tray_connection.py
 
-Кнопка `ToolsTraySection.panel/TrayConnection` соединяет два кабельных лотка
-или два воздуховода на разных отметках. `tray_connection_core.plan_points` считает
+Кнопка `ToolsTraySection.panel/TrayConnection` соединяет участки лотков или воздуховодов
+на разных отметках. Для группы `connection_pairs` проверяет совместимость и угол,
+а `mutual_pairs` выбирает взаимно ближайшие свободные концы без равнозначных
+вариантов. Оба конца одного участка могут участвовать в разных соединениях. `tray_connection_core.plan_points` считает
 наклонный участок под заданным углом к горизонту и при необходимости добавляет
 горизонтальный хвост. `tray_connection.create_connection` создаёт участки
 через `fire_boxes.create_curve` и соединяет их штатными фитингами через

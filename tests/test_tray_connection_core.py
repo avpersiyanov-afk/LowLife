@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from lowlife.tray_connection_core import plan_points, slope_angle_deg, parse_angle
+from lowlife.tray_connection_core import mutual_pairs, plan_points, slope_angle_deg, parse_angle
 
 
 def test_plan_points_uses_one_segment_when_horizontal_run_matches_angle():
@@ -42,3 +42,17 @@ def test_parse_angle_accepts_comma_decimal():
     assert parse_angle("22,5") == pytest.approx(22.5)
     with pytest.raises(ValueError):
         parse_angle("1")
+
+
+def test_batch_matches_chain_and_separate_pair_in_any_order():
+    candidates = [(5, (0, 1), (1, 0)), (5, (1, 1), (2, 0)),
+                  (7, (3, 1), (4, 0)), (9, (0, 1), (4, 0))]
+    expected = [(a, b) for _, a, b in candidates[:3]]
+    assert mutual_pairs(candidates) == expected
+    assert mutual_pairs(reversed(candidates)) == expected
+
+
+def test_batch_skips_ties_and_does_not_reuse_ends():
+    assert mutual_pairs([(1, 0, 1), (1.0000001, 0, 2), (3, 3, 4)], 1e-6) == [(3, 4)]
+    assert mutual_pairs([(1, 0, 1), (2, 1, 2)]) == [(0, 1)]
+    assert mutual_pairs([]) == []

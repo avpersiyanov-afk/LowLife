@@ -1,6 +1,6 @@
 title: "Соединить\nпод углом"
 tooltip: >-
-  Выберите два кабельных лотка или два воздуховода с концами на разных отметках. Введите угол наклонного участка к горизонту от 2 до 88 градусов. Кнопка создаёт соединительные участки и штатные фасонные детали.
+  Выберите два или больше участков лотков или воздуховодов с концами на разных отметках. Ближайшие совместимые свободные концы соединяются попарно. Введите общий угол наклонного участка к горизонту от 2 до 88 градусов. Кнопка создаёт соединительные участки и штатные фасонные детали.
 title_en: "Connect\nat an angle"
 tooltip_en: >-
-  Select two cable trays or two ducts with ends at different elevations. Enter the angle of the sloped segment to horizontal from 2 to 88 degrees. The button creates connecting segments and native fittings.
+  Select two or more cable trays or ducts with ends at different elevations. Nearest compatible free ends are paired automatically. Enter the common angle of the sloped segment to horizontal from 2 to 88 degrees. The button creates connecting segments and native fittings.

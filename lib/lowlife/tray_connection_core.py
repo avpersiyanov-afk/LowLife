@@ -98,3 +98,19 @@ def parse_angle(text):
         raise ValueError("angle must be between {} and {} degrees".format(
             MIN_ANGLE_DEG, MAX_ANGLE_DEG))
     return angle
+
+
+
+def mutual_pairs(candidates, tolerance=GEOMETRY_TOLERANCE):
+    """Match only unambiguous mutual nearest ends, never reusing an end."""
+    choices = {}
+    for distance, a, b in candidates:
+        choices.setdefault(a, []).append((distance, b))
+        choices.setdefault(b, []).append((distance, a))
+    nearest = {}
+    for end, options in choices.items():
+        options.sort()
+        if len(options) == 1 or options[1][0] - options[0][0] > tolerance:
+            nearest[end] = options[0][1]
+    return sorted((a, b) for a, b in nearest.items()
+                  if a < b and nearest.get(b) == a)
