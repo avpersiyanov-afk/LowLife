@@ -133,7 +133,8 @@ def plan_bypass(start, end, perpendicular, crossings, tray_half_width,
 
 
 def automatic_routes(start, end, perpendicular, crossings, tray_half_width,
-                     clearance, tray_half_height, tolerance=1.0e-6, measure=None):
+                     clearance, tray_half_height, tolerance=1.0e-6, measure=None,
+                     columns=None, nearby=None):
     """measure(angle) returns {(mode, sign): BendTrims or None}, or None to skip.
     An empty map means no fittings. Fatal API errors propagate.
     """
@@ -151,10 +152,51 @@ def automatic_routes(start, end, perpendicular, crossings, tray_half_width,
             if not available:
                 continue
             trims = available
+        if columns:
+            for route in _combined_routes(start, end, perpendicular, crossings,
+                                          tray_half_width, clearance, tolerance,
+                                          tray_half_height, angle, trims, columns, nearby):
+                yield angle, route
         for route in _plan_routes(start, end, perpendicular, crossings, tray_half_width,
                                   clearance, tolerance, tray_half_height, None,
                                   None, None, angle, True, trims):
             yield angle, route
+
+
+def _combined_routes(start, end, perpendicular, crossings, half_width, clearance,
+                     tolerance, half_height, angle, trims, columns, nearby):
+    """Wrap the vertical detour in a planar one without compound bends."""
+    if not crossings or any(c["mode"] != "vertical" for c in crossings):
+        return []
+    axis = _unit(_sub(end, start))
+    gap = max(2 * clearance, 2 * half_width + clearance)
+    # Include adjacent tiers but never initiate a bypass for a remote pipe.
+    groups = _merged_crossings(list(crossings) + list(nearby or ()),
+                               _length(_sub(end, start)), clearance, tolerance, gap)
+    bank = [dict(g, start=g["start"] + clearance, end=g["end"] - clearance)
+            for g in groups if any(c["start"] <= g["end"] and c["end"] >= g["start"]
+                                   for c in crossings)]
+    variants = []
+    for vertical in _plan_routes(start, end, perpendicular, bank, half_width,
+                                 clearance, tolerance, half_height, None,
+                                 None, None, angle, True, trims):
+        first = _dot(_sub(vertical[1], start), axis)
+        last = _dot(_sub(vertical[-2], start), axis)
+        if trims:
+            first -= trims["vertical", 1 if vertical[2][2] > start[2] else -1].before
+            last += trims["vertical", 1 if vertical[-3][2] > start[2] else -1].after
+        obstacle = dict(mode="side", start=min(first, min(c["start"] for c in columns)),
+                        end=max(last, max(c["end"] for c in columns)),
+                        perp_min=min(c["perp_min"] for c in columns),
+                        perp_max=max(c["perp_max"] for c in columns))
+        for lateral in _plan_routes(start, end, perpendicular, [obstacle], half_width,
+                                    clearance, tolerance, half_height, None,
+                                    None, None, angle, True, trims):
+            delta = _sub(lateral[2], start)
+            shift = _sub(delta, _mul(axis, _dot(delta, axis)))
+            middle = [_add(p, shift) for p in vertical[1:-1]]
+            variants.append((_length(shift), lateral[:3] + middle + lateral[3:]))
+    return [pair[1] for pair in sorted(variants, key=lambda pair: pair[0])[:4]]
 
 
 def _plan_routes(start, end, perpendicular, crossings, tray_half_width,

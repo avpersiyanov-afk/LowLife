@@ -119,7 +119,7 @@ def _side_vector(tray):
     return side.Normalize() if side.GetLength() > 1e-9 else DB.XYZ.BasisX
 
 
-def _crossing(tray, element, transform, options, curve_options):
+def _crossing(tray, element, transform, options, curve_options, margin=0.0):
     curve = tray.Location.Curve
     origin = curve.GetEndPoint(0)
     direction = curve.Direction
@@ -136,7 +136,9 @@ def _crossing(tray, element, transform, options, curve_options):
         ends = [transform.OfPoint(other.GetEndPoint(i)) for i in (0, 1)]
         a, b = [tuple(_projection(p, origin, v) for v in axes) for p in ends]
         return core.route_crossing(a, b, spans, curve.Length, tray.Width,
-                                   tray.Height, origin.Z)
+                                   tray.Height + 2 * margin, origin.Z)
+    if margin:
+        return None
     local_curve = curve.CreateTransformed(transform.Inverse)
     spans = []
     for solid in tray_boxes._solids(element, options):
@@ -177,10 +179,14 @@ def _crossing(tray, element, transform, options, curve_options):
     }
 
 
-def find_linked_crossings(doc, tray):
+def find_linked_crossings(doc, tray, margin=0.0):
     bbox = tray.get_BoundingBox(None)
     if bbox is None:
         return []
+    if margin:
+        delta = DB.XYZ.BasisZ.Multiply(margin)
+        bbox.Min = bbox.Min.Subtract(delta)
+        bbox.Max = bbox.Max.Add(delta)
     options = DB.Options()
     options.DetailLevel = DB.ViewDetailLevel.Fine
     curve_options = DB.SolidCurveIntersectionOptions()
@@ -188,11 +194,38 @@ def find_linked_crossings(doc, tray):
     try:
         for _key, source_doc, transform in linked_sources(doc):
             for element in _candidates(source_doc, transform, bbox):
-                item = _crossing(tray, element, transform, options, curve_options)
+                item = _crossing(tray, element, transform, options, curve_options, margin)
                 if item is not None:
                     result.append(item)
     finally:
         curve_options.Dispose()
+    return result
+
+
+def _blocking_columns(tray, sources):
+    """Only physical clashes with the original tray qualify for a lateral shift."""
+    from lowlife.documentation_registry import _clashes
+    curve = tray.Location.Curve
+    origin, side = curve.GetEndPoint(0), _side_vector(tray)
+    categories = List[DB.BuiltInCategory]()
+    categories.Add(DB.BuiltInCategory.OST_Columns)
+    categories.Add(DB.BuiltInCategory.OST_StructuralColumns)
+    rule = DB.ElementMulticategoryFilter(categories)
+    options = DB.Options()
+    result = []
+    try:
+        options.DetailLevel = DB.ViewDetailLevel.Fine
+        for column, inverse in _clashes(tray, sources, {}, set(), category_filter=rule,
+                                        strict_options=options, return_elements=True):
+            transform = inverse.Inverse
+            points = [transform.OfPoint(p) for p in tray_boxes._box_points(column.get_BoundingBox(None))]
+            along = [_projection(p, origin, curve.Direction) for p in points]
+            across = [_projection(p, origin, side) for p in points]
+            result.append(dict(mode="side", start=min(along), end=max(along),
+                               perp_min=min(across), perp_max=max(across)))
+    finally:
+        options.Dispose()
+        rule.Dispose()
     return result
 
 
@@ -482,11 +515,22 @@ def run_tray_bypass(doc, uidoc):
     curve = tray.Location.Curve
     tray_id = tray.Id
     modes = sorted(set(hit["mode"] for hit in crossings))
+    columns, nearby = [], []
+    if modes == ["vertical"] and sources:
+        columns = _blocking_columns(tray, sources)
+        if columns:
+            modes.append("side")
+            reach = max(abs(hit[key] - curve.GetEndPoint(0).Z) for hit in crossings
+                        for key in ("vertical_min", "vertical_max"))
+            margin = reach + tray.Height + CLEARANCE_MM / FT_TO_MM
+            nearby = [hit for hit in find_linked_crossings(doc, tray, margin)
+                      if hit["mode"] == "vertical"]
     routes = core.automatic_routes(
         fire_boxes.coords(curve.GetEndPoint(0)), fire_boxes.coords(curve.GetEndPoint(1)),
         fire_boxes.coords(_side_vector(tray)), crossings, tray.Width / 2.0,
         CLEARANCE_MM / FT_TO_MM, tray.Height / 2.0,
         tolerance=doc.Application.ShortCurveTolerance,
+        columns=columns, nearby=nearby,
         measure=lambda angle: _measure_bends(doc, tray_id, modes, angle))
     created = _build_first_valid(doc, tray_id, routes, sources)
     ids = List[DB.ElementId]()
